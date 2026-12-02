@@ -1,3 +1,23 @@
+## AutoApplication 1.0.39
+
+Die Spalte «Briefvorlage» nennt immer eine Vorlage, und der Filter «Neu» zeigt
+nur die zuletzt hinzugekommenen Anzeigen.
+
+### Behoben
+
+- **Kein Statuswort mehr in der Spalte «Briefvorlage».** Zeilen ohne
+  gespeicherte Vorlage zeigten dort «Passend». Jetzt steht dort der Name der
+  Vorlage, die für das Anschreiben gewählt würde – auch bei älteren Zeilen.
+  Bestimmt wird sie mit denselben Stichworten und derselben Mindest-Passung wie
+  beim Anschreiben; passt keine, steht «–». Die Ablage bleibt unverändert, und
+  das Sortieren nach dieser Spalte richtet sich ebenfalls nach dem
+  Vorlagennamen statt nach dem Status.
+- **Filter «Neu» zeigt nur den jüngsten Zugang.** Bisher listete er jede Zeile
+  mit Status «neu», auch aus früheren Läufen. Jetzt erscheinen nur die
+  Anzeigen, die beim letzten Suchlauf dazugekommen sind – auch wenn sie
+  inzwischen schon als «Passend» oder «Allgemein» abgelegt wurden. Ältere
+  offene Zeilen bleiben unter «Alle Status» und «Ungefiltert» sichtbar.
+
 ## AutoApplication 1.0.38
 
 Eingabefelder und Filter heben sich farblich vom Fenster ab.

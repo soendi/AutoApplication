@@ -1,4 +1,5 @@
-from autoapplication.ui.jobs import _sort_value, hit_color
+from autoapplication.core.templates import Template
+from autoapplication.ui.jobs import _sort_value, briefvorlage_name, hit_color
 
 
 def test_highest_hit_is_green_and_lowest_red() -> None:
@@ -25,3 +26,68 @@ def test_sort_value_accepts_row_with_core_counts() -> None:
     assert _sort_value(item, 14) == 50
     assert _sort_value(item, 12) == 1
     assert _sort_value(item, 13) == 1
+
+
+def _vorlagen() -> list[Template]:
+    return [
+        Template(
+            id="logistik",
+            name="Spedition und Logistik",
+            keywords=["logistik", "disposition"],
+        ),
+        Template(id="allgemein", name="Allgemeine Bewerbung", fallback=True),
+    ]
+
+
+def _job(**values) -> dict:
+    row = {
+        "id": "ostjob:1",
+        "source": "ostjob",
+        "source_id": "1",
+        "title": "Disposition und Logistik",
+        "company": "Muster AG",
+        "description": "",
+        "status": "passend",
+        "template_id": "",
+        "keywords": "[]",
+    }
+    row.update(values)
+    return row
+
+
+def test_briefvorlage_names_template_for_row_without_stored_id() -> None:
+    # Aeltere Zeilen tragen keine Vorlage; statt «Passend» steht dort die
+    # Vorlage, die jetzt fuer das Anschreiben gewaehlt wuerde.
+    templates = _vorlagen()
+    names = {template.id: template.name for template in templates}
+    assert (
+        briefvorlage_name(_job(), templates, names, 2) == "Spedition und Logistik"
+    )
+
+
+def test_briefvorlage_falls_back_to_general_template_not_status() -> None:
+    templates = _vorlagen()
+    names = {template.id: template.name for template in templates}
+    job = _job(title="Augenoptiker", description="Brillen und Sehtests")
+    assert briefvorlage_name(job, templates, names, 2) == "Allgemeine Bewerbung"
+
+
+def test_briefvorlage_prefers_stored_template() -> None:
+    templates = _vorlagen()
+    names = {template.id: template.name for template in templates}
+    job = _job(template_id="allgemein")
+    assert briefvorlage_name(job, templates, names, 2) == "Allgemeine Bewerbung"
+
+
+def test_sort_by_briefvorlage_has_no_status_word() -> None:
+    item = (
+        {"score": 1, "status": "passend", "template_id": ""},
+        [],
+        [],
+        0,
+        0,
+        0,
+        0,
+        0,
+    )
+    assert _sort_value(item, 15, {}) == ""

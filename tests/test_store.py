@@ -364,3 +364,23 @@ def test_delete_job_removes_the_row(tmp_path) -> None:
     assert store.delete_job("ostjob:9") is True
     assert store.get_job("ostjob:9") is None
     assert store.delete_job("ostjob:9") is False
+
+
+def test_newest_job_stamp_names_the_last_batch(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    older = "2026-11-18T08:00:00+00:00"
+    newer = "2026-11-19T08:00:00+00:00"
+    store.upsert_job(_job("1"), now=older)
+    store.upsert_job(_job("2"), now=newer)
+    store.upsert_job(_job("3"), now=newer)
+
+    assert store.newest_job_stamp() == newer
+    # Nur der jüngste Zugang; die ältere Stelle bleibt aussen vor.
+    rows = store.list_jobs(first_seen=store.newest_job_stamp())
+    assert {row["id"] for row in rows} == {"ostjob:2", "ostjob:3"}
+    assert store.list_jobs() and len(store.list_jobs()) == 3
+
+
+def test_newest_job_stamp_is_empty_without_jobs(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    assert store.newest_job_stamp() == ""

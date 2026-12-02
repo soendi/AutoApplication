@@ -402,6 +402,7 @@ class Store:
         status: str | None = None,
         search: str = "",
         limit: int = 500,
+        first_seen: str | None = None,
     ) -> list[dict[str, Any]]:
         query = "SELECT * FROM jobs"
         conditions: list[str] = []
@@ -409,6 +410,10 @@ class Store:
         if status:
             conditions.append("status = ?")
             values.append(status)
+        if first_seen:
+            # Nur die Stellen eines bestimmten Zugangs (z. B. Suchlauf).
+            conditions.append("first_seen = ?")
+            values.append(first_seen)
         if search.strip():
             conditions.append(
                 "(title LIKE ? OR company LIKE ? OR city LIKE ? "
@@ -422,6 +427,14 @@ class Store:
         values.append(limit)
         with self._db() as db:
             return self._rows(db.execute(query, values))
+
+    def newest_job_stamp(self) -> str:
+        """Zeitpunkt, zu dem die zuletzt hinzugekommenen Stellen gefunden wurden."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT MAX(first_seen) AS stamp FROM jobs"
+            ).fetchone()
+        return str((row["stamp"] if row else "") or "")
 
     def reclassify_general_jobs(self, template_id: str) -> int:
         """Stellen der Allgemeinen Vorlage aus «passend» herausziehen."""

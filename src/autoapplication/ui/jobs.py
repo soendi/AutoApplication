@@ -28,7 +28,8 @@ from ..core.matching import (
     personal_match,
     priority_key,
 )
-from ..core.templates import load_templates
+from ..core.models import Job
+from ..core.templates import choose_template, load_templates
 from ..core.text import format_date, normalize
 from .theme import FIT_LABELS, fit_level
 
@@ -83,6 +84,27 @@ DEFAULT_WIDTHS = (
 )
 
 
+def briefvorlage_name(
+    job: dict[str, Any],
+    templates: list[Any],
+    names: dict[str, str],
+    min_score: int = 2,
+) -> str:
+    """Name der Briefvorlage einer Zeile - nie ein Status wie «Passend».
+
+    Alte Zeilen tragen keine gespeicherte Vorlage. Fuer sie wird die Vorlage
+    genannt, die jetzt fuer das Anschreiben gewaehlt wuerde; gespeicherte
+    Stichworte zaehlen dabei mit.
+    """
+    stored = (names or {}).get(str(job.get("template_id") or ""), "")
+    if stored:
+        return stored
+    template, _score, _matches = choose_template(
+        templates, Job.from_row(job), [], min_score
+    )
+    return template.name if template is not None else ""
+
+
 def _sort_value(
     item: tuple[Any, ...],
     column: int,
@@ -126,11 +148,10 @@ def _sort_value(
         return len(skills)
     if column == 14:
         return percent if percent is not None else -1
+    # Ohne gespeicherte Vorlage bleibt der Wert leer; ein Status wie
+    # «Passend» gehoert nicht in die Spalte «Briefvorlage».
     template_name = (names or {}).get(str(job.get("template_id") or ""), "")
-    if template_name:
-        return template_name.casefold()
-    status = str(job.get("status") or "")
-    return STATUS_LABELS.get(status, status).casefold()
+    return template_name.casefold()
 
 
 class SearchButton(QPushButton):
@@ -166,6 +187,13 @@ class JobsPage(QWidget):
         )
         for key, label in STATUS_LABELS.items():
             self.status.addItem(label, key)
+            if key == "neu":
+                self.status.setItemData(
+                    self.status.count() - 1,
+                    "Nur die Anzeigen, die zuletzt dazugekommen sind "
+                    "(jüngster Suchlauf).",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
         self.status.currentIndexChanged.connect(self.refresh)
         # Zuerst die passenden Stellen zeigen; fremde Branchen stehen unter
         # "Ohne Passung" und lassen sich bewusst einblenden.
@@ -375,10 +403,17 @@ class JobsPage(QWidget):
 
     def refresh(self) -> None:
         status = self.status.currentData() or None
+        # «Neu» meint die zuletzt hinzugekommenen Anzeigen: alles, was der
+        # jüngste Suchlauf gefunden hat - auch wenn die Stelle inzwischen
+        # schon als passend oder allgemein abgelegt wurde.
+        newest = self.window.store.newest_job_stamp() if status == "neu" else ""
         jobs = self.window.store.list_jobs(
-            status=status if status and status != "offen" else None,
+            status=status if status and status not in {"offen", "neu"} else None,
             search=self.search.text(),
+            first_seen=newest or None,
         )
+        if status == "neu" and not newest:
+            jobs = []
         if status == "offen":
             # Neu, Ohne Passung, Passend und Allgemein zusammen.
             jobs = [
@@ -474,6 +509,7 @@ class JobsPage(QWidget):
             )
             check.setData(Qt.UserRole, job.get("id"))
             self.table.setItem(row, CHECK_COLUMN, check)
+            briefvorlage = briefvorlage_name(job, templates, names, min_score)
             values = (
                 "F" if job.get("has_form") else "",
                 format_date(job.get("published") or job.get("first_seen")),
@@ -493,10 +529,7 @@ class JobsPage(QWidget):
                 str(len(found_interests)) if found_interests else "–",
                 str(len(found_skills)) if found_skills else "–",
                 "–" if percent is None else f"{percent} %",
-                names.get(str(job.get("template_id") or ""), "")
-                or STATUS_LABELS.get(
-                    str(job.get("status") or ""), str(job.get("status") or "")
-                ),
+                briefvorlage or "–",
             )
             for column, value in enumerate(values, start=CHECK_COLUMN + 1):
                 item = QTableWidgetItem(str(value))
@@ -571,10 +604,7 @@ class JobsPage(QWidget):
                 elif column == 15:
                     item.setToolTip(
                         "Briefvorlage: "
-                        + (
-                            names.get(str(job.get("template_id") or ""), "")
-                            or "noch keine bestimmt"
-                        )
+                        + (briefvorlage or "noch keine bestimmt")
                         + "\nStatus: "
                         + STATUS_LABELS.get(
                             str(job.get("status") or ""),
