@@ -1,3 +1,22 @@
+## AutoApplication 1.0.38
+
+Eingabefelder und Filter heben sich farblich vom Fenster ab.
+
+### Verbessert
+
+- **Felder sind ohne Fokus zu sehen.** Text-, Auswahl-, Zahlen- und
+  mehrzeilige Felder liegen jetzt auf einer helleren Fläche mit eigenem
+  Rahmen. Bisher unterschieden sie sich praktisch nicht vom Fensterhintergrund,
+  und erst das aktive Feld zeigte einen blauen Rahmen.
+- **Lesbare Schrift in den Feldern.** Der Text in den Feldern hebt sich deutlich
+  vom Feldhintergrund ab, Platzhaltertexte sind heller als bisher, und
+  deaktivierte Felder sind auf den ersten Blick als solche erkennbar.
+- **Auswahlfelder zeigen einen Pfeil.** Die bisherige Stilregel hatte
+  den Pfeil der Status-Auswahl in den Filtern unterdrückt; die Felder sahen
+  dadurch wie reine Textfelder aus.
+- **Einheitlich in den Dialogen.** Auch die Kennungs-Kästen (Outlook-Anmeldung,
+  Briefvorschau) nutzen die neue Feldoptik.
+
 ## AutoApplication 1.0.37
 
 Behebt die leere Stellenliste nach dem Update auf 1.0.36.

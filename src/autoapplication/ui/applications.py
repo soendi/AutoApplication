@@ -663,7 +663,7 @@ class LetterDialog(QDialog):
                 Qt.TextInteractionFlag.TextSelectableByMouse
             )
             code.setStyleSheet(
-                "background:#10131a; border:1px solid #2b313c; border-radius:6px;"
+                "background:#252b36; border:1px solid #4f5a6b; border-radius:6px;"
                 "padding:6px; letter-spacing:1px;"
             )
             code.setToolTip(

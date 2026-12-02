@@ -110,18 +110,28 @@ QPushButton#Mini {
     border-radius: 6px; padding: 1px 9px; font-size: 11px;
 }
 QPushButton#Mini:hover { background: #1d2027; color: #e6e8ec; border-color: #3a4150; }
-QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QTimeEdit {
-    background: #10131a; border: 1px solid #2b313c; border-radius: 7px;
-    padding: 6px 8px; selection-background-color: #4d8dff;
+/* Eingabefelder liegen heller als Fenster (#14161b) und Karten (#191c23)
+   und haben einen eigenen Rahmen, damit sie ohne Fokus sichtbar sind. */
+QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit,
+QTimeEdit {
+    background: #252b36; border: 1px solid #4f5a6b; border-radius: 7px;
+    padding: 6px 8px; color: #eef1f5;
+    selection-background-color: #4d8dff; selection-color: #ffffff;
 }
+QLineEdit:hover, QPlainTextEdit:hover, QComboBox:hover, QSpinBox:hover,
+QDoubleSpinBox:hover, QDateEdit:hover, QTimeEdit:hover { border-color: #66738a; }
 QLineEdit:focus, QPlainTextEdit:focus, QComboBox:focus, QSpinBox:focus,
-QDoubleSpinBox:focus, QTimeEdit:focus { border: 1px solid #4d8dff; }
-QLineEdit:disabled, QPlainTextEdit:disabled { color: #5b6472; }
+QDoubleSpinBox:focus, QDateEdit:focus, QTimeEdit:focus {
+    background: #2a3140; border: 1px solid #6aa1ff;
+}
+QLineEdit:disabled, QPlainTextEdit:disabled, QComboBox:disabled,
+QSpinBox:disabled, QDoubleSpinBox:disabled {
+    color: #7d8694; background: #1d222b; border-color: #353d4a;
+}
 QTextBrowser {
     background: #10131a; border: 1px solid #262b34; border-radius: 8px;
     padding: 8px;
 }
-QComboBox::drop-down { border: none; width: 18px; }
 QComboBox QAbstractItemView {
     background: #1b1e25; border: 1px solid #2b313c; selection-background-color: #4d8dff;
 }
@@ -193,8 +203,8 @@ def apply_theme(app: QApplication) -> None:
     palette = QPalette()
     palette.setColor(QPalette.Window, QColor("#14161b"))
     palette.setColor(QPalette.WindowText, QColor("#e6e8ec"))
-    palette.setColor(QPalette.Base, QColor("#10131a"))
-    palette.setColor(QPalette.AlternateBase, QColor("#161a21"))
+    palette.setColor(QPalette.Base, QColor("#252b36"))
+    palette.setColor(QPalette.AlternateBase, QColor("#1d222b"))
     palette.setColor(QPalette.Text, QColor("#e6e8ec"))
     palette.setColor(QPalette.Button, QColor("#23272f"))
     palette.setColor(QPalette.ButtonText, QColor("#e6e8ec"))
@@ -202,7 +212,7 @@ def apply_theme(app: QApplication) -> None:
     palette.setColor(QPalette.HighlightedText, QColor("#ffffff"))
     palette.setColor(QPalette.ToolTipBase, QColor("#1b1e25"))
     palette.setColor(QPalette.ToolTipText, QColor("#e6e8ec"))
-    palette.setColor(QPalette.PlaceholderText, QColor("#68717f"))
+    palette.setColor(QPalette.PlaceholderText, QColor("#8b95a5"))
     palette.setColor(QPalette.Link, QColor("#8ab4ff"))
     for role in (QPalette.WindowText, QPalette.Text, QPalette.ButtonText):
         palette.setColor(QPalette.Disabled, role, QColor("#5b6472"))

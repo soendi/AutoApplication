@@ -58,7 +58,7 @@ class DeviceLoginDialog(QDialog):
         font.setBold(True)
         self.code.setFont(font)
         self.code.setStyleSheet(
-            "background:#10131a; border:1px solid #2b313c; border-radius:8px;"
+            "background:#252b36; border:1px solid #4f5a6b; border-radius:8px;"
             "padding:12px; letter-spacing:3px;"
         )
         layout.addWidget(self.code)
