@@ -384,3 +384,29 @@ def test_newest_job_stamp_names_the_last_batch(tmp_path) -> None:
 def test_newest_job_stamp_is_empty_without_jobs(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     assert store.newest_job_stamp() == ""
+
+
+def test_expired_job_leaves_list_and_counts(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    job = _job()
+    store.upsert_job(job, now="2026-11-19T08:00:00+00:00")
+    assert store.job_counts() == {"neu": 1}
+
+    store.update_job(job.id, expired_at="2026-11-20T08:00:00+00:00")
+
+    # Aus der Liste und den Kennzahlen weg, fuer die Bewerbung aber da.
+    assert store.list_jobs() == []
+    assert store.job_counts() == {}
+    assert store.get_job(job.id) is not None
+
+
+def test_job_found_again_returns_to_the_list(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    job = _job()
+    store.upsert_job(job, now="2026-11-19T08:00:00+00:00")
+    store.update_job(job.id, expired_at="2026-11-20T08:00:00+00:00")
+    assert store.list_jobs() == []
+
+    # Die Anzeige ist wieder online und taucht in der Suche auf.
+    assert store.upsert_job(job, now="2026-11-21T08:00:00+00:00") is False
+    assert [row["id"] for row in store.list_jobs()] == [job.id]

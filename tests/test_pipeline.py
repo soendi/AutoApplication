@@ -1115,7 +1115,7 @@ def test_live_advert_stays_after_the_check(tmp_path) -> None:
     assert store.get_job("ostjob:1130000") is not None
 
 
-def test_gone_advert_with_application_is_kept(tmp_path) -> None:
+def test_gone_advert_with_application_leaves_the_list(tmp_path) -> None:
     pipeline, store, _outlook, _ = _pipeline(
         tmp_path, jobs=[], page_fetcher=lambda url: EXPIRED_PAGE
     )
@@ -1123,8 +1123,11 @@ def test_gone_advert_with_application_is_kept(tmp_path) -> None:
     store.upsert_job(job, now="2026-11-01T08:00:00+00:00")
     store.add_application(job.id, "spedition", "Betreff", "Text")
 
-    assert pipeline.drop_if_expired(job.id) is False
+    # Die Bewerbung haelt den Datensatz, die Stelle verschwindet aber.
+    assert pipeline.drop_if_expired(job.id) is True
     assert store.get_job(job.id) is not None
+    assert store.get_job(job.id)["expired_at"]
+    assert [row["id"] for row in store.list_jobs()] == []
 
 
 def test_http_410_counts_as_expired(monkeypatch) -> None:
@@ -1190,9 +1193,12 @@ def test_expiry_check_keeps_adverts_with_application(tmp_path) -> None:
     store.upsert_job(job, now="2026-10-01T08:00:00+00:00")
     store.add_application(job.id, "spedition", "Betreff", "Text")
 
-    assert pipeline._check_expired_jobs(set()) == 0
+    assert pipeline._check_expired_jobs(set()) == 1
     assert store.get_job(job.id) is not None
-    assert store.get_job(job.id)["expiry_checked_at"]
+    assert store.get_job(job.id)["expired_at"]
+    # Aus der Stellenliste ist die Zeile weg, die Bewerbung bleibt.
+    assert store.list_jobs() == []
+    assert store.application_by_job(job.id) is not None
 
 
 def test_unreachable_page_keeps_the_advert_unchecked(tmp_path) -> None:
@@ -1387,3 +1393,25 @@ def test_expired_text_is_recognised_across_tags() -> None:
         "oder wurde deaktiviert.</h2></body></html>"
     )
     assert is_expired_page(page) is True
+
+
+def test_full_search_cleans_up_even_when_the_portal_fails(tmp_path) -> None:
+    from autoapplication.core.ostjob import OstjobError
+
+    class FailingOstjob:
+        def vacancies(self, query, home=None):
+            raise OstjobError("Portal nicht erreichbar")
+
+    job = _expired_job()
+    pages = {job.url: EXPIRED_PAGE}
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[], page_fetcher=lambda url: pages.get(url, "")
+    )
+    pipeline._ostjob = FailingOstjob()
+    store.upsert_job(job, now="2026-11-13T08:00:00+00:00")
+
+    summary = pipeline.run_search(full=True)
+
+    assert summary.errors
+    # Der Doppelklick raeumt auch ohne Antwort des Portals auf.
+    assert store.get_job(job.id) is None

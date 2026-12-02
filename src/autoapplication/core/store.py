@@ -38,6 +38,7 @@ JOB_FIELDS = {
     "has_form",
     "form_checked",
     "expiry_checked_at",
+    "expired_at",
     "last_seen",
 }
 
@@ -99,6 +100,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     has_form INTEGER NOT NULL DEFAULT 0,
     form_checked INTEGER NOT NULL DEFAULT 0,
     expiry_checked_at TEXT NOT NULL DEFAULT '',
+    expired_at TEXT NOT NULL DEFAULT '',
     raw TEXT NOT NULL DEFAULT '{}'
 );
 CREATE TABLE IF NOT EXISTS applications (
@@ -198,6 +200,12 @@ class Store:
                 "ALTER TABLE jobs ADD COLUMN expiry_checked_at "
                 "TEXT NOT NULL DEFAULT ''"
             )
+        if "expired_at" not in columns:
+            # Anzeige ist weg; eine Bewerbung haelt den Datensatz, die Zeile
+            # verschwindet aber aus der Stellenliste.
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN expired_at TEXT NOT NULL DEFAULT ''"
+            )
         # Fuer Stellen ohne gefundenes Formular das Ergebnis der alten
         # Pruefung verwerfen, damit Formulare in eingebetteten Seiten und
         # hinter Bewerben-Verweisen nachtraeglich erkannt werden.
@@ -275,6 +283,8 @@ class Store:
                 # eine neue Fassung der Anzeige bringt sie mit.
                 db.execute(
                     "UPDATE jobs SET last_seen = ?, published = ?, distance_km = ?, "
+                    # Wieder in der Suche gefunden: die Anzeige ist zurueck.
+                    "expired_at = '', "
                     "street = CASE WHEN ? <> '' THEN ? ELSE street END, "
                     "zip = CASE WHEN ? <> '' THEN ? ELSE zip END, "
                     # Leere Angaben aus der neuen Portalantwort nachtragen;
@@ -358,7 +368,7 @@ class Store:
                 db.execute(
                     """
                     SELECT * FROM jobs
-                    WHERE status <> 'archiviert'
+                    WHERE status <> 'archiviert' AND expired_at = ''
                     ORDER BY CASE WHEN expiry_checked_at = '' THEN 0 ELSE 1 END,
                              expiry_checked_at ASC,
                              COALESCE(NULLIF(published, ''), first_seen) ASC,
@@ -405,7 +415,9 @@ class Store:
         first_seen: str | None = None,
     ) -> list[dict[str, Any]]:
         query = "SELECT * FROM jobs"
-        conditions: list[str] = []
+        # Abgelaufene Anzeigen stehen nicht mehr in der Liste - auch dann
+        # nicht, wenn eine Bewerbung den Datensatz haelt.
+        conditions: list[str] = ["expired_at = ''"]
         values: list[Any] = []
         if status:
             conditions.append("status = ?")
@@ -451,7 +463,10 @@ class Store:
     def job_counts(self) -> dict[str, int]:
         with self._db() as db:
             rows = self._rows(
-                db.execute("SELECT status, COUNT(*) AS anzahl FROM jobs GROUP BY status")
+                db.execute(
+                    "SELECT status, COUNT(*) AS anzahl FROM jobs "
+                    "WHERE expired_at = '' GROUP BY status"
+                )
             )
         return {row["status"]: int(row["anzahl"]) for row in rows}
 

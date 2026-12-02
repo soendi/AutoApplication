@@ -1,4 +1,4 @@
-# AutoApplication 1.0.40
+# AutoApplication 1.0.41
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -128,7 +128,8 @@ Anzeigen (jede mindestens einmal pro Tag). Meldet die Inseratseite «Das
 gesuchte Inserat ist abgelaufen oder wurde deaktiviert» oder antwortet sie mit
 HTTP 404/410, verschwindet die Zeile aus **Stellen**; die Liste wird sofort
 nachgeführt. Zu einer Stelle mit vorhandener Bewerbung bleibt der Datensatz
-stehen, weil dort Entwurf, Versand und Antworten hängen.
+stehen, weil dort Entwurf, Versand und Antworten hängen; in der Stellenliste
+erscheint sie trotzdem nicht mehr.
 
 - **Ansprechperson mit Anrede.** Nennt die Anzeige „Herr …“ oder „Frau …“, wird
 das übernommen. Steht dort nur ein Name, leitet AutoApplication die Anrede aus
@@ -155,7 +156,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.40-Setup.exe` von der
+`AutoApplication-1.0.41-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

@@ -1,3 +1,25 @@
+## AutoApplication 1.0.41
+
+Abgelaufene Anzeigen verschwinden jetzt auch dann aus der Stellenliste, wenn
+eine Bewerbung daran hängt, und die Suchmeldung bleibt sichtbar.
+
+### Behoben
+
+- **Abgelaufene Anzeigen mit Bewerbung blieben in der Liste.** Eine Stelle,
+  deren Inserat «abgelaufen oder deaktiviert» meldet oder mit HTTP 404/410
+  antwortet, verschwindet jetzt in jedem Fall aus **Stellen**. Hängt eine
+  Bewerbung daran, bleibt der Datensatz für Entwurf, Versand und Antworten
+  erhalten und wird nur als abgelaufen markiert; die Übersicht zählt ihn nicht
+  mehr mit. Wird die Anzeige später wieder gefunden, kehrt die Zeile zurück.
+- **Doppelklick räumt zuverlässig auf.** «Jetzt Stellen neu suchen» per
+  Doppelklick prüft weiterhin alle gespeicherten Anzeigen – jetzt auch dann,
+  wenn ostjob.ch gerade nicht antwortet. Bisher brach der Lauf in diesem Fall
+  vor der Ablaufprüfung ab.
+- **Suchmeldung wird nicht mehr überschrieben.** Nach dem Lauf stand statt des
+  Ergebnisses sofort «Fertig.» in der Statusleiste. Jetzt bleibt «x Stellen
+  geprüft, y neu, z passend» 20 Sekunden stehen; «Fertig.» erscheint nur, wenn
+  eine Aufgabe selbst nichts meldet.
+
 ## AutoApplication 1.0.40
 
 Abgelaufene Anzeigen verschwinden jetzt auch ohne Stellensuche aus der Liste.

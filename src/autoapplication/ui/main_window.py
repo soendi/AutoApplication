@@ -363,7 +363,11 @@ class MainWindow(QMainWindow):
                 done(result)
             if refresh:
                 self.refresh_all()
-            self.statusBar().showMessage("Fertig.", 4000)
+            # Die Meldung der Aufgabe (z. B. das Suchergebnis) stehen lassen.
+            # «Fertig.» nur, wenn die Aufgabe selbst nichts gemeldet hat -
+            # sonst ueberschreibt es das Ergebnis nach wenigen Sekunden.
+            if done is None or self.statusBar().currentMessage() == busy:
+                self.statusBar().showMessage("Fertig.", 4000)
 
         def failed(message: str) -> None:
             self._tasks.discard(task)

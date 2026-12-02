@@ -570,15 +570,17 @@ class Pipeline:
         return page
 
     def _drop_expired_job(self, job: Job) -> None:
-        """Abgelaufene Anzeige aus der Ablage entfernen.
+        """Abgelaufene Anzeige aus der Stellenliste nehmen.
 
-        Eine vorhandene Bewerbung bleibt mit ihrer Stelle erhalten - dort
-        haengt die Geschichte dran (Entwurf, Versand, Antworten).
+        Ohne Bewerbung verschwindet der Datensatz ganz. Haengt eine Bewerbung
+        daran, bleibt er fuer Entwurf, Versand und Antworten erhalten und wird
+        nur als abgelaufen markiert - aus der Stellenliste ist er damit weg.
         """
         if job.id in self._dropped:
             return
         self._dropped.add(job.id)
         if self.store.application_by_job(job.id) is not None:
+            self.store.update_job(job.id, expired_at=now_iso())
             log.info("Anzeige abgelaufen, Bewerbung bleibt: %s", job.id)
             return
         if self.store.delete_job(job.id):
@@ -1062,9 +1064,10 @@ class Pipeline:
                 continue
             if is_expired_page(page):
                 self._drop_expired_job(job)
-                if self.store.get_job(job.id) is None:
+                row_after = self.store.get_job(job.id)
+                if row_after is None or row_after.get("expired_at"):
                     removed += 1
-                    continue
+                continue
             self.store.update_job(job.id, expiry_checked_at=now_iso())
         return removed
 
@@ -1099,11 +1102,9 @@ class Pipeline:
         page = self._page_fetcher(url)
         if not is_expired_page(page):
             return False
-        if self.store.application_by_job(job_id) is not None:
-            # An der Stelle haengt die Bewerbung; der Datensatz bleibt.
-            return False
         self._drop_expired_job(job)
-        return self.store.get_job(job_id) is None
+        row_after = self.store.get_job(job_id)
+        return row_after is None or bool(row_after.get("expired_at"))
 
     def _complete_job(self, job: Job) -> bool:
         """Name, E-Mail und Adresse nachschauen, solange sie fehlen.
@@ -1308,6 +1309,15 @@ class Pipeline:
         except OstjobError as exc:
             summary.errors.append(str(exc))
             self.store.log("fehler", f"Stellensuche fehlgeschlagen: {exc}")
+            # Der Doppelklick soll auch dann aufraeumen, wenn das Portal
+            # gerade nicht antwortet.
+            if full:
+                gone = self._check_expired_jobs(set(), limit=None)
+                if gone:
+                    self.store.log(
+                        "stelle",
+                        f"{gone} abgelaufene Anzeige(n) aus der Liste entfernt.",
+                    )
             return summary
 
         summary.found = len(jobs)
