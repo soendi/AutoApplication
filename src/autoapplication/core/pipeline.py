@@ -84,6 +84,22 @@ EXPIRED_TEXT = "das gesuchte inserat ist abgelaufen oder wurde deaktiviert"
 # Antwortet die Anzeige gar nicht mehr (HTTP 404/410), gilt sie ebenfalls als
 # abgelaufen; dieser Text laeuft durch dieselbe Pruefung.
 EXPIRED_PAGE_HTML = f"<html><body><p>{EXPIRED_TEXT.capitalize()}.</p></body></html>"
+
+
+def is_expired_page(page: str) -> bool:
+    """Meldet die Seite, dass das Inserat abgelaufen oder deaktiviert ist?
+
+    Geprueft wird der sichtbare Text; zusaetzlich die ganze Antwort, falls ein
+    Portal die Meldung nur im HTML ablegt.
+    """
+    if not page:
+        return False
+    return (
+        EXPIRED_TEXT in normalize(strip_html(page))
+        or EXPIRED_TEXT in normalize(page)
+    )
+
+
 # Technische Kennungen wie Sentry-IDs sehen wie Adressen aus.
 # Firmenadresse: Schweizer Postleitzahl mit Ort und Strasse mit Hausnummer.
 _ZIP_CITY_RE = re.compile(r"\b([1-9]\d{3})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})")
@@ -548,7 +564,7 @@ class Pipeline:
         if url not in self._page_texts:
             self._page_texts[url] = self._page_fetcher(url)
         page = self._page_texts[url]
-        if page and EXPIRED_TEXT in normalize(strip_html(page)):
+        if is_expired_page(page):
             self._drop_expired_job(job)
             return ""
         return page
@@ -988,8 +1004,24 @@ class Pipeline:
                 done += 1
         return done
 
+    def check_expired_jobs(
+        self, limit: int | None = None, max_age_hours: float | None = None
+    ) -> int:
+        """Gespeicherte Anzeigen auf «abgelaufen» pruefen - auch ohne Suchlauf.
+
+        Gedacht fuer den Hintergrund: ``limit=None`` nimmt alle faelligen
+        Zeilen, ``max_age_hours`` laesst kuerzlich gepruefte aus, damit nicht
+        bei jedem Lauf dieselben Seiten geholt werden.
+        """
+        return self._check_expired_jobs(
+            set(), limit=limit, max_age_hours=max_age_hours
+        )
+
     def _check_expired_jobs(
-        self, seen: set[str], limit: int | None = 15
+        self,
+        seen: set[str],
+        limit: int | None = 15,
+        max_age_hours: float | None = None,
     ) -> int:
         """Gespeicherte Stellen auf «abgelaufen» pruefen und entfernen.
 
@@ -1001,9 +1033,17 @@ class Pipeline:
         removed = 0
         attempts = 0
         batch = 100_000 if limit is None else limit + len(seen)
+        cutoff = ""
+        if max_age_hours is not None:
+            cutoff = (
+                datetime.now(timezone.utc) - timedelta(hours=float(max_age_hours))
+            ).isoformat(timespec="seconds")
         for row in self.store.jobs_for_expiry_check(limit=batch):
             if limit is not None and attempts >= limit:
                 break
+            if cutoff and str(row.get("expiry_checked_at") or "") > cutoff:
+                # Erst kuerzlich geprueft: der naechste Lauf nimmt sie wieder.
+                continue
             job = Job.from_row(row)
             if not job.id or job.id in seen:
                 continue
@@ -1011,15 +1051,16 @@ class Pipeline:
             if not url.lower().startswith(("http://", "https://")):
                 continue
             attempts += 1
-            # Seite aus diesem Lauf wiederverwenden, sonst jetzt holen.
+            # Seite aus diesem Lauf wiederverwenden, sonst jetzt holen. Der
+            # Text wird nicht behalten: ein Lauf ueber alle Stellen wuerde
+            # sonst Hunderte Seiten im Speicher sammeln.
             page = self._page_texts.get(url)
             if page is None:
                 page = self._page_fetcher(url)
-                self._page_texts[url] = page
             if not page:
                 # Kein Netz oder Fehler: beim naechsten Lauf nochmals.
                 continue
-            if EXPIRED_TEXT in normalize(strip_html(page)):
+            if is_expired_page(page):
                 self._drop_expired_job(job)
                 if self.store.get_job(job.id) is None:
                     removed += 1
@@ -1056,7 +1097,7 @@ class Pipeline:
         if not url.lower().startswith(("http://", "https://")):
             return False
         page = self._page_fetcher(url)
-        if not page or EXPIRED_TEXT not in normalize(strip_html(page)):
+        if not is_expired_page(page):
             return False
         if self.store.application_by_job(job_id) is not None:
             # An der Stelle haengt die Bewerbung; der Datensatz bleibt.

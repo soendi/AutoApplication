@@ -1346,3 +1346,44 @@ def test_ai_reads_contact_when_local_text_is_unclear(tmp_path) -> None:
     assert row["contact_email"] == "sandra.keller@firma.ch"
     assert row["contact_name"] == "Frau Keller"
     assert ai.calls == 1
+
+
+def test_background_check_removes_expired_advert_without_search(tmp_path) -> None:
+    job = _expired_job()
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[], page_fetcher=lambda url: EXPIRED_PAGE
+    )
+    store.upsert_job(job, now="2026-11-01T08:00:00+00:00")
+
+    # Ohne Suchlauf: nur die Ablaufpruefung im Hintergrund.
+    assert pipeline.check_expired_jobs(max_age_hours=20) == 1
+    assert store.get_job(job.id) is None
+
+
+def test_background_check_leaves_freshly_checked_adverts_alone(tmp_path) -> None:
+    fetched: list[str] = []
+
+    def fetch(url: str) -> str:
+        fetched.append(url)
+        return "<html><body><p>Die Stelle ist offen.</p></body></html>"
+
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[], page_fetcher=fetch)
+    job = _expired_job()
+    store.upsert_job(job, now="2026-11-01T08:00:00+00:00")
+
+    assert pipeline.check_expired_jobs(max_age_hours=20) == 0
+    assert len(fetched) == 1
+    assert store.get_job(job.id)["expiry_checked_at"]
+    # Innert 20 Stunden kein zweiter Abruf derselben Seite.
+    assert pipeline.check_expired_jobs(max_age_hours=20) == 0
+    assert len(fetched) == 1
+
+
+def test_expired_text_is_recognised_across_tags() -> None:
+    from autoapplication.core.pipeline import is_expired_page
+
+    page = (
+        "<html><body><h2>Das gesuchte Inserat ist <strong>abgelaufen</strong> "
+        "oder wurde deaktiviert.</h2></body></html>"
+    )
+    assert is_expired_page(page) is True

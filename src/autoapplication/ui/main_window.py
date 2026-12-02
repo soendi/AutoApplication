@@ -76,6 +76,7 @@ class MainWindow(QMainWindow):
         self._daily_running = False
         self._update_running = False
         self._drafts_running = False
+        self._expiry_running = False
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(app_icon())
@@ -207,6 +208,16 @@ class MainWindow(QMainWindow):
         self.draft_timer.setInterval(5 * 60 * 1000)
         self.draft_timer.timeout.connect(self.check_drafts)
         self.draft_timer.start()
+
+        # Abgelaufene Anzeigen im Hintergrund prüfen: kurz nach dem Start und
+        # danach stündlich. Geprüft wird, was seit 20 Stunden nicht dran war -
+        # so kommt jede Zeile täglich einmal dran, ohne dass der Start der
+        # Stellensuche abgewartet wird.
+        self.expiry_timer = QTimer(self)
+        self.expiry_timer.setInterval(60 * 60 * 1000)
+        self.expiry_timer.timeout.connect(self.check_expired_jobs)
+        self.expiry_timer.start()
+        QTimer.singleShot(10_000, self.check_expired_jobs)
 
     def _build_mail_timer(self) -> None:
         """Countdown mittig in der Statusleiste: naechster Postfach-Abruf."""
@@ -484,6 +495,46 @@ class MainWindow(QMainWindow):
 
         def failed(_message: str) -> None:
             self._tasks.discard(task)
+
+        task.done.connect(done)
+        task.failed.connect(failed)
+        task.start()
+
+    def check_expired_jobs(self) -> None:
+        """Gespeicherte Anzeigen im Hintergrund auf «abgelaufen» prüfen.
+
+        Läuft ohne Stellensuche: meldet eine Anzeige «Das gesuchte Inserat ist
+        abgelaufen oder wurde deaktiviert» oder antwortet sie mit HTTP 404/410,
+        verschwindet die Zeile. Eine vorhandene Bewerbung bleibt erhalten.
+        """
+        if self._expiry_running:
+            return
+        self._expiry_running = True
+        task = Task(
+            lambda: self.pipeline.check_expired_jobs(
+                limit=None, max_age_hours=20
+            ),
+            self,
+        )
+        self._tasks.add(task)
+
+        def done(removed: Any) -> None:
+            self._expiry_running = False
+            self._tasks.discard(task)
+            count = int(removed or 0)
+            if not count:
+                return
+            self.refresh_all()
+            self.statusBar().showMessage(
+                f"{count} abgelaufene Anzeige(n) aus der Liste entfernt.",
+                12_000,
+            )
+
+        def failed(message: str) -> None:
+            self._expiry_running = False
+            self._tasks.discard(task)
+            # Nur ein Hintergrundlauf; ein Netzfehler darf still bleiben.
+            log.info("Ablaufprüfung fehlgeschlagen: %s", message)
 
         task.done.connect(done)
         task.failed.connect(failed)

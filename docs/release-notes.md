@@ -1,3 +1,22 @@
+## AutoApplication 1.0.40
+
+Abgelaufene Anzeigen verschwinden jetzt auch ohne Stellensuche aus der Liste.
+
+### Behoben
+
+- **Ablaufprüfung läuft im Hintergrund.** Bisher wurden gespeicherte Anzeigen
+  nur am Ende eines Suchlaufs geprüft, und dort höchstens 15 pro Lauf – bei
+  einer grösseren Liste blieb eine gelöschte Anzeige lange stehen. Jetzt prüft
+  AutoApplication kurz nach dem Start und danach stündlich die gespeicherten
+  Anzeigen im Hintergrund; jede Zeile kommt mindestens einmal pro Tag dran.
+- **Meldung wird sicher erkannt.** Steht auf der Inseratseite «Das gesuchte
+  Inserat ist abgelaufen oder wurde deaktiviert» – auch über mehrere
+  HTML-Absätze oder fett gesetzte Wörter verteilt – oder antwortet die Seite
+  mit HTTP 404/410, wird die Zeile entfernt. Die Stellenliste wird sofort
+  nachgeführt, und die Statusleiste nennt die Anzahl.
+- **Kein Speicherwachstum.** Die Prüfung behält die geholten Seiten nicht mehr
+  im Speicher; ein Lauf über alle Stellen sammelt keine hunderte Seiten an.
+
 ## AutoApplication 1.0.39
 
 Die Spalte «Briefvorlage» nennt immer eine Vorlage, und der Filter «Neu» zeigt
