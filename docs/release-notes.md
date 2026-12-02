@@ -1,3 +1,15 @@
+## AutoApplication 1.0.37
+
+Behebt die leere Stellenliste nach dem Update auf 1.0.36.
+
+### Behoben
+
+- **Keine Stelle im Tab «Stellen» trotz gefundener Anzeigen.** War eine
+  Spaltensortierung gespeichert, brach der Aufbau der Tabelle ab: Die
+  Trefferzeile trug seit 1.0.36 zusätzliche Zähler für die Kernbegriffe, die
+  Sortierung las aber weiterhin nur die alte Zeilenform. Jetzt funktioniert
+  die gespeicherte Sortierung wieder; die Stellen erscheinen wie gewohnt.
+
 ## AutoApplication 1.0.36
 
 Die Trefferquote gewichtet Fundorte und Wortformen genauer; Bewerbungsportale

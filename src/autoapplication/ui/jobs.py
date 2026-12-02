@@ -84,12 +84,14 @@ DEFAULT_WIDTHS = (
 
 
 def _sort_value(
-    item: tuple[Any, list[str], list[str], int | None],
+    item: tuple[Any, ...],
     column: int,
     names: dict[str, str] | None = None,
 ) -> Any:
     """Sortierwert einer Zeile passend zur sichtbaren Spalte."""
-    job, interests, skills, percent = item
+    # Die Zeile traegt neben Job und Treffern auch die Kern-Zaehler; fuer die
+    # Sortierung zaehlen nur die ersten vier Werte.
+    job, interests, skills, percent = item[:4]
     if column == CHECK_COLUMN:
         return ""
     if column == 1:
