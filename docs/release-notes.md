@@ -1,3 +1,46 @@
+## AutoApplication 1.0.35
+
+Ansprechpersonen und Bewerbungswege werden jetzt genauer geprüft, und die
+Briefvorlagen sind professioneller formuliert.
+
+### Neu
+
+- **Bewerberportal-Prüfung.** Jede Stelle wird auf ein Bewerberportal
+  geprüft – im Anzeigentext, auf der Seite, in der eingebetteten Ausschreibung,
+  im PDF und im aus Bildern gelesenen Text. Nennt die Ausschreibung ein Portal
+  oder findet die KI einen entsprechenden Hinweis, erscheint in der
+  F-Spalte ein «F»: Dort ist ein Formular auszufüllen. Ohne KI wirken die
+  lokalen Wortprüfungen und die bisherige Formularerkennung weiter.
+- **KI-Gegenlesen der Ansprechperson.** Name und E-Mail werden nach der
+  lokalen Auslese von der KI gegen den vollständigen Text geprüft. Eine
+  Korrektur wird nur übernommen, wenn Adresse und Nachname wirklich im Text
+  stehen – erfundene Angaben bleiben aussen vor. Bilder werden dafür über die
+  Windows-Texterkennung gelesen.
+
+### Behoben
+
+- **Falsche Adresse aus dem Anzeigentext.** Bisher galt die erste E-Mail im
+  Text als Kontakt – auch eine reine Frageadresse wie «info@…». Jetzt zählt
+  die Adresse am Bewerbungshinweis; die Prüfung wird nicht mehr übersprungen,
+  nur weil irgendwo eine Adresse steht.
+- **Falscher Name als Ansprechperson.** Die Namenssuche rund um die Adresse
+  bleibt im selben Satz und nimmt bei mehreren Namen den nächstgelegenen.
+  «Herr» und «Frau» können nicht mehr als Nachname durchgehen (bisher konnte
+  daraus «Herr Herr» werden).
+- **Anrede aus der Anzeige.** Liefert die KI einen Namen ohne Anrede, setzt
+  das Programm Herr/Frau nur bei eindeutigem Vornamen aus den BFS-Listen
+  davor – gleich wie bei der Kontaktsuche.
+
+### Geändert
+
+- **Professionellere Briefvorlagen.** Alle 31 Vorlagentexte sind formeller und
+  klarer aufgebaut: Bezug auf die Ausschreibung, konkrete Erfahrung,
+  Arbeitsweise und Gesprächsangebot. Floskeln und umgangssprachliche
+  Formulierungen wurden ersetzt; Platzhalter und Schlussformel bleiben gleich.
+- **Immer «ss» statt «ß».** Die Vorlagen verwenden ausschliesslich die
+  Schweizer Schreibweise. Beim Laden und Speichern wird ein allfälliges «ß»
+  automatisch zu «ss», auch in selbst bearbeiteten Vorlagen.
+
 ## AutoApplication 1.0.34
 
 Der Knopf für KI-Synonyme meldet jetzt, was passiert – und das Formular

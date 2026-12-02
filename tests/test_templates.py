@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 5
+    assert payload["version"] == 6
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -313,4 +313,36 @@ def test_old_spedition_template_gets_the_corrected_years(tmp_path) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "spedition")
     assert "{erfahrung_spedition}" in loaded.body
-    assert loaded.revision == 4
+    assert loaded.revision == 6
+
+
+def test_templates_never_use_sharp_s() -> None:
+    for template in load_defaults():
+        assert "ß" not in template.body, template.id
+        assert "ß" not in template.subject, template.id
+        assert all("ß" not in keyword for keyword in template.keywords), template.id
+
+
+def test_sharp_s_is_saved_as_ss(tmp_path) -> None:
+    path = tmp_path / "vorlagen.json"
+    payload = {
+        "version": 6,
+        "templates": [
+            {
+                "id": "eigene",
+                "name": "Eigene",
+                "keywords": ["Straße"],
+                "subject": "Bewerbung – Straße",
+                "body": "{anrede}\n\nIch wohne in der Straße.",
+                "revision": 6,
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    loaded = next(item for item in load_templates(path) if item.id == "eigene")
+    assert "ß" not in loaded.body
+    assert "Strasse" in loaded.body
+    assert "ß" not in loaded.subject
+    assert loaded.keywords == ["Strasse"]
+    saved = path.read_text(encoding="utf-8")
+    assert "ß" not in saved

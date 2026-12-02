@@ -384,7 +384,7 @@ def test_contact_from_page_reads_only_the_text(tmp_path) -> None:
         "Deine Ansprechperson Kevin Verling, verling@avoris.li",
         portal="ostjob.ch",
         company="avoris.li",
-    ) == ("verling@avoris.li", "Kevin Verling")
+    ) == ("verling@avoris.li", "Herr Verling")
 
 
 def test_contact_from_page_rejects_portal_and_garbage(tmp_path) -> None:
@@ -493,3 +493,122 @@ def test_synonyms_reports_unusable_answers(tmp_path) -> None:
     client = AiClient(_settings(tmp_path), transport=send)
     with pytest.raises(ValueError):
         client.synonyms(["Lager"])
+
+
+def test_contact_from_page_titles_name_from_the_lists(tmp_path) -> None:
+    def send(url, payload, headers, timeout):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"ansprechperson": "Steven Müller", '
+                            '"email": "hr@zuendoptics.com"}'
+                        )
+                    }
+                }
+            ]
+        }
+
+    client = AiClient(_settings(tmp_path), transport=send)
+    assert client.contact_from_page("...", portal="ostjob.ch") == (
+        "hr@zuendoptics.com",
+        "Herr Müller",
+    )
+
+
+def test_contact_from_page_finds_the_name_next_to_the_address(tmp_path) -> None:
+    page = (
+        "Sende unserem Personalleiter, Steven Müller, gerne deine Unterlagen "
+        "per E-Mail an: HR@zuendoptics.com"
+    )
+
+    def send(url, payload, headers, timeout):
+        return {
+            "choices": [
+                {"message": {"content": '{"ansprechperson": "", "email": "HR@zuendoptics.com"}'}}
+            ]
+        }
+
+    client = AiClient(_settings(tmp_path), transport=send)
+    assert client.contact_from_page(page, portal="ostjob.ch") == (
+        "HR@zuendoptics.com",
+        "Herr Müller",
+    )
+
+
+def test_contact_from_page_ignores_names_from_a_previous_sentence(tmp_path) -> None:
+    page = (
+        "Ihr Geschäftsführer ist Hans Meier. Bewerbungen bitte an "
+        "hr@firma.ch."
+    )
+
+    def send(url, payload, headers, timeout):
+        return {
+            "choices": [
+                {"message": {"content": '{"ansprechperson": "", "email": "hr@firma.ch"}'}}
+            ]
+        }
+
+    client = AiClient(_settings(tmp_path), transport=send)
+    assert client.contact_from_page(page, portal="ostjob.ch") == ("hr@firma.ch", "")
+
+
+def _digest_transport(person: str, email: str = "hr@firma.ch"):
+    def send(url, payload, headers, timeout):
+        return {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"titel": "Speditionskaufmann", '
+                            '"beschreibung": "Disposition und Lager", '
+                            f'"kontakt_email": "{email}", '
+                            f'"ansprechperson": "{person}"}}'
+                        )
+                    }
+                }
+            ]
+        }
+
+    return send
+
+
+def test_job_digest_titles_name_from_the_lists(tmp_path) -> None:
+    client = AiClient(_settings(tmp_path), transport=_digest_transport("Steven Müller"))
+    digest = client.job_digest(_job())
+    assert digest.contact_name == "Herr Müller"
+
+
+def test_job_digest_keeps_ambiguous_names_without_title(tmp_path) -> None:
+    client = AiClient(_settings(tmp_path), transport=_digest_transport("Andrea Meier"))
+    digest = client.job_digest(_job())
+    assert digest.contact_name == "Andrea Meier"
+
+
+def _portal_transport(content: str):
+    def send(url, payload, headers, timeout):
+        return {"choices": [{"message": {"content": content}}]}
+
+    return send
+
+
+def test_application_portal_reads_ai_answer(tmp_path) -> None:
+    yes = AiClient(
+        _settings(tmp_path),
+        transport=_portal_transport('{"bewerberportal": true}'),
+    )
+    assert yes.application_portal("Bewerbung über unser Bewerberportal") is True
+    no = AiClient(
+        _settings(tmp_path),
+        transport=_portal_transport('{"bewerberportal": false}'),
+    )
+    assert no.application_portal("Bewerbung per E-Mail an hr@firma.ch") is False
+
+
+def test_application_portal_without_ai_is_open(tmp_path) -> None:
+    client = AiClient(
+        _settings(tmp_path, enabled=False),
+        transport=_portal_transport('{"bewerberportal": true}'),
+    )
+    assert client.application_portal("Bewerberportal") is None

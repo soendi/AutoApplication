@@ -207,10 +207,11 @@ def test_address_from_the_linked_ad_page_is_used(tmp_path) -> None:
         templates_file=tmp_path / "vorlagen.json",
         page_fetcher=lambda url: page,
     )
-    assert pipeline.contact_check("ostjob:77") == ["anrede"]
-    assert store.get_job("ostjob:77")["contact_email"] == (
-        "marina.peter@progresspersonal.ch"
-    )
+    assert pipeline.contact_check("ostjob:77") == []
+    row = store.get_job("ostjob:77")
+    assert row["contact_email"] == "marina.peter@progresspersonal.ch"
+    # Der Name steckt in der Adresse und wird an den Listen geprueft.
+    assert row["contact_name"] == "Frau Peter"
 
 
 def test_technical_and_portal_addresses_are_ignored_in_page_text(tmp_path) -> None:
@@ -492,3 +493,98 @@ def test_pdf_inside_an_embedded_frame_is_read(tmp_path, monkeypatch) -> None:
     assert pipeline._pdf_text(job).strip()
     assert pipeline.complete_job("ostjob:1129708") is True
     assert store.get_job("ostjob:1129708")["contact_email"] == "annina.sulser@sg.ch"
+
+
+class ContactAI(FakeAI):
+    """KI-Attrappe fuer die Kontaktpruefung."""
+
+    def __init__(self, address: str, person: str) -> None:
+        self.address = address
+        self.person = person
+        self.seen: list[str] = []
+
+    def contact_from_page(self, text: str, portal: str = "", company: str = ""):
+        self.seen.append(text)
+        return self.address, self.person
+
+
+def _build(tmp_path, job: Job, ai) -> tuple[Pipeline, Store]:
+    settings = Settings(tmp_path / "einstellungen.json")
+    store = Store(tmp_path / "daten.db")
+    store.upsert_job(job)
+    pipeline = Pipeline(
+        settings,
+        store,
+        ai_client=ai,
+        templates_file=tmp_path / "vorlagen.json",
+        page_fetcher=lambda url: "",
+    )
+    return pipeline, store
+
+
+def test_application_address_wins_over_a_question_address(tmp_path, monkeypatch) -> None:
+    job = _image_job(
+        contact_email="",
+        description=(
+            "Fragen zur Stelle: info@muster-logistik.ch. "
+            "Bewerbung an personal@muster-logistik.ch."
+        ),
+    )
+    pipeline, store = _pipeline(tmp_path, job)
+    monkeypatch.setattr(ocr, "available", lambda: False)
+
+    pipeline.contact_check("ostjob:77")
+    assert store.get_job("ostjob:77")["contact_email"] == (
+        "personal@muster-logistik.ch"
+    )
+
+
+def test_ai_can_correct_the_address_from_the_text(tmp_path, monkeypatch) -> None:
+    job = _image_job(
+        contact_email="",
+        description=(
+            "Bewerbung an personal@muster-logistik.ch. "
+            "Bewerbungen bitte an hr@muster-logistik.ch."
+        ),
+    )
+    ai = ContactAI("hr@muster-logistik.ch", "Frau Keller")
+    pipeline, store = _build(tmp_path, job, ai)
+    monkeypatch.setattr(ocr, "available", lambda: False)
+
+    pipeline.contact_check("ostjob:77")
+    row = store.get_job("ostjob:77")
+    assert row["contact_email"] == "hr@muster-logistik.ch"
+    assert ai.seen and "hr@muster-logistik.ch" in ai.seen[0]
+
+
+def test_ai_cannot_invent_address_or_name(tmp_path, monkeypatch) -> None:
+    job = _image_job(
+        contact_email="",
+        description=(
+            "Bewerbung an personal@muster-logistik.ch. "
+            "Ansprechpartnerin: Frau Keller."
+        ),
+    )
+    ai = ContactAI("erfunden@example.ch", "Frau Erfunden")
+    pipeline, store = _build(tmp_path, job, ai)
+    monkeypatch.setattr(ocr, "available", lambda: False)
+
+    pipeline.contact_check("ostjob:77")
+    row = store.get_job("ostjob:77")
+    assert row["contact_email"] == "personal@muster-logistik.ch"
+    assert row["contact_name"] == "Frau Keller"
+
+
+def test_ai_contact_check_sees_text_from_images(tmp_path, monkeypatch) -> None:
+    job = _image_job(contact_email="", description="")
+    ai = ContactAI("", "")
+    pipeline, _store = _build(tmp_path, job, ai)
+    monkeypatch.setattr(ocr, "available", lambda: True)
+    monkeypatch.setattr(
+        ocr,
+        "text_from_html",
+        lambda html, base="": "Ansprechpartnerin: Frau Keller, personal@muster-logistik.ch",
+    )
+
+    pipeline.contact_check("ostjob:77")
+    assert ai.seen and "Frau Keller" in ai.seen[0]

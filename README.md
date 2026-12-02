@@ -1,4 +1,4 @@
-# AutoApplication 1.0.34
+# AutoApplication 1.0.35
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -128,6 +128,10 @@ Andrea oder Simone bleibt die Anrede allgemein, statt zu raten. Die Daten
 stammen aus «Vornamen der Bevölkerung nach Geschlecht» und «Nachnamen der
 ständigen Wohnbevölkerung» (Schweiz 2025, OPEN-BY, Quellenangabe Pflicht);
 neu erzeugen mit `python packaging/make_names.py`.
+Steht der Name nur neben der Bewerbungsadresse (etwa «Steven Müller …
+HR@firma.ch») oder in der Adresse selbst (`steven.mueller@…`), findet ihn die
+KI-Auslese ebenfalls; das Programm prüft ihn an denselben Listen und setzt
+Herr/Frau nur bei eindeutigem Vornamen davor.
 - **E-Mail** ist die Bewerbungsadresse aus der Anzeige.
 - **Adresse und PLZ** kommen zuerst aus den Portalangaben (Strasse,
 Hausnummer, Postleitzahl der Firma). Fehlen sie dort, liest AutoApplication
@@ -139,7 +143,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.34-Setup.exe` von der
+`AutoApplication-1.0.35-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

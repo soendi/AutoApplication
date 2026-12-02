@@ -192,3 +192,81 @@ def test_unreachable_application_page_is_checked_later(tmp_path) -> None:
     row = store.get_job(job.id)
     assert row["has_form"] == 0
     assert row["form_checked"] == 0
+
+
+class _PortalAi:
+    """KI-Attrappe: merkt sich den vorgelegten Text und antwortet fest."""
+
+    def __init__(self, answer: bool) -> None:
+        self.answer = answer
+        self.texts: list[str] = []
+
+    def application_portal(self, text: str) -> bool:
+        self.texts.append(text)
+        return self.answer
+
+
+def test_portal_word_in_pdf_or_image_marks_form(tmp_path, monkeypatch) -> None:
+    for number, source in enumerate(("_pdf_text", "_ocr_text"), start=10):
+        job = _job(
+            id=f"ostjob:{number}",
+            source_id=str(number),
+            raw={},
+            description="Bewerbung bitte einreichen.",
+        )
+        pipeline, store, _calls = _pipeline(tmp_path, {job.url: "<p>Anzeige</p>"})
+        monkeypatch.setattr(
+            pipeline, source, lambda job: "Bewerbungen über unser Bewerberportal"
+        )
+        store.upsert_job(job)
+
+        assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+        row = store.get_job(job.id)
+        assert row["has_form"] == 1
+        assert row["form_checked"] == 1
+
+
+def test_ai_portal_check_reads_page_and_marks_form(tmp_path) -> None:
+    job = _job(
+        raw={},
+        description="Bitte bewerben Sie sich über unser Online-System.",
+    )
+    pages = {job.url: "<p>Bewerbung über unser Online-System</p>"}
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    ai = _PortalAi(True)
+    pipeline._ai = ai
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+    assert ai.texts and "Online-System" in ai.texts[0]
+
+
+def test_ai_portal_check_can_leave_job_without_form(tmp_path) -> None:
+    job = _job(raw={}, description="Bitte per E-Mail bewerben.")
+    pipeline, store, _calls = _pipeline(tmp_path, {job.url: "<p>Anzeige</p>"})
+    pipeline._ai = _PortalAi(False)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 0
+    assert store.get_job(job.id)["form_checked"] == 1
+
+
+def test_portal_in_pdf_without_page_url_is_checked(tmp_path, monkeypatch) -> None:
+    job = _job(
+        id="ostjob:20",
+        source_id="20",
+        raw={},
+        url="",
+        description="Bewerbung bitte einreichen.",
+    )
+    pipeline, store, calls = _pipeline(tmp_path, {})
+    monkeypatch.setattr(
+        pipeline, "_pdf_text", lambda job: "Bewerbungen über unser Bewerberportal"
+    )
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+    assert calls == []

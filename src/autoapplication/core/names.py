@@ -90,7 +90,7 @@ def data_directory() -> Path:
 
 
 _first_names: dict[str, tuple[int, int]] | None = None
-_last_names: set[str] | None = None
+_last_names: dict[str, str] | None = None
 
 
 def _rows(path: Path) -> Iterator[list[str]]:
@@ -124,18 +124,19 @@ def _load_first_names() -> dict[str, tuple[int, int]]:
     return _first_names
 
 
-def _load_last_names() -> set[str]:
+def _load_last_names() -> dict[str, str]:
     global _last_names
     if _last_names is None:
-        names: set[str] = set()
+        names: dict[str, str] = {}
         try:
             rows = _rows(data_directory() / LAST_NAMES_FILE)
             next(rows, None)  # Kopfzeile
             for row in rows:
                 if row and row[0].strip():
-                    names.add(row[0].strip().casefold())
+                    value = row[0].strip()
+                    names.setdefault(value.casefold(), value)
         except OSError:
-            names = set()
+            names = {}
         _last_names = names
     return _last_names
 
@@ -167,6 +168,12 @@ def is_first_name(value: str | None) -> bool:
 def is_last_name(value: str | None) -> bool:
     key = str(value or "").strip().casefold()
     return bool(key) and key in _load_last_names()
+
+
+def last_name(value: str | None) -> str:
+    """Schreibweise eines Nachnamens aus der Liste ("mueller" -> "Müller")."""
+    key = str(value or "").strip().casefold()
+    return _load_last_names().get(key, "")
 
 
 def _strip_titles(tokens: list[str]) -> list[str]:

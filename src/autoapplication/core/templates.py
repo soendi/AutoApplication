@@ -19,7 +19,12 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 5
+TEMPLATES_VERSION = 6
+
+
+def _ss(value: str) -> str:
+    """Immer «ss» statt «ß» - auch bei selbst bearbeiteten Vorlagen."""
+    return str(value).replace("ß", "ss")
 
 
 @dataclass
@@ -38,11 +43,11 @@ class Template:
     def to_dict(self) -> dict[str, Any]:
         return {
             "id": self.id,
-            "name": self.name,
-            "description": self.description,
-            "keywords": list(self.keywords),
-            "subject": self.subject,
-            "body": self.body,
+            "name": _ss(self.name),
+            "description": _ss(self.description),
+            "keywords": [_ss(item) for item in self.keywords],
+            "subject": _ss(self.subject),
+            "body": _ss(self.body),
             "follow_up": self.follow_up,
             "fallback": self.fallback,
             "revision": self.revision,
@@ -87,11 +92,15 @@ def _parse(payload: Any) -> list[Template]:
         templates.append(
             Template(
                 id=identifier,
-                name=str(entry.get("name") or identifier),
-                description=str(entry.get("description") or ""),
-                keywords=[str(item).strip() for item in keywords if str(item).strip()],
-                subject=str(entry.get("subject") or ""),
-                body=str(entry.get("body") or ""),
+                name=_ss(str(entry.get("name") or identifier)),
+                description=_ss(str(entry.get("description") or "")),
+                keywords=[
+                    _ss(str(item).strip())
+                    for item in keywords
+                    if str(item).strip()
+                ],
+                subject=_ss(str(entry.get("subject") or "")),
+                body=_ss(str(entry.get("body") or "")),
                 follow_up=bool(entry.get("follow_up")),
                 fallback=bool(entry.get("fallback")),
                 revision=_revision(entry.get("revision")),
@@ -138,15 +147,18 @@ def load_templates(path: Path) -> list[Template]:
             save_templates(path, templates)
             return templates
     version = TEMPLATES_VERSION
+    raw = ""
     try:
-        payload = json.loads(path.read_text(encoding="utf-8"))
+        raw = path.read_text(encoding="utf-8")
+        payload = json.loads(raw)
         templates = _parse(payload)
         version = _version(payload)
     except (OSError, ValueError) as exc:
         log.warning("Vorlagen nicht lesbar (%s) - Standardvorlagen", exc)
         templates = load_defaults()
     templates = templates or load_defaults()
-    changed = _upgrade(templates)
+    # Ein «ß» in der Datei wird beim naechsten Speichern zu «ss».
+    changed = _upgrade(templates) or "ß" in raw
     if version < TEMPLATES_VERSION:
         changed = _refresh_defaults(templates) or changed
     if changed:

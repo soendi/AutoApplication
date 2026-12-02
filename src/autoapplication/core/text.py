@@ -8,7 +8,13 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from .names import split_person_name
+from .names import (
+    gender_of,
+    is_first_name,
+    is_last_name,
+    last_name,
+    split_person_name,
+)
 
 _TAG_RE = re.compile(r"<[^>]+>")
 _EMAIL_RE = re.compile(r"[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}")
@@ -118,6 +124,48 @@ def split_terms(value: str | None, separator: str = ",") -> list[str]:
 def emails(value: str | None) -> list[str]:
     text = deobfuscate(html.unescape(str(value or "")))
     return _EMAIL_RE.findall(text)
+
+
+_HEX_LOCAL_RE = re.compile(r"[0-9a-f]{16,}")
+# Wo eine Adresse steht, sagt oft, ob sie fuer Bewerbungen gilt.
+_CONTACT_CONTEXT_RE = re.compile(
+    r"bewerb|ansprech|kontakt|bewerben|application|apply|e-?mail",
+    re.IGNORECASE,
+)
+
+
+def application_email(value: str | None, portal: str = "", company: str = "") -> str:
+    """Bewerbungsadresse aus einem Text waehlen.
+
+    Nicht die erste Adresse im Text zaehlt, sondern die beim Bewerbungs- oder
+    Kontakthinweis; die Adresse des Portals und technische Kennungen fallen
+    weg. Ohne passende Stelle bleibt die erste brauchbare Adresse.
+    """
+    text = strip_html(value or "")
+    candidates: list[str] = []
+    for address in emails(text):
+        domain = domain_of(address)
+        if not domain or (portal and domain == portal):
+            continue
+        if _HEX_LOCAL_RE.fullmatch(address.split("@", 1)[0].lower()):
+            continue
+        candidates.append(address)
+    if not candidates:
+        return ""
+    preferred = [item for item in candidates if company and domain_of(item) == company]
+    pool = preferred or candidates
+    context = [match.start() for match in _CONTACT_CONTEXT_RE.finditer(text)]
+    lowered = text.casefold()
+
+    def score(item: str) -> tuple[int, int]:
+        index = lowered.find(item.casefold())
+        if index < 0:
+            return (10**9, 0)
+        if not context:
+            return (0, index)
+        return (min(abs(index - pos) for pos in context), index)
+
+    return min(pool, key=score)
 
 
 def domain_of(value: str | None) -> str:
@@ -352,6 +400,108 @@ def salutation(contact: str | None) -> str:
         title = "Herr" if person.gender == "m" else "Frau"
         return f"Sehr geehrte{'r' if title == 'Herr' else ''} {title} {person.last}"
     return "Sehr geehrte Damen und Herren"
+
+
+def titled_name(value: str | None) -> str:
+    """Name mit Anrede, wenn die Namensliste das Geschlecht eindeutig kennt.
+
+    "Steven Müller" wird zu "Herr Müller", "Annina Sulser" zu "Frau Sulser".
+    Bei gemischt gebrauchten Vornamen (Andrea, Simone) bleibt der Name, wie er
+    ist - eine falsche Anrede wäre schlimmer als keine.
+    """
+    text = (value or "").strip()
+    person = split_person_name(text)
+    if person.gender and person.first and person.last:
+        title = "Herr" if person.gender == "m" else "Frau"
+        return f"{title} {person.last}"
+    return text
+
+
+_EMAIL_SURROUND = 200
+_NAME_WORDS_RE = re.compile(
+    r"\b[A-ZÄÖÜ][a-zäöüß\-]{1,}(?:\s+[A-ZÄÖÜ][a-zäöüß\-]{1,}){1,2}\b"
+)
+# Satzgrenzen: Punkt/Frage-/Ausrufezeichen mit Leerraum danach und leere
+# Zeilen. Punkte in Adressen ("firma.ch") trennen nicht; ein Strichpunkt
+# trennt in Kontaktbloecken nur Felder ("Name; E-Mail") und bleibt daher
+# innerhalb desselben Satzes.
+_SENTENCE_END_RE = re.compile(r"[.!?](?=\s|$)|\n\s*\n")
+# «Herr» und «Frau» stehen auch in der Nachnamenliste - als Anrede zaehlen
+# sie aber nie als Nachname.
+_TITLE_WORDS = {"herr", "herrn", "frau"}
+
+
+def _sentence_around(text: str, index: int) -> str:
+    """Der Satz, in dem die Adresse steht - nicht das ganze Umfeld."""
+    start = 0
+    for match in _SENTENCE_END_RE.finditer(text, 0, index):
+        start = match.end()
+    end = len(text)
+    match = _SENTENCE_END_RE.search(text, index)
+    if match:
+        end = match.start()
+    sentence = text[start:end].strip()
+    # Sehr lange Saetze bleiben auf das naehere Umfeld der Adresse begrenzt.
+    if len(sentence) > _EMAIL_SURROUND * 2:
+        offset = index - start
+        sentence = sentence[
+            max(0, offset - _EMAIL_SURROUND) : offset + _EMAIL_SURROUND
+        ]
+    return sentence
+
+
+def name_near_email(value: str | None, email: str | None) -> str:
+    """Anrede und Nachname aus der Umgebung einer Bewerbungsadresse.
+
+    Viele Anzeigen nennen den Namen nur neben der Adresse ("Steven Müller ...
+    hr@firma.ch") oder stecken ihn in die Adresse selbst
+    ("steven.mueller@..."). Gesucht wird nur im selben Satz wie die Adresse
+    (oder im Adressteil selbst), damit kein Name aus einem Nachbarsatz als
+    Ansprechperson im Brief landet. Kandidaten werden an den mitgelieferten
+    Namenslisten geprüft: Nur ein bekannter Vorname mit eindeutigem Geschlecht
+    und ein bekannter Nachname ergeben "Herr Müller" bzw. "Frau Müller".
+    Sonst bleibt das Ergebnis leer.
+    """
+    text = strip_html(value)
+    address = (email or "").strip().lower()
+    if not text or "@" not in address:
+        return ""
+    index = text.lower().find(address)
+    candidates: list[tuple[int, str]] = [(0, address.split("@", 1)[0])]
+    if index >= 0:
+        sentence = _sentence_around(text, index)
+        email_in_sentence = sentence.lower().find(address)
+        phrases = [
+            (match.start(), match.group())
+            for match in _NAME_WORDS_RE.finditer(sentence)
+        ]
+        # Bei mehreren Namen zaehlt der naechstgelegene zur Adresse.
+        phrases.sort(key=lambda item: abs(item[0] - max(email_in_sentence, 0)))
+        candidates.extend(phrases)
+    for _, candidate in candidates:
+        parts = [
+            part
+            for part in re.split(r"[._+\-\s]+", candidate)
+            if len(part) > 1 and part.isalpha()
+        ]
+        for position, part in enumerate(parts):
+            gender = gender_of(part)
+            if not gender:
+                continue
+            others = [
+                other
+                for index, other in enumerate(parts)
+                if index != position
+                and other.casefold() not in _TITLE_WORDS
+                and is_last_name(other)
+            ]
+            if not others:
+                continue
+            chosen = others[-1] if position == 0 else others[0]
+            # Adressen sind kleingeschrieben: die Schreibweise der Liste nutzen.
+            chosen = last_name(chosen) or chosen
+            return f"{'Herr' if gender == 'm' else 'Frau'} {chosen}"
+    return ""
 
 
 def short(value: str | None, length: int = 120) -> str:

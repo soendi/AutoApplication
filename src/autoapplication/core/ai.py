@@ -19,15 +19,18 @@ from .config import Settings
 from .models import Job
 from .templates import Template
 from .text import (
+    application_email,
     clean_job_text,
     clean_job_title,
     contact_person,
     domain_of,
     emails,
     has_term,
+    name_near_email,
     normalize,
     person_name,
     strip_html,
+    titled_name,
     words,
 )
 
@@ -277,7 +280,8 @@ def local_digest(job: Job) -> JobDigest:
     return JobDigest(
         title=title,
         description=description,
-        contact_email=job.contact_address(),
+        contact_email=job.contact_email
+        or application_email(job.description),
         contact_name=contact,
     )
 
@@ -588,7 +592,11 @@ class AiClient:
             address = str(data.get("kontakt_email") or "").strip()
             if "@" not in address:
                 address = local.contact_email
-            person = contact_person(str(data.get("ansprechperson") or ""))
+            # Wie bei der Kontaktsuche: Namen ohne Anrede an den BFS-Listen
+            # pruefen und Herr/Frau nur bei eindeutigem Vornamen davorsetzen.
+            person = titled_name(
+                person_name(str(data.get("ansprechperson") or ""))
+            )
             return JobDigest(
                 title=title,
                 description=description,
@@ -619,12 +627,18 @@ class AiClient:
             "Übernimm ausschliesslich, was im Text ausdrücklich steht - "
             "erfinde weder Namen noch Adressen. Steht die Ansprechperson mit "
             "Anrede da (Herr/Frau), übernimm die Anrede und den Nachnamen; "
-            "steht dort nur ein Name, übernimm ihn wie geschrieben. Ist die "
+            "steht dort nur ein Name, übernimm ihn wie geschrieben. Steht rund "
+            "200 Zeichen vor oder nach der E-Mail-Adresse ein Wort, das wie "
+            "ein Vor- oder Nachname aussieht, übernimm diesen Namen als "
+            "ansprechperson - aber nur, wenn er dort wirklich steht. Ist die "
             "Person unklar oder nicht genannt, bleibt ansprechperson leer. "
+            "Nur die für die Bewerbung genannte Ansprechperson zählt; "
+            "Geschäftsführung, Inhaber oder andere Namen ohne Bezug zur "
+            "Bewerbung sind keine Ansprechperson. "
             "email ist die Bewerbungsadresse aus dem Text, Zeichen für Zeichen "
-            "übernommen; die Adresse des Portals selbst und technische "
-            "Kennungen zählen nicht, dann bleibt email leer. Nenne keine "
-            "Telefonnummern und keine Postadressen."
+            "übernommen; sie muss genau so im Text stehen. Die Adresse des "
+            "Portals selbst und technische Kennungen zählen nicht, dann bleibt "
+            "email leer. Nenne keine Telefonnummern und keine Postadressen."
         )
         content = (
             f"Portaldomain: {portal or '-'}\n"
@@ -637,8 +651,46 @@ class AiClient:
             log.info("KI-Kontaktsuche fehlgeschlagen (%s) - lokal weiter", exc)
             return "", ""
         address = _checked_email(str(data.get("email") or ""), portal)
-        person = person_name(str(data.get("ansprechperson") or ""))
+        person = titled_name(person_name(str(data.get("ansprechperson") or "")))
+        if not person and address:
+            # Der Name steht oft nur neben der Adresse oder in ihr selbst.
+            person = name_near_email(text, address)
         return address, person
+
+    def application_portal(self, text: str) -> bool | None:
+        """Nennt der Text ein Bewerberportal? None = keine Aussage.
+
+        Geprüft wird der Text der Anzeige samt eingebetteter Seite, PDF-Beilage
+        und aus Bildern gelesenem Text. Die KI antwortet nur, wenn sie den Text
+        wirklich gelesen hat; ohne KI oder bei einem Fehler bleibt das Ergebnis
+        offen, dann entscheidet die lokale Wortprüfung.
+        """
+        value = (text or "").strip()
+        if not value or not self.available():
+            return None
+        system = (
+            "Du pruefst, ob eine Stellenanzeige die Bewerbung ueber ein "
+            "Bewerberportal verlangt. Antworte nur mit einem JSON-Objekt der "
+            'Form {"bewerberportal": true} oder {"bewerberportal": false}. '
+            "true nur, wenn im Text ausdruecklich ein Bewerberportal, "
+            "Bewerbungsportal, Karriereportal oder ein vergleichbares "
+            "Online-Bewerbungsportal genannt wird, in dem ein Formular "
+            "ausgefuellt werden muss. false bei Bewerbung per E-Mail, Post "
+            "oder Telefon und wenn kein solches Portal genannt wird. Nichts "
+            "annehmen, was nicht im Text steht."
+        )
+        content = f"Text:\n{strip_html(value)[:8000]}"
+        try:
+            data = _json_object(self._chat(system, content, temperature=0.0))
+        except (urllib.error.URLError, OSError, ValueError, KeyError) as exc:
+            log.info("KI-Portalpruefung fehlgeschlagen (%s) - lokal weiter", exc)
+            return None
+        answer = data.get("bewerberportal")
+        if isinstance(answer, bool):
+            return answer
+        if isinstance(answer, str):
+            return answer.strip().lower() in {"true", "ja", "1", "bewerberportal"}
+        return None
 
     # Firmenadressen liest bewusst keine KI: sie kämen aus dem Modellgedächtnis
     # und könnten erfunden sein. Adressen stammen nur aus Portalangaben oder

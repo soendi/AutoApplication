@@ -46,12 +46,14 @@ from .templates import (
     vocabulary,
 )
 from .text import (
+    application_email,
     contact_name,
     contact_person,
     days_until,
     domain_of,
     emails,
     format_date,
+    name_near_email,
     format_datetime,
     normalize,
     now_iso,
@@ -83,7 +85,6 @@ EXPIRED_TEXT = "das gesuchte inserat ist abgelaufen oder wurde deaktiviert"
 # abgelaufen; dieser Text laeuft durch dieselbe Pruefung.
 EXPIRED_PAGE_HTML = f"<html><body><p>{EXPIRED_TEXT.capitalize()}.</p></body></html>"
 # Technische Kennungen wie Sentry-IDs sehen wie Adressen aus.
-_HEX_LOCAL_RE = re.compile(r"[0-9a-f]{16,}")
 # Firmenadresse: Schweizer Postleitzahl mit Ort und Strasse mit Hausnummer.
 _ZIP_CITY_RE = re.compile(r"\b([1-9]\d{3})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})")
 _STREET_RE = re.compile(
@@ -166,6 +167,7 @@ _FORM_WORDS_RE = re.compile(
 
 # Nennt die Ausschreibung ein Bewerberportal, gibt es dort ein Formular.
 _PORTAL_WORD_RE = re.compile(r"bewerb(?:er|ungs)-?portal", re.IGNORECASE)
+
 
 
 # Viele Portale zeigen das Formular nicht selbst, sondern betten die Seite des
@@ -341,6 +343,8 @@ class Pipeline:
         self._pdf_texts: dict[str, str] = {}
         # Inhalt eingebetteter Rahmen (dort steht oft die ganze Ausschreibung).
         self._frame_texts: dict[str, str] = {}
+        # Aus Bildern gelesener Text je Anzeige (fuer Portalpruefung).
+        self._ocr_texts: dict[str, str] = {}
         # Abgelaufene Anzeigen, deren Datensatz bereits entfernt wurde.
         self._dropped: set[str] = set()
         # Zuletzt zusammengestellte Bewerbung je Stelle (fuer die Vorschau).
@@ -443,12 +447,15 @@ class Pipeline:
         # Was die Anzeige schon mitgibt, gilt vor jedem Nachladen.
         digest.contact_email = digest.contact_email or job.contact_email
         digest.contact_name = digest.contact_name or job.contact_name
-        if digest.contact_email and digest.contact_name:
+        if job.contact_email and job.contact_name:
+            # Vom Portal ausdruecklich gelieferte Angaben bleiben stehen.
             return digest
         address, person = self._find_contact(job)
-        if not digest.contact_email and address:
+        # Der gepruefte Fund ersetzt auch eine nur aus dem Fliesstext
+        # abgeleitete Adresse oder Ansprechperson.
+        if address:
             digest.contact_email = address
-        if not digest.contact_name and person:
+        if person:
             digest.contact_name = person
         return digest
 
@@ -471,20 +478,9 @@ class Pipeline:
         text = text.replace("\\n", " ").replace("\\r", " ").replace("\\t", " ")
         if not text.strip():
             return "", ""
-        candidates: list[str] = []
-        for address in emails(text):
-            domain = domain_of(address)
-            if not domain or (portal and domain == portal):
-                continue
-            if _HEX_LOCAL_RE.fullmatch(address.split("@", 1)[0].lower()):
-                # Technische Kennung statt Kontaktadresse.
-                continue
-            candidates.append(address)
-        address = ""
-        if candidates:
-            preferred = [item for item in candidates if company and domain_of(item) == company]
-            address = (preferred or candidates)[0]
-        return address, contact_person(text) or contact_name(text)
+        address = application_email(text, portal, company)
+        person = name_near_email(text, address) if address else ""
+        return address, person or contact_person(text) or contact_name(text)
 
     @staticmethod
     def _description_text(job: Job) -> str:
@@ -512,16 +508,7 @@ class Pipeline:
         method = getattr(self._ai, "contact_from_page", None)
         if not callable(method):
             return "", ""
-        text = "\n".join(
-            part
-            for part in (
-                self._description_text(job),
-                self._page_text(job),
-                self._frame_text(job),
-                self._pdf_text(job),
-            )
-            if part
-        )
+        text = self._everything_text(job, with_images=True)
         if not text.strip():
             return "", ""
         portal, company = self._contact_domains(job)
@@ -654,25 +641,48 @@ class Pipeline:
             image_address, image_person = self._ocr_contact(job)
             address = address or image_address
             person = person or image_person
-        if not address or not person:
-            # Letzter Schritt: die KI liest den bereits geholten Text, streng
-            # nur das, was dort ausdruecklich steht.
-            ai_address, ai_person = self._ai_contact(job)
-            address = address or ai_address
-            person = person or ai_person
+        # Die KI prueft den bereits geholten Text (Anzeige, Seite, Rahmen,
+        # PDF und Bild) und darf lokale Fehlgriffe korrigieren. Uebernommen
+        # wird nur, was wirklich im Text steht - sonst bleibt der lokale Fund.
+        # Bilder werden nur fuer die KI gelesen; ohne KI bleibt der Lauf billig.
+        ai_available = callable(getattr(self._ai, "contact_from_page", None))
+        text = self._everything_text(job, with_images=ai_available)
+        ai_address, ai_person = self._ai_contact(job)
+        if ai_address and self._appears_in(ai_address, text):
+            address = ai_address
+        if ai_person and self._appears_in(ai_person.split()[-1], text):
+            person = ai_person
+        elif not person and address:
+            person = name_near_email(text, address)
         return address, person
 
-    def _ocr_contact(self, job: Job) -> tuple[str, str]:
-        """Ansprechperson und Adresse aus den Bildern der Anzeige lesen."""
+    @staticmethod
+    def _appears_in(value: str, text: str) -> bool:
+        """Steht der Wert wirklich im vorgelegten Text (ohne Leerraum)?"""
+        needle = re.sub(r"\s+", "", value or "").casefold()
+        haystack = re.sub(r"\s+", "", text or "").casefold()
+        return bool(needle) and needle in haystack
+
+    def _ocr_text(self, job: Job) -> str:
+        """Text aus den Bildern der Anzeige - einmal je Anzeige gelesen."""
+        key = job.url or job.apply_url or job.id
+        if key in self._ocr_texts:
+            return self._ocr_texts[key]
         raw = job.raw if isinstance(job.raw, dict) else {}
         html = " ".join(
             str(value)
             for value in raw.values()
             if isinstance(value, str) and "<img" in value.lower()
         )
-        if not html or not ocr.available():
-            return "", ""
-        text = ocr.text_from_html(html, job.url or job.apply_url)
+        text = ""
+        if html and ocr.available():
+            text = ocr.text_from_html(html, job.url or job.apply_url)
+        self._ocr_texts[key] = text
+        return text
+
+    def _ocr_contact(self, job: Job) -> tuple[str, str]:
+        """Ansprechperson und Adresse aus den Bildern der Anzeige lesen."""
+        text = self._ocr_text(job)
         if not text.strip():
             return "", ""
         addresses = emails(text)
@@ -776,7 +786,9 @@ class Pipeline:
         if row is None:
             return []
         job = Job.from_row(row)
-        address = job.contact_address()
+        # Nur die gespeicherte Adresse gilt als bekannt; die erste Adresse
+        # aus dem Anzeigentext kann eine Frageadresse sein.
+        address = job.contact_email
         portal = domain_of(job.url or job.apply_url)
         if address and portal and domain_of(address) == portal:
             # Nur die Adresse des Portals selbst: keine Bewerbungsadresse.
@@ -787,7 +799,8 @@ class Pipeline:
             # und verlinken im Kontaktfeld bloss ein Bewerbungsformular.
             found_address, found_person = self._find_contact(job)
             updates: dict[str, Any] = {}
-            if not address and found_address:
+            if found_address and found_address != address:
+                # Auch eine falsch aus dem Text abgeleitete Adresse ersetzen.
                 address = found_address
                 updates["contact_email"] = found_address
             if not person and found_person:
@@ -846,8 +859,7 @@ class Pipeline:
             if candidate and candidate.lower().startswith(("http://", "https://")):
                 if candidate not in (entry for entry, _depth in queue):
                     queue.append((candidate, 0))
-        if not queue:
-            return False
+        had_queue = bool(queue)
         checked: set[str] = set()
         pages = 0
         reached = False
@@ -868,7 +880,37 @@ class Pipeline:
             for link in application_form_links(page, url):
                 if link not in checked:
                     queue.append((link, depth + 1))
+        # Das Portal kann auch nur in der PDF-Beilage oder auf einem Bild
+        # stehen. Beides wird gelesen und zusammen mit Seite und Anzeige
+        # zuerst lokal, dann von der KI auf «Bewerberportal» geprueft.
+        text = self._everything_text(job, with_images=True)
+        if mentions_application_portal(text):
+            return True
+        method = getattr(self._ai, "application_portal", None)
+        if text.strip() and callable(method):
+            try:
+                answer = method(text)
+            except Exception as exc:  # noqa: BLE001 - lokaler Befund bleibt
+                log.info("KI-Portalpruefung fehlgeschlagen (%s) - lokal weiter", exc)
+                answer = None
+            if answer is True:
+                return True
+        if not had_queue:
+            # Ohne Seiten-URL bleibt nur der Text, die PDF-Beilage und das Bild.
+            return False
         return False if reached else None
+
+    def _everything_text(self, job: Job, with_images: bool = False) -> str:
+        """Alles, was ueber Kontakt und Bewerbungsverfahren Auskunft gibt."""
+        parts = [
+            self._description_text(job),
+            self._page_text(job),
+            self._frame_text(job),
+            self._pdf_text(job),
+        ]
+        if with_images:
+            parts.append(self._ocr_text(job))
+        return "\n".join(part for part in parts if part)
 
     def _mark_form(self, job: Job, force: bool = False) -> bool:
         """Ergebnis der Formularpruefung an der Stelle vermerken."""

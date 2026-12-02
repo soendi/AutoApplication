@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .models import Job
-from .text import parse_date
+from .text import application_email, parse_date
 
 JOB_FIELDS = {
     "title",
@@ -330,7 +330,8 @@ class Store:
                     row["distance_km"],
                     stamp,
                     stamp,
-                    row.get("contact_email") or job.contact_address(),
+                    row.get("contact_email")
+                    or application_email(job.description),
                     row.get("contact_name") or "",
                     row["raw"],
                 ),
