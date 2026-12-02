@@ -62,7 +62,14 @@ class OverviewPage(QWidget):
         cards.setSpacing(10)
         for key, label, page in CARDS:
             frame = ClickableCard(label)
-            frame.clicked.connect(lambda target=page: self.window.show_page(target))
+            if key == "neu":
+                # Die Zahl zeigt den jüngsten Zugang; der Klick öffnet genau
+                # diese Stellen ohne die beiden Ausblendungen.
+                frame.clicked.connect(self.window.show_new_jobs)
+            else:
+                frame.clicked.connect(
+                    lambda target=page: self.window.show_page(target)
+                )
             inner = QVBoxLayout(frame)
             inner.setContentsMargins(14, 12, 14, 12)
             inner.setSpacing(2)
@@ -100,7 +107,9 @@ class OverviewPage(QWidget):
         )
         # Nur ungelesene Antworten zaehlen - gelesene fallen aus der Zahl.
         unread = store.unseen_total()
-        self.values["neu"].setText(str(jobs.get("neu", 0)))
+        # «Neue Stellen» meint die beim letzten Lauf gefundenen Anzeigen -
+        # der Status «neu» ist nach der Auswertung meist schon weiter.
+        self.values["neu"].setText(str(store.newest_job_count()))
         self.values["passend"].setText(str(jobs.get("passend", 0)))
         self.values["entwurf"].setText(str(applications.get("entwurf", 0)))
         self.values["wartet"].setText(str(waiting))

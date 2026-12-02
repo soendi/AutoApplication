@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import re
 import urllib.error
@@ -32,6 +33,7 @@ from .ai import (
 from .config import Settings, templates_path, token_path
 from .documents import collect, missing_address_placeholders, write_cover_letter
 from .imap_mail import GmailImapClient, ImapError
+from .matching import personal_fit_detail
 from .models import Job
 from .ostjob import OstjobClient, OstjobError, search_jobs
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
@@ -65,6 +67,10 @@ from .text import (
 from .tracking import find_code, new_code
 
 log = logging.getLogger(__name__)
+
+# Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
+# werden gespeicherte Stellen einmal neu bewertet.
+FIT_RULE_VERSION = "2"
 
 STATUS_ENTWURF = "entwurf"
 STATUS_GESENDET = "gesendet"
@@ -386,6 +392,61 @@ class Pipeline:
         general = fallback_template(load_templates(self.templates_file))
         if general is not None:
             store.reclassify_general_jobs(general.id)
+        # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
+        # Faehigkeiten ab. Nach einer Aenderung von Profil, Schwelle oder
+        # Regel wird einmal nachgezogen.
+        self._reclassify_fit_jobs()
+
+    def _fit_rule_key(self) -> str:
+        """Kennung der Regel «Passend» aus Profil und Schwelle."""
+        payload = "\n".join(
+            [
+                FIT_RULE_VERSION,
+                str(int(self.settings.number("matching.min_percent", 50))),
+                "\n".join(self.settings.interests()),
+                "\n".join(self.settings.skills()),
+                "\n".join(self.settings.core_interests()),
+                "\n".join(self.settings.core_skills()),
+            ]
+        )
+        return hashlib.sha1(payload.encode("utf-8")).hexdigest()
+
+    def _reclassify_fit_jobs(self) -> int:
+        """Status «Passend»/«Allgemein» nach der Trefferquote nachziehen.
+
+        Laeuft einmal, wenn sich Profil, Schwelle oder Regel geaendert haben;
+        die Kennung steht danach in der Ablage. Ohne Stichworte im Profil
+        bleibt die Vorlagenpassung das Mass.
+        """
+        key = self._fit_rule_key()
+        if self.store.meta_get("fit_rule", "") == key:
+            return 0
+        interests = self.settings.interests()
+        skills = self.settings.skills()
+        if not interests and not skills:
+            self.store.meta_set("fit_rule", key)
+            return 0
+        core_interests = self.settings.core_interests()
+        core_skills = self.settings.core_skills()
+        min_percent = int(self.settings.number("matching.min_percent", 50))
+        changed = 0
+        for row in self.store.list_jobs(limit=100_000):
+            status = str(row.get("status") or "")
+            if status not in {"passend", "allgemein"}:
+                continue
+            fit = personal_fit_detail(
+                row, interests, skills, core_interests, core_skills
+            )[0]
+            if fit is None:
+                continue
+            new_status = "passend" if fit >= min_percent else "allgemein"
+            if new_status != status:
+                self.store.update_job(str(row.get("id") or ""), status=new_status)
+                changed += 1
+        self.store.meta_set("fit_rule", key)
+        if changed:
+            self.store.log("stelle", f"Passung neu bewertet: {changed} Stellen")
+        return changed
 
     # ------------------------------------------------------------------
     # Vorlagen und Verbindungen
@@ -1322,6 +1383,11 @@ class Pipeline:
 
         summary.found = len(jobs)
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
+        interests = self.settings.interests()
+        skills = self.settings.skills()
+        core_interests = self.settings.core_interests()
+        core_skills = self.settings.core_skills()
+        min_percent = int(self.settings.number("matching.min_percent", 50))
         # Formularpruefung kostet je Stelle eine Seite; je Lauf begrenzt.
         # Beim vollen Lauf (Doppelklick auf «neu suchen») entfaellt die Grenze.
         form_checks: int | None = None if full else 15
@@ -1394,17 +1460,28 @@ class Pipeline:
                     self.store.update_job(job.id, status="ohne_passung")
                 continue
 
-            # Ohne ein einziges passendes Stichwort bleibt die Stelle getrennt
-            # von den echten Treffern: Status «allgemein» statt «passend».
-            if matches:
+            # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
+            # Faehigkeiten ab (Trefferquote). Die Briefvorlage bleibt davon
+            # unabhaengig - sie bestimmt nur den Text des Anschreibens.
+            fit = personal_fit_detail(
+                job.to_row(), interests, skills, core_interests, core_skills
+            )[0]
+            if fit is None:
+                # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.
+                passend = bool(matches)
+                measure = f"{score} Stichworte: {', '.join(matches[:4])}" if matches else "keine passenden Stichworte"
+            else:
+                passend = fit >= min_percent
+                measure = f"{fit} % Treffer"
+            if passend:
                 summary.matched += 1
                 status = "passend"
-                detail = f"{template.name}, {score} Stichworte: {', '.join(matches[:4])}"
+                detail = f"{template.name}, {measure}"
                 label = "Passend"
             else:
                 summary.general += 1
                 status = "allgemein"
-                detail = f"{template.name}, keine passenden Stichworte"
+                detail = f"{template.name}, {measure}"
                 label = "Allgemein"
             # Entwuerfe entstehen nur noch auf Klick in der Stellenliste,
             # damit zuerst die gefundenen Stellen geprueft werden koennen.
@@ -1415,7 +1492,7 @@ class Pipeline:
             )
             # Die Allgemeine Vorlage greift fast immer; dafuer nicht bei jeder
             # neuen Stelle melden, sonst wird der Hinweis wertlos.
-            if is_new and matches:
+            if is_new and passend:
                 self.notify(
                     "Neue passende Stelle",
                     f"{job.company}: {job.title} – unter Stellen ansehen.",

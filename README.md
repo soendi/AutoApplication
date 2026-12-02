@@ -1,4 +1,4 @@
-# AutoApplication 1.0.41
+# AutoApplication 1.0.42
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -99,11 +99,15 @@ einzeln aufzuzählen. Der höchste Prozentwert der Liste steht grün, der
 tiefste rot, dazwischen verläuft die Farbe über Gelb. Die Spalte
 **Briefvorlage** nennt die Vorlage, mit der das Anschreiben entstehen wird –
 zum Beispiel «Spedition und Logistik» oder «Allgemeine Bewerbung»; der
-Mauszeiger darüber nennt zusätzlich den Status. Steht dort «Allgemeine
-Bewerbung», passt keine besondere Vorlage; der Status ist dann **Allgemein**
-statt **Passend**. Der Statusfilter **Passend** zeigt damit nur Stellen mit
-mindestens einem passenden Stichwort; **Allgemein** oder **Alle Status** zeigen
-die übrigen. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekommen
+Mauszeiger darüber nennt zusätzlich den Status. **Passend** heisst: Die Anzeige
+deckt Ihre Interessen und Fähigkeiten ab – ihre Trefferquote erreicht
+mindestens den Wert aus **Einstellungen → Bewerbungen → Mindestens
+Trefferquote** (Standard 50 %). Die Briefvorlage ist davon unabhängig; sie
+bestimmt nur den Text des Anschreibens. Erreicht eine Stelle die Quote nicht,
+steht dort **Allgemein**; ist gar keine Vorlage passend, **Ohne Passung**.
+Ändern Sie Profil oder Schwelle, werden die gespeicherten Zeilen beim nächsten
+Start einmal neu bewertet. Ohne Stichworte im Profil gilt weiter die
+Vorlagenpassung. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekommen
 sind – also alles, was der jüngste Suchlauf neu gefunden hat, auch wenn es
 inzwischen schon als passend oder allgemein abgelegt ist. Ältere offene Zeilen
 bleiben unter **Alle Status** und **Ungefiltert** sichtbar. Der Punkt
@@ -156,7 +160,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.41-Setup.exe` von der
+`AutoApplication-1.0.42-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

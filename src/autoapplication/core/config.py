@@ -73,6 +73,7 @@ DEFAULTS: dict[str, Any] = {
     },
     "matching": {
         "min_score": 2,
+        "min_percent": 50,
     },
     "ai": {
         "enabled": False,

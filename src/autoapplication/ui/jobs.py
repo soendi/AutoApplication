@@ -673,6 +673,16 @@ class JobsPage(QWidget):
         # Stellen verschwinden damit ohne naechsten Suchlauf.
         self.window.check_expired(str(job.get("id") or ""))
 
+    def show_new_jobs(self) -> None:
+        """Die zuletzt gefundenen Stellen zeigen (aus der Übersicht)."""
+        # Beide Ausblendungen aus, damit der jüngste Zugang vollständig ist.
+        self.hide_forms.setChecked(False)
+        self.hide_brokers.setChecked(False)
+        index = self.status.findData("neu")
+        if index >= 0:
+            self.status.setCurrentIndex(index)
+        self.refresh()
+
     def _full_search(self) -> None:
         """Doppelklick: alle gespeicherten Stellen ohne Begrenzung pruefen."""
         self._search_timer.stop()

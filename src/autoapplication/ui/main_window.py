@@ -327,6 +327,11 @@ class MainWindow(QMainWindow):
         if page is not None:
             self.tabs.setCurrentWidget(page)
 
+    def show_new_jobs(self) -> None:
+        """Aus der Übersicht zu den zuletzt gefundenen Stellen wechseln."""
+        self.jobs.show_new_jobs()
+        self.show_page("jobs")
+
     def reload_settings(self) -> None:
         self.settings_page.load()
         self._setup_tray_visibility()

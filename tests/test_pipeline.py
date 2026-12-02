@@ -1415,3 +1415,70 @@ def test_full_search_cleans_up_even_when_the_portal_fails(tmp_path) -> None:
     assert summary.errors
     # Der Doppelklick raeumt auch ohne Antwort des Portals auf.
     assert store.get_job(job.id) is None
+
+
+def _fit_pipeline(tmp_path, **settings_values):
+    pipeline, store, _outlook, settings = _pipeline(tmp_path)
+    for key, value in settings_values.items():
+        settings.set(key.replace("__", "."), value)
+    return pipeline, store, settings
+
+
+def test_passend_follows_personal_fit(tmp_path) -> None:
+    pipeline, store, _settings = _fit_pipeline(
+        tmp_path,
+        profile__interessen=["Spedition", "Pflege"],
+        profile__faehigkeiten=["Zoll"],
+        matching__min_percent=50,
+    )
+
+    summary = pipeline.run_search()
+
+    assert summary.matched == 1
+    assert summary.general == 1
+    assert store.get_job("ostjob:1")["status"] == "passend"
+    assert store.get_job("ostjob:2")["status"] == "allgemein"
+
+
+def test_fit_threshold_decides_between_passend_and_allgemein(tmp_path) -> None:
+    pipeline, store, settings = _fit_pipeline(
+        tmp_path,
+        profile__interessen=["Spedition", "Pflege"],
+        profile__faehigkeiten=["Zoll"],
+        matching__min_percent=60,
+    )
+    # Trefferquote der Stelle: 50 % (Spedition im Titel, Zoll in der Anzeige).
+    pipeline.run_search()
+    assert store.get_job("ostjob:1")["status"] == "allgemein"
+
+    settings.set("matching.min_percent", 50)
+    pipeline.run_search()
+    assert store.get_job("ostjob:1")["status"] == "passend"
+
+
+def test_startup_reclassifies_old_status_by_fit(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    job = Job(
+        id="ostjob:9",
+        source="ostjob",
+        source_id="9",
+        title="Augenoptiker",
+        company="Optik AG",
+        description="Brillen und Sehtests",
+    )
+    store.upsert_job(job, now="2026-11-01T08:00:00+00:00")
+    # Frueher nach der Vorlagenpassung als «passend» abgelegt.
+    store.update_job(job.id, status="passend", template_id="allgemein")
+    settings = Settings(tmp_path / "einstellungen.json")
+    settings.set("profile.interessen", ["Spedition"])
+    settings.set("matching.min_percent", 50)
+
+    Pipeline(
+        settings,
+        store,
+        ai_client=FakeAI(),
+        templates_file=tmp_path / "vorlagen.json",
+    )
+
+    # Kein Interesse in der Anzeige: die Zeile gilt nicht mehr als passend.
+    assert store.get_job(job.id)["status"] == "allgemein"

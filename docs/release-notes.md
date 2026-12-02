@@ -1,3 +1,30 @@
+## AutoApplication 1.0.42
+
+«Passend» richtet sich jetzt nach der persönlichen Trefferquote, und die
+Übersicht zeigt die zuletzt gefundenen Stellen.
+
+### Neu
+
+- **«Passend» heisst: die Stelle passt zu Ihnen.** Mass ist die Trefferquote
+  aus Interessen und Fähigkeiten – nicht mehr die Stichwortliste einer
+  Briefvorlage. Erreicht eine Anzeige die eingestellte Quote, gilt sie als
+  **Passend**, sonst als **Allgemein**. Neu einstellbar unter **Einstellungen →
+  Bewerbungen → Mindestens Trefferquote** (Standard 50 %). Kachel, Filter und
+  die Benachrichtigung «Neue passende Stelle» folgen dieser Regel; nach einer
+  Änderung von Profil oder Schwelle werden die gespeicherten Stellen beim
+  nächsten Start einmal neu bewertet.
+- **Kachel «Neue Stellen» zeigt den letzten Zugang.** Sie zählt die Anzeigen,
+  die beim jüngsten Suchlauf dazugekommen sind – auch wenn sie inzwischen als
+  passend oder allgemein abgelegt wurden. Ein Klick wechselt in die
+  Stellenliste, schaltet **ohne Bewerbungsformulare** und **ohne
+  Jobvermittler** aus und setzt den Filter auf **Neu**.
+
+### Geändert
+
+- **Einstellung umbenannt.** «Mindestens passende Stichworte» heisst jetzt
+  «Mindestens Stichworte einer Vorlage» und bestimmt nur noch, welche
+  Briefvorlage für den Anschreiben-Text gewählt wird.
+
 ## AutoApplication 1.0.41
 
 Abgelaufene Anzeigen verschwinden jetzt auch dann aus der Stellenliste, wenn

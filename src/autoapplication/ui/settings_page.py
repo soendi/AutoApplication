@@ -315,12 +315,19 @@ class SettingsPage(QWidget):
         matching_form = QFormLayout(matching)
         self.min_score = QSpinBox()
         self.min_score.setRange(1, 10)
-        matching_form.addRow("Mindestens passende Stichworte", self.min_score)
+        matching_form.addRow("Mindestens Stichworte einer Vorlage", self.min_score)
+        self.min_percent = QSpinBox()
+        self.min_percent.setRange(0, 100)
+        self.min_percent.setSuffix(" %")
+        matching_form.addRow("Mindestens Trefferquote", self.min_percent)
         matching_hint = QLabel(
             "Gefundene Stellen werden nur vorgemerkt. Den Entwurf bereiten Sie "
             "in der Stellenliste mit einem Klick vor – erst dann entsteht eine "
-            "E-Mail. Als passend gilt eine Stelle, wenn ein Stichwort im Titel "
-            "steht oder deutlich mehr Stichworte in der Anzeige vorkommen."
+            "E-Mail. Als passend gilt eine Stelle, wenn ihre Trefferquote aus "
+            "Interessen und Fähigkeiten diesen Wert erreicht; die Quote zählt, "
+            "wie viele der Kernbegriffe aus dem Profil in der Anzeige vorkommen. "
+            "Die Stichworte der Vorlagen bestimmen nur, welcher Text für das "
+            "Anschreiben entsteht."
         )
         matching_hint.setWordWrap(True)
         matching_hint.setObjectName("Hint")
@@ -691,6 +698,7 @@ class SettingsPage(QWidget):
         self._fill_brokers(settings.job_brokers())
 
         self.min_score.setValue(int(settings.number("matching.min_score", 2)))
+        self.min_percent.setValue(int(settings.number("matching.min_percent", 50)))
 
         self.ai_enabled.setChecked(settings.flag("ai.enabled"))
         provider = settings.text("ai.provider", "openai").strip().lower()
@@ -790,6 +798,7 @@ class SettingsPage(QWidget):
         )
 
         settings.set("matching.min_score", self.min_score.value())
+        settings.set("matching.min_percent", self.min_percent.value())
 
         settings.set("ai.enabled", self.ai_enabled.isChecked())
         settings.set("ai.provider", self.ai_provider.currentData() or "openai")

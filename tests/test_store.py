@@ -410,3 +410,15 @@ def test_job_found_again_returns_to_the_list(tmp_path) -> None:
     # Die Anzeige ist wieder online und taucht in der Suche auf.
     assert store.upsert_job(job, now="2026-11-21T08:00:00+00:00") is False
     assert [row["id"] for row in store.list_jobs()] == [job.id]
+
+
+def test_newest_job_count_counts_the_last_batch(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    store.upsert_job(_job("1"), now="2026-11-18T08:00:00+00:00")
+    store.upsert_job(_job("2"), now="2026-11-19T08:00:00+00:00")
+    store.upsert_job(_job("3"), now="2026-11-19T08:00:00+00:00")
+    store.update_job("ostjob:3", expired_at="2026-11-20T08:00:00+00:00")
+
+    # Nur der jüngste Zugang, und ohne die abgelaufene Anzeige.
+    assert store.newest_job_count() == 1
+    assert Store(tmp_path / "leer.db").newest_job_count() == 0

@@ -448,6 +448,19 @@ class Store:
             ).fetchone()
         return str((row["stamp"] if row else "") or "")
 
+    def newest_job_count(self) -> int:
+        """Wie viele Stellen der jüngste Zugang (letzter Suchlauf) umfasst."""
+        stamp = self.newest_job_stamp()
+        if not stamp:
+            return 0
+        with self._db() as db:
+            row = db.execute(
+                "SELECT COUNT(*) AS anzahl FROM jobs "
+                "WHERE first_seen = ? AND expired_at = ''",
+                (stamp,),
+            ).fetchone()
+        return int((row["anzahl"] if row else 0) or 0)
+
     def reclassify_general_jobs(self, template_id: str) -> int:
         """Stellen der Allgemeinen Vorlage aus «passend» herausziehen."""
         if not template_id:
