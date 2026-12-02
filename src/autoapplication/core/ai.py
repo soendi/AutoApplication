@@ -673,8 +673,9 @@ class AiClient:
             "Bewerberportal verlangt. Antworte nur mit einem JSON-Objekt der "
             'Form {"bewerberportal": true} oder {"bewerberportal": false}. '
             "true nur, wenn im Text ausdruecklich ein Bewerberportal, "
-            "Bewerbungsportal, Karriereportal oder ein vergleichbares "
-            "Online-Bewerbungsportal genannt wird, in dem ein Formular "
+            "Bewerbungsportal, Karriereportal, ein vergleichbares "
+            "Online-Bewerbungsportal oder das blosse Wort «Portal» genannt "
+            "wird, wenn die Bewerbung darueber laeuft und ein Formular "
             "ausgefuellt werden muss. false bei Bewerbung per E-Mail, Post "
             "oder Telefon und wenn kein solches Portal genannt wird. Nichts "
             "annehmen, was nicht im Text steht."

@@ -23,7 +23,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.matching import personal_fit, personal_match, priority_key
+from ..core.matching import (
+    personal_fit_detail,
+    personal_match,
+    priority_key,
+)
 from ..core.templates import load_templates
 from ..core.text import format_date, normalize
 from .theme import FIT_LABELS, fit_level
@@ -394,14 +398,28 @@ class JobsPage(QWidget):
                 ]
         interests = self.window.settings.interests()
         skills = self.window.settings.skills()
+        core_interests = self.window.settings.core_interests()
+        core_skills = self.window.settings.core_skills()
         # Namen der Vorlagen fuer die Spalte «Briefvorlage».
         templates = load_templates(self.window.pipeline.templates_file)
         names = {template.id: template.name for template in templates}
         decorated = []
         for job in jobs:
             hits = personal_match(job, interests, skills)
+            detail = personal_fit_detail(
+                job, interests, skills, core_interests, core_skills
+            )
             decorated.append(
-                (job, hits[0], hits[1], personal_fit(job, interests, skills))
+                (
+                    job,
+                    hits[0],
+                    hits[1],
+                    detail[0],
+                    detail[1],
+                    detail[2],
+                    detail[3],
+                    detail[4],
+                )
             )
         # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
         decorated.sort(
@@ -431,7 +449,16 @@ class JobsPage(QWidget):
         percents = [item[3] for item in decorated if item[3] is not None]
         lowest = min(percents) if percents else 0
         highest = max(percents) if percents else 0
-        for row, (job, found_interests, found_skills, percent) in enumerate(decorated):
+        for row, (
+            job,
+            found_interests,
+            found_skills,
+            percent,
+            interest_hits,
+            interest_total,
+            skill_hits,
+            skill_total,
+        ) in enumerate(decorated):
             level = fit_level(int(job.get("score") or 0), min_score)
             check = QTableWidgetItem("")
             check.setFlags(
@@ -526,6 +553,14 @@ class JobsPage(QWidget):
                         item.setToolTip(
                             f"{percent} % gewichteter Treffer "
                             "(Interessen 60 %, Fähigkeiten 40 %).\n"
+                            f"Interessen: {interest_hits} von {interest_total} "
+                            "Kerngruppen\n"
+                            f"Fähigkeiten: {skill_hits} von {skill_total} "
+                            "Kerngruppen\n\n"
+                            "Es zählen die ersten 8 Stichworte je Liste; "
+                            "Synonyme einer Gruppe zählen einmal.\n"
+                            "Titel zählt 2×, Portal-Stichworte 1,5×, "
+                            "Beschreibung 1×.\n"
                             "Interessen: "
                             + (", ".join(found_interests) or "keine")
                             + "\nFähigkeiten: "

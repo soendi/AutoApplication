@@ -1,3 +1,27 @@
+## AutoApplication 1.0.36
+
+Die Trefferquote gewichtet Fundorte und Wortformen genauer; Bewerbungsportale
+werden auch am blossen Wort «Portal» erkannt.
+
+### Neu
+
+- **Kernbegriffe und Synonymgruppen.** Für die Trefferquote zählen je Liste
+  die ersten acht Stichworte – oder die eigenen Kernbegriffe aus den
+  Einstellungen. Synonyme einer Gruppe zählen nur einmal, weitere Stichworte
+  erweitern die Suche, ohne den Nenner zu vergrössern. Der Tooltip zeigt
+  «x von y» je Kategorie.
+- **Gewichtung nach Fundort.** Ein Treffer im Titel zählt doppelt so viel wie
+  einer in der Beschreibung; Portal-Stichworte liegen dazwischen. Pro
+  Kerngruppe zählt der beste Fundort.
+- **Deutsche Wortstämme.** Formen wie «disponieren», «Disposition» und
+  «Disponent» oder «beraten», «Beratung» und «Berater» finden jetzt
+  zusammen – ohne jede Schreibweise einzeln einzutragen.
+- **«Portal» als Bewerbungsformular.** Nennt die Anzeige, die PDF-Beilage oder
+  der aus Bildern gelesene Text ein «Portal», erscheint in der F-Spalte ein
+  «F». Die Navigation der Portalseite selbst zählt bewusst nicht, sonst wäre
+  jede Anzeige ein Formular. Bereits geprüfte Stellen ohne Formular werden
+  einmal neu nachgesehen.
+
 ## AutoApplication 1.0.35
 
 Ansprechpersonen und Bewerbungswege werden jetzt genauer geprüft, und die

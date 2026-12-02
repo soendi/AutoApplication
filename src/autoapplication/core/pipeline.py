@@ -167,6 +167,10 @@ _FORM_WORDS_RE = re.compile(
 
 # Nennt die Ausschreibung ein Bewerberportal, gibt es dort ein Formular.
 _PORTAL_WORD_RE = re.compile(r"bewerb(?:er|ungs)-?portal", re.IGNORECASE)
+# Auch das blosse «Portal» weist auf ein Online-Formular hin. Es zaehlt nur im
+# Anzeigentext, in der PDF-Beilage und im OCR-Text - nicht in der Navigation
+# der Portalseite selbst, sonst waere jede Anzeige ein Formular.
+_BARE_PORTAL_RE = re.compile(r"\bportal(?:e|en|s)?\b", re.IGNORECASE)
 
 
 
@@ -220,9 +224,19 @@ def _link_target(url: str, base: str) -> str:
     return absolute
 
 
-def mentions_application_portal(text: str | None) -> bool:
-    """Steht im Text «Bewerberportal» oder «Bewerbungsportal»?"""
-    return bool(_PORTAL_WORD_RE.search(text or ""))
+def mentions_application_portal(
+    text: str | None, generic: bool = False
+) -> bool:
+    """Steht im Text ein Bewerberportal - oder auch das blosse «Portal»?
+
+    ``generic`` gilt fuer Anzeigentext, PDF und OCR. Die Portalseite selbst
+    wird nur auf «Bewerberportal»/«Bewerbungsportal» geprueft, weil dort fast
+    jede Navigation das Wort «Portal» enthaelt.
+    """
+    value = text or ""
+    if _PORTAL_WORD_RE.search(value):
+        return True
+    return bool(generic and _BARE_PORTAL_RE.search(value))
 
 
 def application_form_links(html: str, base: str = "") -> list[str]:
@@ -849,9 +863,9 @@ class Pipeline:
         if apply_url.lower().startswith("mailto:"):
             # Bewerbung per E-Mail - dort gibt es kein Formular.
             return False
-        if mentions_application_portal(job.description):
-            # Die Ausschreibung nennt ein Bewerberportal: Dort gibt es ein
-            # Formular, ohne dass eine Seite geholt werden muss.
+        if mentions_application_portal(job.description, generic=True):
+            # Die Ausschreibung nennt ein Bewerberportal oder «Portal»: Dort
+            # gibt es ein Formular, ohne dass eine Seite geholt werden muss.
             return True
         job_url = (job.url or "").strip()
         queue: list[tuple[str, int]] = []
@@ -881,9 +895,29 @@ class Pipeline:
                 if link not in checked:
                     queue.append((link, depth + 1))
         # Das Portal kann auch nur in der PDF-Beilage oder auf einem Bild
-        # stehen. Beides wird gelesen und zusammen mit Seite und Anzeige
-        # zuerst lokal, dann von der KI auf «Bewerberportal» geprueft.
-        text = self._everything_text(job, with_images=True)
+        # stehen. Dort zaehlt auch das blosse «Portal»; auf der Portalseite
+        # selbst nur «Bewerberportal»/«Bewerbungsportal».
+        application_text = "\n".join(
+            part
+            for part in (
+                self._description_text(job),
+                self._pdf_text(job),
+                self._ocr_text(job),
+            )
+            if part
+        )
+        if mentions_application_portal(application_text, generic=True):
+            return True
+        page_text = "\n".join(
+            part
+            for part in (
+                application_text,
+                self._page_text(job),
+                self._frame_text(job),
+            )
+            if part
+        )
+        text = page_text
         if mentions_application_portal(text):
             return True
         method = getattr(self._ai, "application_portal", None)

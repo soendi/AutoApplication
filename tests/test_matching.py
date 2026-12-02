@@ -3,6 +3,7 @@ from __future__ import annotations
 from autoapplication.core.matching import (
     matching_terms,
     personal_fit,
+    personal_fit_detail,
     personal_match,
     priority_key,
 )
@@ -55,10 +56,11 @@ def test_priority_prefers_interests_over_skills() -> None:
 
 def test_personal_fit_counts_all_profile_terms() -> None:
     job = _job()
-    # Zwei von vier Stichworten kommen vor.
-    assert personal_fit(job, ["Zoll", "Technik"], ["Disposition", "SAP"]) == 50
+    # Zwei von vier Gruppen treffen; «Zoll» steht in den Portal-Stichworten
+    # (1,5×), «Disposition» im Titel (2×).
+    assert personal_fit(job, ["Zoll", "Technik"], ["Disposition", "SAP"]) == 42
     # Alles kommt vor -> 100 %, nichts -> 0 %.
-    assert personal_fit(job, ["Zoll"], ["Disposition"]) == 100
+    assert personal_fit(job, ["Zoll"], ["Disposition"]) == 85
     assert personal_fit(job, ["Technik"], ["SAP"]) == 0
     # Ohne Stichworte im Profil gibt es keinen Wert.
     assert personal_fit(job, [], []) is None
@@ -66,11 +68,13 @@ def test_personal_fit_counts_all_profile_terms() -> None:
 
 def test_personal_fit_weights_interests_60_and_skills_40() -> None:
     job = _job()
-    # Nur das Interesse trifft -> 60 %, nur die Faehigkeit -> 40 %.
-    assert personal_fit(job, ["Zoll"], ["SAP"]) == 60
+    # Nur das Interesse trifft: 60 % Gewicht, aber «Zoll» nur in den
+    # Portal-Stichworten (1,5 von 2) -> 45 %.
+    assert personal_fit(job, ["Zoll"], ["SAP"]) == 45
+    # Nur die Faehigkeit trifft im Titel -> volle 40 %.
     assert personal_fit(job, ["Technik"], ["Disposition"]) == 40
     # Ist nur eine Liste gefuellt, zaehlt sie allein.
-    assert personal_fit(job, ["Zoll"], []) == 100
+    assert personal_fit(job, ["Zoll"], []) == 75
     assert personal_fit(job, [], ["Disposition"]) == 100
 
 
@@ -106,3 +110,125 @@ def test_synonyms_do_not_match_a_foreign_branch() -> None:
 def test_matching_terms_ignores_case() -> None:
     assert matching_terms("Zoll und Disposition", ["zoll"]) == ["zoll"]
     assert matching_terms("", ["Zoll"]) == []
+
+
+def test_synonym_group_counts_once_in_the_quota() -> None:
+    job = _job(
+        title="Lagermitarbeiter",
+        description="Kommissionierung und Warenannahme",
+        keywords="",
+    )
+    # Drei Begriffe derselben Gruppe sind ein Treffer, nicht drei.
+    assert personal_fit(job, ["Lager", "Kommissionierung", "Warenannahme"], []) == 100
+    detail = personal_fit_detail(
+        _job(
+            title="Lagermitarbeiter",
+            company="Muster AG",
+            description="Kommissionierung und Warenannahme",
+            keywords="",
+        ),
+        ["Lager", "Kommissionierung", "Warenannahme", "Logistik"],
+        [],
+    )
+    assert detail == (50, 1, 2, 0, 0)
+
+
+def test_only_the_first_eight_terms_count() -> None:
+    job = _job(
+        title="Speditionskaufmann",
+        description="Zoll und Disposition",
+        keywords="",
+    )
+    core = ["Zoll"] + [f"Begriff{i}" for i in range(1, 8)]
+    assert len(core) == 8
+    extra = core + [f"Weiter{i}" for i in range(1, 5)]
+    # Begriffe nach den ersten acht verändern die Quote nicht mehr.
+    assert personal_fit(job, core, []) == personal_fit(job, extra, [])
+    _percent, hits, total, _skill_hits, _skill_total = personal_fit_detail(
+        job, extra, []
+    )
+    assert (hits, total) == (1, 8)
+
+
+def test_detail_reports_hits_and_core_groups() -> None:
+    job = _job()
+    detail = personal_fit_detail(
+        job,
+        ["Zoll", "Technik"],
+        ["Disposition", "SAP"],
+    )
+    percent, interest_hits, interest_total, skill_hits, skill_total = detail
+    assert interest_total == 2
+    assert skill_total == 2
+    assert interest_hits == 1
+    assert skill_hits == 1
+    assert percent == 42
+
+
+def test_core_terms_limit_the_quota_argument() -> None:
+    job = _job()
+    interests = ["Zoll", "Technik", "Lager", "Buchhaltung"]
+    # Nur «Zoll» und «Lager» zählen; «Lager» trifft hier nicht.
+    assert personal_fit_detail(job, interests, [], ["Zoll", "Lager"], []) == (
+        38,
+        1,
+        2,
+        0,
+        0,
+    )
+    # Ohne Kernliste gelten alle vier (Lager trifft die Firma «Muster Logistik AG» nicht).
+    assert personal_fit_detail(job, interests, [])[2] == 4
+
+
+def test_title_weighs_more_than_keywords_and_description() -> None:
+    title = _job(
+        title="Disponent",
+        company="Muster AG",
+        city="Balgach",
+        description="",
+        keywords="",
+    )
+    keywords = _job(
+        title="Sachbearbeiter",
+        company="Muster AG",
+        city="Balgach",
+        description="",
+        keywords="Disposition",
+    )
+    description = _job(
+        title="Sachbearbeiter",
+        company="Muster AG",
+        city="Balgach",
+        description="Disposition",
+        keywords="",
+    )
+    assert personal_fit(title, ["Disposition"], []) == 100
+    assert personal_fit(keywords, ["Disposition"], []) == 75
+    assert personal_fit(description, ["Disposition"], []) == 50
+
+
+def test_german_stems_join_word_forms() -> None:
+    disponent = _job(
+        title="Disponent",
+        company="Muster AG",
+        city="Balgach",
+        description="",
+        keywords="",
+    )
+    berater = _job(
+        title="Kundenberater",
+        company="Muster AG",
+        city="Balgach",
+        description="",
+        keywords="",
+    )
+    planung = _job(
+        title="Sachbearbeiter",
+        company="Muster AG",
+        city="Balgach",
+        description="Wir planen die Touren",
+        keywords="",
+    )
+    assert personal_match(disponent, ["disponieren"], []) == (["disponieren"], [])
+    assert personal_match(berater, ["Beratung"], []) == (["Beratung"], [])
+    assert personal_match(planung, ["Planung"], []) == (["Planung"], [])

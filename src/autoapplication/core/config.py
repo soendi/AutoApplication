@@ -327,6 +327,17 @@ class Settings:
         """Faehigkeiten in Stichworten."""
         return self._terms("profile.faehigkeiten")
 
+    def core_interests(self) -> list[str]:
+        """Interessen, die fuer die Trefferquote zaehlen.
+
+        Ohne eigene Kernliste gelten die ersten acht Stichworte.
+        """
+        return self._terms("profile.interessen_kern") or self.interests()[:8]
+
+    def core_skills(self) -> list[str]:
+        """Faehigkeiten, die fuer die Trefferquote zaehlen."""
+        return self._terms("profile.faehigkeiten_kern") or self.skills()[:8]
+
     def mail_provider(self) -> str:
         """Welche E-Mail-Anbindung genutzt wird: outlook oder none."""
         provider = self.text("mail.provider", "outlook").strip().lower()

@@ -126,6 +126,16 @@ class SettingsPage(QWidget):
         self.faehigkeiten = QPlainTextEdit()
         self.faehigkeiten.setFixedHeight(58)
         self.faehigkeiten.setPlaceholderText("Stichworte, z. B. Disposition, SAP, Staplerschein")
+        self.kern_interessen = QPlainTextEdit()
+        self.kern_interessen.setFixedHeight(44)
+        self.kern_interessen.setPlaceholderText(
+            "Nur diese zählen für die Quote – leer = die ersten 8 Interessen"
+        )
+        self.kern_faehigkeiten = QPlainTextEdit()
+        self.kern_faehigkeiten.setFixedHeight(44)
+        self.kern_faehigkeiten.setPlaceholderText(
+            "Nur diese zählen für die Quote – leer = die ersten 8 Fähigkeiten"
+        )
         self.werdegang = QPlainTextEdit()
         self.werdegang.setFixedHeight(120)
         self.werdegang.setPlaceholderText(
@@ -165,7 +175,9 @@ class SettingsPage(QWidget):
             ("Jahre in Spedition/Export (Wort)", self.erfahrung_spedition, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
+            ("Kern-Interessen (Quote)", self.kern_interessen, None),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
+            ("Kern-Fähigkeiten (Quote)", self.kern_faehigkeiten, None),
             ("Werdegang (Stationen)", self.werdegang, None),
         ):
             if button is None:
@@ -182,6 +194,9 @@ class SettingsPage(QWidget):
             "Interessen und Fähigkeiten werden getrennt gespeichert und müssen "
             "sich nicht decken: Sie können etwas, interessieren sich aber eher "
             "für etwas anderes. Beides fliesst in die KI-Auswertung ein.\n"
+            "Für die Trefferquote zählen je Liste die ersten acht Stichworte; "
+            "Synonyme einer Gruppe zählen einmal. Weitere Stichworte "
+            "erweitern nur die Suche.\n"
             "Der Werdegang gibt der KI die Stationen mit Zeitraum und Aufgabe vor; "
             "Firmen und Jahre im Mailtext und im Anschreiben stammen nur von dort."
         )
@@ -645,6 +660,14 @@ class SettingsPage(QWidget):
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
+        stored = settings.get("profile.interessen_kern", [])
+        self.kern_interessen.setPlainText(
+            ", ".join(stored) if isinstance(stored, list) else str(stored or "")
+        )
+        stored = settings.get("profile.faehigkeiten_kern", [])
+        self.kern_faehigkeiten.setPlainText(
+            ", ".join(stored) if isinstance(stored, list) else str(stored or "")
+        )
         self.werdegang.setPlainText(settings.text("profile.werdegang"))
 
         self.api_enabled.setChecked(settings.flag("search.api_enabled", False))
@@ -725,6 +748,14 @@ class SettingsPage(QWidget):
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
         settings.set("profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText()))
+        settings.set(
+            "profile.interessen_kern",
+            _split_terms(self.kern_interessen.toPlainText()),
+        )
+        settings.set(
+            "profile.faehigkeiten_kern",
+            _split_terms(self.kern_faehigkeiten.toPlainText()),
+        )
         settings.set("profile.werdegang", self.werdegang.toPlainText().strip())
 
         terms = [

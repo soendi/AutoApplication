@@ -167,7 +167,9 @@ def test_form_behind_embedded_page_is_detected(tmp_path) -> None:
 
 def test_portal_words_mark_form_without_page(tmp_path) -> None:
     pipeline, store, calls = _pipeline(tmp_path, {})
-    for number, word in enumerate(("Bewerberportal", "Bewerbungsportal"), start=2):
+    for number, word in enumerate(
+        ("Bewerberportal", "Bewerbungsportal", "Portal"), start=2
+    ):
         job = _job(
             id=f"ostjob:{number}",
             source_id=str(number),
@@ -270,3 +272,36 @@ def test_portal_in_pdf_without_page_url_is_checked(tmp_path, monkeypatch) -> Non
     assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
     assert store.get_job(job.id)["has_form"] == 1
     assert calls == []
+
+
+def test_bare_portal_in_pdf_marks_form(tmp_path, monkeypatch) -> None:
+    job = _job(
+        id="ostjob:21",
+        source_id="21",
+        raw={},
+        url="",
+        description="Bewerbung bitte einreichen.",
+    )
+    pipeline, store, calls = _pipeline(tmp_path, {})
+    monkeypatch.setattr(
+        pipeline, "_pdf_text", lambda job: "Bewerbungen über unser Portal"
+    )
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+    assert calls == []
+
+
+def test_bare_portal_in_page_navigation_does_not_mark_form(tmp_path) -> None:
+    # Die Portalseite selbst nennt fast immer «Portal» - das allein ist noch
+    # kein Bewerbungsformular.
+    job = _job(raw={}, description="Bewerbung bitte per E-Mail.")
+    pages = {job.url: "<nav>Portal</nav><p>Anzeige ohne Formular</p>"}
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    row = store.get_job(job.id)
+    assert row["has_form"] == 0
+    assert row["form_checked"] == 1
