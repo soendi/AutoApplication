@@ -1,4 +1,4 @@
-# AutoApplication 1.0.47
+# AutoApplication 1.0.48
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -128,7 +128,11 @@ noch unter **Beworben** (später **Zusage**) und **Alle** – unter **Neu**,
 nicht ein zweites Mal bearbeiten lässt. Das **F** steht
 auch dann, wenn das
 Formular nicht auf der Anzeige selbst liegt, sondern auf einer eingebetteten
-Seite des Arbeitgebers oder hinter «Jetzt bewerben». Die Suchzeile darüber
+Seite des Arbeitgebers oder hinter «Jetzt bewerben». Ein Knopf, der ins Web
+führt, zählt selbst schon als Bewerbungsformular: die Felder des
+Bewerbungssystems stehen oft erst im Browser und nicht im HTML. Nur eine
+Bewerbung per E-Mail gilt nicht als Formular – verlangt die Seite hinter dem
+Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg. Die Suchzeile darüber
 findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
 blendet alle Stellen aus, die in der Spalte **F** markiert sind. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
@@ -144,7 +148,10 @@ Bewerbungsformular wird beim nächsten Lauf erneut geprüft.
 **Jetzt Stellen neu suchen** holt die Anzeigen von ostjob.ch; ein
 **Doppelklick** auf diesen Knopf prüft zusätzlich **alle** gespeicherten
 Stellen ohne Begrenzung – Kontaktdaten, Bewerbungsformular und abgelaufene
-Anzeigen, auch bereits geprüfte. Doppelte Einträge werden übersprungen, und der
+Anzeigen, auch bereits geprüfte. Das Bewerbungsformular prüft schon der
+einfache Lauf bei jeder Stelle, die noch kein Ergebnis hat, und zwar ohne
+Grenze: nach einem Lauf steht das **F** bei allen. Kontaktdaten und
+abgelaufene Anzeigen nimmt er je Lauf 15 Stück. Doppelte Einträge werden übersprungen, und der
 Zustand der Checkbox bleibt für den nächsten Start erhalten.
 
 Abgelaufene Anzeigen räumen sich auch ohne Suchlauf aus: Kurz nach dem Start
@@ -181,7 +188,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.47-Setup.exe` von der
+`AutoApplication-1.0.48-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

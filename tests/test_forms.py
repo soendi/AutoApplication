@@ -162,7 +162,111 @@ def test_form_behind_embedded_page_is_detected(tmp_path) -> None:
     assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
     row = store.get_job(job.id)
     assert row["has_form"] == 1
-    assert "https://ats.example/redirect/abc/ats/" in calls
+    assert "https://ats.example/jobs/abc" in calls
+
+
+def test_script_built_application_form_is_detected(tmp_path) -> None:
+    # abaservices liefert nur eine Huelle: das Formular baut erst ein Skript.
+    # Der Knopf «Jetzt Bewerben» steht auf der ganzen Anzeigenseite.
+    apply_url = (
+        "https://app.jobportal.abaservices.ch/application-process/"
+        "Sieber/f0bb5175?jp=CH_MEDIA"
+    )
+    job = _job(raw={"urlApplication": apply_url})
+    pages = {
+        job.url: (
+            '<div class="vacancy-details-sidebar__action">'
+            f'<a href="{apply_url}" class="button button--primary">'
+            '<span class="button__label">Jetzt Bewerben</span></a></div>'
+            "<p>Die Spezialistentaetigkeit im Bereich Seefracht Export</p>"
+        ),
+        apply_url: (
+            "<html><head>"
+            '<meta property="page-type" content="application-process">'
+            "<title>Bewerbungsprozess - Sieber Jobs</title>"
+            '<script src="https://app.jobportal.abaservices.ch/assets/index.js">'
+            "</script></head><body><div id=\"abacus-app\"></div></body></html>"
+        ),
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    row = store.get_job(job.id)
+    assert row["has_form"] == 1
+    assert row["form_checked"] == 1
+
+
+def test_apply_button_without_any_fields_counts_as_form(tmp_path) -> None:
+    # Der Knopf steht auf der Anzeige, die Seite dahinter kennt kein Feld im
+    # HTML: der Weg ins Web ist trotzdem ein Bewerbungsformular.
+    target = "https://jobs.example/karriere"
+    job = _job(raw={"urlApplication": target})
+    pages = {
+        job.url: f'<a href="{target}">Jetzt Bewerben</a><p>Anzeige</p>',
+        target: "<p>Willkommen bei Muster AG</p>",
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+
+
+def test_apply_by_email_link_is_not_a_form(tmp_path) -> None:
+    job = _job(raw={})
+    pages = {
+        job.url: (
+            '<a href="mailto:personal@muster.ch">Jetzt bewerben</a>'
+            "<p>Anzeige ohne Formular</p>"
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 0
+
+
+def test_apply_button_to_an_email_page_is_not_a_form(tmp_path) -> None:
+    # Der Knopf fuehrt ins Web, dort steht aber nur «Bewerbung per E-Mail»:
+    # dann wird nicht im Formular beantwortet.
+    target = "https://jobs.example/kontakt"
+    job = _job(raw={"urlApplication": target})
+    pages = {
+        job.url: f'<a href="{target}">Jetzt Bewerben</a><p>Anzeige</p>',
+        target: (
+            "<p>Bewerbungen bitte per E-Mail an "
+            '<a href="mailto:personal@muster.ch">personal@muster.ch</a></p>'
+        ),
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    row = store.get_job(job.id)
+    assert row["has_form"] == 0
+    assert row["form_checked"] == 1
+
+
+def test_apply_button_next_to_a_mail_address_stays_a_form(tmp_path) -> None:
+    # Ein Mailkontakt im Fussbereich darf den Knopf nicht entwerten.
+    target = "https://jobs.example/karriere"
+    job = _job(raw={"urlApplication": target})
+    pages = {
+        job.url: f'<a href="{target}">Jetzt Bewerben</a><p>Anzeige</p>',
+        target: (
+            '<p>Willkommen bei Muster AG</p>'
+            '<a href="/apply/form">Jetzt bewerben</a>'
+            "<footer>Fragen? E-Mail an "
+            '<a href="mailto:info@muster.ch">info@muster.ch</a></footer>'
+        ),
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
 
 
 def test_portal_words_mark_form_without_page(tmp_path) -> None:

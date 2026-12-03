@@ -200,6 +200,14 @@ _FORM_WORDS_RE = re.compile(
     r"bewerb|application|lebenslauf|anschreiben|curriculum|upload|dokument",
     re.IGNORECASE,
 )
+# Bewerbungssysteme (etwa abaservices) liefern nur eine Huelle: Das Formular
+# entsteht erst im Browser, im HTML steht kein einziges Eingabefeld. Der
+# Seitenkopf nennt aber den Bewerbungsprozess.
+_APPLICATION_PAGE_RE = re.compile(
+    r"application-process|applicant-tracking|bewerbungsprozess|"
+    r"bewerbungsformular|online-bewerbung|bewerberportal|bewerbungsportal",
+    re.IGNORECASE,
+)
 
 # Nennt die Ausschreibung ein Bewerberportal, gibt es dort ein Formular.
 _PORTAL_WORD_RE = re.compile(r"bewerb(?:er|ungs)-?portal", re.IGNORECASE)
@@ -223,6 +231,19 @@ _APPLY_TEXT_RE = re.compile(
 )
 _APPLY_HREF_RE = re.compile(
     r"/(?:apply|ats|application|bewerbung)(?:[/?#]|$)", re.IGNORECASE
+)
+# Eine Seite, die die Bewerbung selbst per E-Mail verlangt: dann gibt es
+# dort kein Formular, auch wenn ein Knopf «Jetzt bewerben» hinfuehrt.
+_EMAIL_APPLICATION_RE = re.compile(
+    r"bewerbung(?:en)?\s+(?:per|via|über)\s+(?:e-?mail|mail)\b"
+    r"|per\s+e-?mail\s+(?:an|beim|bewerben|einreichen|senden)"
+    r"|bewerbung(?:en)?\s+(?:bitte\s+)?(?:senden|schicken|richten)\s+Sie\s+(?:an|per)\b"
+    r"|bewerbung(?:en)?\s+an\s*:?\s*[\w.+-]+@",
+    re.IGNORECASE,
+)
+# Auch eine Bewerbungsadresse als ``mailto:`` meint die Bewerbung selbst.
+_MAILTO_APPLICATION_RE = re.compile(
+    r"mailto:[^\"'<>\s]*(?:bewerb|application)", re.IGNORECASE
 )
 # Ratgeber- und Blogseiten sind keine Bewerbungsseiten.
 _CONTENT_HREF_RE = re.compile(
@@ -275,6 +296,24 @@ def mentions_application_portal(
     return bool(generic and _BARE_PORTAL_RE.search(value))
 
 
+def application_links(html: str, base: str = "") -> list[str]:
+    """Verweise zum Bewerben auf einer Seite - also der Weg ins Web.
+
+    Eingebettete Seiten (``<iframe>``) gehoeren nicht dazu: dort steht oft
+    nur die Anzeige des Arbeitgebers.
+    """
+    found: list[str] = []
+    for href, text in _LINK_RE.findall(html or ""):
+        if _CONTENT_HREF_RE.search(href):
+            continue
+        if not (_APPLY_TEXT_RE.search(strip_html(text)) or _APPLY_HREF_RE.search(href)):
+            continue
+        target = _link_target(href, base)
+        if target and target not in found:
+            found.append(target)
+    return found
+
+
 def application_form_links(html: str, base: str = "") -> list[str]:
     """Seiten, auf denen ein Bewerbungsformular liegen kann.
 
@@ -290,14 +329,9 @@ def application_form_links(html: str, base: str = "") -> list[str]:
         target = _link_target(raw, base)
         if target and target not in found:
             found.append(target)
-    for href, text in _LINK_RE.findall(value):
-        if _CONTENT_HREF_RE.search(href):
-            continue
-        if not (_APPLY_TEXT_RE.search(strip_html(text)) or _APPLY_HREF_RE.search(href)):
-            continue
-        target = _link_target(href, base)
-        if target and target not in found:
-            found.append(target)
+    for link in application_links(value, base):
+        if link not in found:
+            found.append(link)
     return found
 
 
@@ -329,6 +363,39 @@ def has_application_form(html: str) -> bool:
     ):
         return True
     return False
+
+
+def is_application_page(html: str, url: str = "") -> bool:
+    """Seite eines Bewerbungsprozesses, deren Formular Skripte aufbauen.
+
+    Das Formular selbst fehlt im HTML, die Seite nennt aber im Kopf (Titel,
+    ``<meta>``) oder schon in ihrer Adresse den Bewerbungsprozess. Nur eine
+    solche Ankuendigung zaehlt - ein blosser Verweis auf ein Bewerbungssystem
+    irgendwo im Seitenkoerper reicht nicht.
+    """
+    value = html or ""
+    if not value:
+        return False
+    if _APPLICATION_PAGE_RE.search(urllib.parse.urlsplit(url or "").path):
+        return True
+    head = re.split(r"(?i)<body\b", value, maxsplit=1)[0]
+    return bool(_APPLICATION_PAGE_RE.search(head))
+
+
+def is_email_application_page(html: str) -> bool:
+    """Verlangt die Seite die Bewerbung per E-Mail?
+
+    Nur die Bewerbung selbst zaehlt: «Bewerbung per E-Mail», «Bewerbungen an
+    …@…» oder eine Bewerbungsadresse als ``mailto:``. Ein «Fragen? E-Mail an
+    …» im Fussbereich reicht nicht, und eine Seite mit eigenem Bewerbungsweg
+    wird gar nicht erst gefragt (siehe ``_detect_form``).
+    """
+    value = html or ""
+    if not value:
+        return False
+    if _EMAIL_APPLICATION_RE.search(value):
+        return True
+    return bool(_MAILTO_APPLICATION_RE.search(value))
 
 
 def _recent(value: str, minutes: int = DRAFT_GRACE_MINUTES) -> bool:
@@ -997,12 +1064,15 @@ class Pipeline:
     def _detect_form(self, job: Job) -> bool | None:
         """Formular auf der Bewerbungsseite suchen (None = nicht erreichbar).
 
-        Geprueft werden die Bewerbungsseite und die Anzeige selbst. Fuehrt
-        keiner der beiden Seiten ein Formular, wird den eingebetteten Seiten
-        und den Bewerben-Verweisen nachgegangen - ostjob.ch etwa zeigt das
-        Formular im iframe des Arbeitgebersystems. Hoechstens vier Seiten je
-        Stelle und zwei Schritte tief, damit fremde Seiten den Lauf nicht
-        aufhalten.
+        Geprueft werden die Bewerbungsseite und die Anzeige selbst, danach die
+        eingebetteten Seiten und die Bewerben-Verweise - ostjob.ch etwa zeigt
+        das Formular im iframe des Arbeitgebersystems oder hinter dem Knopf
+        «Jetzt bewerben». Ein solcher Knopf, der ins Web fuehrt, gilt selbst
+        schon als Bewerbungsformular: die Felder des Bewerbungssystems stehen
+        oft erst im Browser und nicht im HTML. Verlangt die erreichte Seite die
+        Bewerbung aber ausdruecklich per E-Mail, bleibt das F weg. Hoechstens
+        vier Seiten je Stelle und zwei Schritte tief, damit fremde Seiten den
+        Lauf nicht aufhalten.
         """
         apply_url = (job.apply_url or "").strip()
         if apply_url.lower().startswith("mailto:"):
@@ -1022,6 +1092,8 @@ class Pipeline:
         checked: set[str] = set()
         pages = 0
         reached = False
+        apply_seen = False
+        email_only = False
         while queue and pages < 4:
             url, depth = queue.pop(0)
             if url in checked:
@@ -1034,6 +1106,19 @@ class Pipeline:
             reached = True
             if has_application_form(page):
                 return True
+            links = application_links(page, url)
+            if links:
+                # Ein Knopf «Jetzt bewerben» fuehrt zur Bewerbung, auch wenn
+                # das System die Felder erst mit Skripten aufbaut. Ob dort ein
+                # Formular wartet oder nur eine Mailadresse, sagt aber erst die
+                # Zielseite - sie wird unten mitverfolgt.
+                apply_seen = True
+            if url != job_url and is_application_page(page, url):
+                # Die eingebettete Bewerbungsseite nennt den Prozess im Kopf.
+                return True
+            if not links and url != job_url and is_email_application_page(page):
+                # Hier endet der Weg bei einer Mailadresse: kein Formular.
+                email_only = True
             if depth >= 2:
                 continue
             for link in application_form_links(page, url):
@@ -1074,6 +1159,10 @@ class Pipeline:
                 answer = None
             if answer is True:
                 return True
+        if apply_seen:
+            # Ein Knopf ins Web gilt als Bewerbungsformular - ausser die
+            # erreichte Seite verlangt die Bewerbung selbst per E-Mail.
+            return False if email_only else True
         if not had_queue:
             # Ohne Seiten-URL bleibt nur der Text, die PDF-Beilage und das Bild.
             return False
@@ -1108,13 +1197,14 @@ class Pipeline:
     def _check_stored_forms(
         self,
         seen: set[str],
-        limit: int | None = 15,
+        limit: int | None = None,
         force: bool = False,
     ) -> int:
-        """Aeltere Stellen nach und nach auf ein Formular pruefen.
+        """Alle offenen Stellen des Bestands auf ein Formular pruefen.
 
-        ``limit=None`` prueft alle (Doppelklick auf «neu suchen»), ``force``
-        sieht auch bereits gepruefte Stellen noch einmal an.
+        Ohne Grenze: die Pruefung kostet hoechstens eine Seite je Stelle, und
+        eine veraltete Markierung soll nicht viele Laeufe lang stehen bleiben.
+        ``force`` sieht auch bereits gepruefte Stellen noch einmal an.
         """
         done = 0
         attempts = 0
@@ -1446,9 +1536,8 @@ class Pipeline:
         summary.found = len(jobs)
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
         min_percent = int(self.settings.number("matching.min_percent", 50))
-        # Formularpruefung kostet je Stelle eine Seite; je Lauf begrenzt.
-        # Beim vollen Lauf (Doppelklick auf «neu suchen») entfaellt die Grenze.
-        form_checks: int | None = None if full else 15
+        # Die Formularpruefung kostet hoechstens eine Seite je Stelle. Sie
+        # laeuft fuer jede gefundene Anzeige, damit das F sofort stimmt.
 
         for job in jobs:
             is_new = self.store.upsert_job(job, now=stamp)
@@ -1497,9 +1586,7 @@ class Pipeline:
                 summary.skipped += 1
                 continue
             job = Job.from_row(stored)
-            if full or (not job.form_checked and (form_checks or 0) > 0):
-                if not full and form_checks is not None:
-                    form_checks -= 1
+            if full or not job.form_checked:
                 self._mark_form(job, force=full)
 
             if self.store.application_by_job(job.id) is not None:
@@ -1540,9 +1627,11 @@ class Pipeline:
             self.store.log(
                 "stelle", f"Kontaktdaten ergänzt: {completed} Stellen"
             )
-        self._check_stored_forms(
-            seen, limit=None if full else 15, force=full
-        )
+        checked = self._check_stored_forms(seen, limit=None, force=full)
+        if checked:
+            self.store.log(
+                "stelle", f"Bewerbungsformular geprüft: {checked} Stellen"
+            )
         gone = self._check_expired_jobs(seen, limit=None if full else 15)
         if gone:
             self.store.log(

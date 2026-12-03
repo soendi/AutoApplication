@@ -1,3 +1,26 @@
+## AutoApplication 1.0.48
+
+Das **F** steht jetzt bei jeder Anzeige, die ins Web zum Bewerben führt.
+
+### Neu
+
+- **Bewerben-Knopf gilt als Bewerbungsformular.** Steht auf der Anzeige ein
+  Verweis wie **Jetzt bewerben**, der ins Web führt, zählt das als Formular –
+  auch wenn das Bewerbungssystem die Felder erst mit Skripten aufbaut und im
+  HTML nichts davon steht. Damit tragen Exportleiter/in Seefracht 100%
+  (abaservices), jobs.spar.ch, contactrh, CVdropper und universaljob jetzt
+  das **F**.
+- **Einspruch der Zielseite.** Verlangt die Seite hinter dem Knopf ausdrücklich
+  eine Bewerbung per E-Mail, bleibt das **F** weg: ein Bewerbungsschreiben per
+  Mail ist kein Formular. Ein blosser Mailkontakt im Fussbereich zählt nicht.
+
+### Geändert
+
+- **Alle offenen Stellen in einem Lauf.** Die Formularprüfung nimmt nicht mehr
+  15 Anzeigen je Suchlauf, sondern jede Stelle ohne Ergebnis – je Stelle
+  höchstens eine Seite, damit der Lauf nicht hängt. Nach dem Update trägt ein
+  einziger Lauf das **F** überall dort ein, wo es fehlt.
+
 ## AutoApplication 1.0.47
 
 Eine einzelne Stelle lässt sich per Rechtsklick neu aus dem Internet holen.

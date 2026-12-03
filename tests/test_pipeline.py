@@ -1348,6 +1348,46 @@ def test_full_search_checks_forms_again(tmp_path) -> None:
     assert store.get_job(job.id)["has_form"] == 1
 
 
+def test_normal_search_checks_every_open_form(tmp_path) -> None:
+    # Nach dem Update muessen alle offenen Stellen im naechsten Lauf drankommen,
+    # nicht nur 15 je Lauf.
+    olds: list[Job] = []
+    pages: dict[str, str] = {}
+    for number in range(20):
+        job = Job(
+            id=f"ostjob:8{number:03d}",
+            source="ostjob",
+            source_id=f"8{number:03d}",
+            title="Speditionskaufmann",
+            company="Muster AG",
+            city="Balgach",
+            published=f"2026-10-{number + 1:02d}",
+            url=f"https://www.ostjob.ch/job/offen/8{number:03d}",
+            contact_email="bewerbung@muster.ch",
+            contact_name="Frau Meier",
+            street="Bahnhofstrasse 1",
+            zip="9436",
+        )
+        pages[job.url] = (
+            '<form action="/apply" enctype="multipart/form-data">'
+            '<input type="text" name="name">'
+            '<input type="file" name="cv">'
+            "<p>Bewerbung</p></form>"
+        )
+        olds.append(job)
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[MATCHING], page_fetcher=lambda url: pages.get(url, "")
+    )
+    for job in olds:
+        store.upsert_job(job, now="2026-10-01T08:00:00+00:00")
+
+    pipeline.run_search()
+
+    rows = [store.get_job(job.id) for job in olds]
+    assert all(row["form_checked"] == 1 for row in rows)
+    assert all(row["has_form"] == 1 for row in rows)
+
+
 def test_expired_advert_leaves_an_application_alone(tmp_path) -> None:
     pipeline, store, _outlook, _ = _pipeline(
         tmp_path, jobs=[], page_fetcher=lambda url: EXPIRED_PAGE
