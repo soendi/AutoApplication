@@ -12,6 +12,7 @@ import hashlib
 import json
 import logging
 import re
+from html import unescape
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -265,6 +266,29 @@ _MAILTO_APPLICATION_RE = re.compile(
 _CONTENT_HREF_RE = re.compile(
     r"/(?:ratgeber|artikel|blog|magazin|news|tipps?)/", re.IGNORECASE
 )
+# Zustimmungs- und Cookie-Dienste: ihre Rahmen enthalten nur die
+# Cookie-Meldung, nie ein Bewerbungsformular.
+_CONSENT_HOSTS = (
+    "usercentrics.eu",
+    "usercentrics.com",
+    "cookiebot.com",
+    "cookiebot.eu",
+    "cookielaw.org",
+    "onetrust.com",
+    "privacy-mgmt.com",
+    "sourcepoint.com",
+    "consensu.org",
+    "consentmanager.net",
+    "didomi.io",
+    "iubenda.com",
+    "borlabs.io",
+    "cookiefirst.com",
+    "osano.com",
+    "termly.io",
+    "klaro.org",
+    "trustarc.com",
+)
+
 # Werbung, Zaehler und Teilen-Knoepfe fuehren nie zu einem Formular.
 _IGNORED_LINK_HOSTS = (
     "googletagmanager.com",
@@ -281,6 +305,14 @@ _IGNORED_LINK_HOSTS = (
 )
 
 
+def _ignored_host(host: str) -> bool:
+    """Werbung, Zaehler und Cookie-Dienste: nie ein Bewerbungsformular."""
+    return any(
+        host == item or host.endswith("." + item)
+        for item in _IGNORED_LINK_HOSTS + _CONSENT_HOSTS
+    )
+
+
 def _link_target(url: str, base: str) -> str:
     """Verweis in eine vollstaendige, pruefbare Adresse aufloesen."""
     target = (url or "").strip()
@@ -292,7 +324,7 @@ def _link_target(url: str, base: str) -> str:
     if not absolute.lower().startswith(("http://", "https://")):
         return ""
     host = urllib.parse.urlsplit(absolute).netloc.lower().split(":", 1)[0]
-    if any(host == item or host.endswith("." + item) for item in _IGNORED_LINK_HOSTS):
+    if _ignored_host(host):
         return ""
     return absolute
 
@@ -346,12 +378,86 @@ def mentions_application_action(html: str) -> bool:
     return bool(_APPLY_ATTRIBUTE_RE.search(value))
 
 
+# Der Knopf «Jetzt bewerben» entsteht oft erst im Browser; sein Ziel steht
+# dann nur in den Daten der Seite. jobs.ch legt es als ``data-test`` an den
+# Knopf, andere Portale als JSON-Feld.
+_EMBEDDED_KEY_RE = re.compile(
+    r'\\?["\'](?:apply[_-]?url|apply[_-]?link|application[_-]?url|'
+    r'application[_-]?link|url[_-]?application|'
+    r'external[_-]?application[_-]?url)\\?["\']\s*:\s*\\?["\']([^"\']+)\\?["\']',
+    re.IGNORECASE,
+)
+# «externalUrl» nennt oft nur die Firmen-Homepage; erst ein Bewerbungsziel
+# darin ist ein Bewerbungsweg.
+_EXTERNAL_KEY_RE = re.compile(
+    r'\\?["\']external[_-]?url\\?["\']\s*:\s*\\?["\']([^"\']+)\\?["\']',
+    re.IGNORECASE,
+)
+_APPLY_HOST_LABELS = {"apply", "application", "bewerbung", "bewerb", "ats"}
+_EMBEDDED_ATTRIBUTE_RE = re.compile(
+    r'(?:data-(?:apply[_-]?url|application[_-]?url|apply|application|'
+    r'href|url|test|testid)|action)\s*=\s*["\']([^"\']+)["\']',
+    re.IGNORECASE,
+)
+
+
+def _looks_like_application(target: str) -> bool:
+    """Sieht die Adresse nach einem Bewerbungsweg aus?"""
+    parts = urllib.parse.urlsplit(target)
+    if _APPLY_HREF_RE.search(parts.path):
+        return True
+    return any(
+        label in _APPLY_HOST_LABELS for label in parts.netloc.lower().split(".")
+    )
+
+
+def _embedded_url(value: str) -> str:
+    """Wert aus den Seitendaten lesen - maskierte Zeichen aufloesen."""
+    text = (value or "").strip().rstrip("\\")
+    text = text.replace("\\/", "/")
+    text = re.sub(r"\\u002[fF]", "/", text)
+    text = re.sub(r"\\u003[aA]", ":", text)
+    return unescape(text).strip().strip("\"'")
+
+
+def embedded_application_links(html: str, base: str = "") -> list[str]:
+    """Bewerbungslink aus den eingebetteten Daten der Seite.
+
+    Wo der Knopf «Jetzt bewerben» erst mit Skripten entsteht, steht sein Ziel
+    in der Seite selbst: als JSON-Feld (``applyUrl``, ``externalUrl``) oder als
+    Attribut am Knopf (``data-test``, ``data-href``, ``action``). Nur bei den
+    ausdruecklichen Feldern gilt jede Adresse; bei allgemeinen Attributen
+    zaehlt nur ein Weg, der nach Bewerbung aussieht.
+    """
+    value = html or ""
+    if not value:
+        return []
+    found: list[str] = []
+
+    def add(raw: str, allow_any: bool) -> None:
+        target = _link_target(_embedded_url(raw), base)
+        if not target or target in found:
+            return
+        if not allow_any and not _looks_like_application(target):
+            return
+        found.append(target)
+
+    for match in _EMBEDDED_KEY_RE.finditer(value):
+        add(match.group(1), True)
+    for match in _EXTERNAL_KEY_RE.finditer(value):
+        add(match.group(1), False)
+    for match in _EMBEDDED_ATTRIBUTE_RE.finditer(value):
+        add(match.group(1), False)
+    return found
+
+
 def application_form_links(html: str, base: str = "") -> list[str]:
     """Seiten, auf denen ein Bewerbungsformular liegen kann.
 
-    Gesucht wird nach eingebetteten Seiten (``<iframe>``) und nach Verweisen
-    zum Bewerben - dort liegt das Formular, wenn das Portal nur einen Rahmen
-    um die Seite des Arbeitgebers legt.
+    Gesucht wird nach eingebetteten Seiten (``<iframe>``, ohne Cookie- und
+    Zustimmungsdienste), nach Verweisen zum Bewerben und nach dem
+    Bewerbungslink in den Daten der Seite - dort liegt das Formular, wenn das
+    Portal nur einen Rahmen um die Seite des Arbeitgebers legt.
     """
     value = html or ""
     if not value:
@@ -362,6 +468,9 @@ def application_form_links(html: str, base: str = "") -> list[str]:
         if target and target not in found:
             found.append(target)
     for link in application_links(value, base):
+        if link not in found:
+            found.append(link)
+    for link in embedded_application_links(value, base):
         if link not in found:
             found.append(link)
     return found
@@ -1243,12 +1352,14 @@ class Pipeline:
             reached = True
             if has_application_form(page):
                 return True
+            embedded = embedded_application_links(page, url)
             links = application_links(page, url)
-            if links:
+            if links or embedded:
                 # Ein Knopf «Jetzt bewerben» fuehrt zur Bewerbung, auch wenn
                 # das System die Felder erst mit Skripten aufbaut. Ob dort ein
                 # Formular wartet oder nur eine Mailadresse, sagt aber erst die
-                # Zielseite - sie wird unten mitverfolgt.
+                # Zielseite - sie wird unten mitverfolgt. Dasselbe gilt fuer
+                # den Bewerbungslink in den Daten der Seite (jobs.ch).
                 apply_seen = True
             elif depth >= 1 and mentions_application_action(page):
                 # «Apply» steht auf der Folgeseite als Knopf ohne Link: die

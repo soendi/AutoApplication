@@ -1,3 +1,27 @@
+## AutoApplication 1.0.53
+
+Vier Korrekturen an der Kontakt- und Formularprüfung: saubere Adressen,
+Bewerbungswege aus den Seitendaten und keine Cookie-Rahmen mehr.
+
+### Behoben
+
+- **«%20» in E-Mail-Adressen.** In verlinkten Adressen ist der Leerraum
+  maskiert («%20dominik.kung@hexagon.com»); das «%20» galt als Teil der
+  Adresse. Es fällt jetzt weg – auch in der Adressliste des Kontaktfensters.
+  Bereits gespeicherte Adressen werden beim nächsten Start bereinigt.
+- **Bewerbungsformular bei jobs.ch und ähnlichen Portalen nicht erkannt.**
+  Wo der Knopf «Jetzt bewerben» erst per Skript entsteht, steht sein Ziel nur
+  in den Daten der Seite. AutoApplication liest es dort (JSON-Felder wie
+  `applyUrl` oder `externalUrl`, Attribute wie `data-test`) und wertet die
+  Stelle als Bewerbungsformular. Bereits geprüfte Stellen ohne Formular
+  werden einmal neu geprüft.
+- **Cookie-Meldung als eingebettete Seite.** Rahmen von Zustimmungsdiensten
+  (usercentrics, cookiebot, sourcepoint, onetrust und ähnliche) werden beim
+  Verfolgen eingebetteter Seiten übersprungen.
+- **Firmen-Homepage im Feld `externalUrl`.** Nur noch Ziele, die nach
+  Bewerbung aussehen (Pfad wie `/apply`, `/application`, `/bewerbung` oder
+  Host wie `apply.firma.ch`), gelten als Bewerbungsweg.
+
 ## AutoApplication 1.0.52
 
 Das Anschreiben passt auf eine Seite, und die Kacheln der Übersicht zeigen

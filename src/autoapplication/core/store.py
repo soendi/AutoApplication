@@ -71,7 +71,7 @@ APPLICATION_FIELDS = {
 
 # Wird die Formularerkennung erweitert, steigt diese Nummer und bereits
 # gepruefte Stellen ohne Formular werden noch einmal nachgesehen.
-FORM_CHECK_VERSION = "8"
+FORM_CHECK_VERSION = "9"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (

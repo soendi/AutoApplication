@@ -91,3 +91,24 @@ def test_clean_email_removes_mailto_and_spaces() -> None:
     assert clean_email("Kontakt: dominik.kung@hilti.com") == "dominik.kung@hilti.com"
     assert clean_email("keine Adresse") == ""
     assert clean_email("") == ""
+
+
+def test_clean_email_removes_encoded_spaces() -> None:
+    # In verlinkten Adressen steht der Leerraum maskiert; das «%20» gehoert
+    # nicht zur Adresse.
+    assert clean_email("%20dominik.kung@hexagon.com") == "dominik.kung@hexagon.com"
+    assert (
+        clean_email("mailto:?to=%20dominik.kung@hexagon.com")
+        == "dominik.kung@hexagon.com"
+    )
+    assert (
+        clean_email("dominik%20.kung@hexagon.com")
+        == "dominik.kung@hexagon.com"
+    )
+    assert clean_email("%09dominik.kung@hexagon.com") == "dominik.kung@hexagon.com"
+    # Auch die Adressliste liefert nur saubere Adressen.
+    from autoapplication.core.text import emails
+
+    assert emails("Bewerbung an %20dominik.kung@hexagon.com") == [
+        "dominik.kung@hexagon.com"
+    ]

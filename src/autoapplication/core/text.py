@@ -133,11 +133,19 @@ def strip_escape_prefix(value: str | None) -> str:
 
 def emails(value: str | None) -> list[str]:
     text = deobfuscate(html.unescape(str(value or "")))
-    return [strip_escape_prefix(found) for found in _EMAIL_RE.findall(text)]
+    found: list[str] = []
+    for match in _EMAIL_RE.findall(text):
+        address = clean_email(strip_escape_prefix(match))
+        if address and address not in found:
+            found.append(address)
+    return found
 
 
 _MAILTO_RE = re.compile(r"\s*mailto\s*:\s*", re.IGNORECASE)
 _INVISIBLE_RE = re.compile(r"[\s\u00a0\u200b\u200c\u200d\u2060\ufeff]+")
+# In verlinkten Adressen steht Leerraum maskiert («%20dominik.kung@...»);
+# das ist kein Teil der Adresse.
+_ENCODED_SPACE_RE = re.compile(r"%(?:20|09|0a|0d|a0)", re.IGNORECASE)
 
 
 def clean_email(value: str | None) -> str:
@@ -151,6 +159,7 @@ def clean_email(value: str | None) -> str:
     if not text:
         return ""
     text = _MAILTO_RE.sub("", text)
+    text = _ENCODED_SPACE_RE.sub(" ", text)
     text = _INVISIBLE_RE.sub("", text)
     text = strip_escape_prefix(text.strip("<>()[]{}'\",;:"))
     match = _EMAIL_RE.search(text)

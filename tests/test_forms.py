@@ -448,6 +448,94 @@ def test_bare_portal_in_pdf_marks_form(tmp_path, monkeypatch) -> None:
     assert calls == []
 
 
+def test_apply_link_in_the_button_data_is_a_form(tmp_path) -> None:
+    # jobs.ch baut den Knopf «Einfach bewerben» mit Skripten; der Link steht
+    # nur als Attribut in der Seite.
+    job = _job(raw={}, url="https://www.jobs.ch/de/stellenangebote/detail/1/")
+    target = "https://www.jobs.ch/de/application/create/1/"
+    pages = {
+        job.url: (
+            f'<button type="button" data-test="{target}">'
+            "<span>Einfach bewerben</span></button>"
+        )
+    }
+    pipeline, store, calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert application_form_links(pages[job.url], job.url) == [target]
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+    assert target in calls
+
+
+def test_apply_link_from_embedded_json_is_a_form(tmp_path) -> None:
+    job = _job(raw={}, url="https://jobs.example/job/7")
+    pages = {
+        job.url: (
+            '<script>window.__DATA__ = {"applyUrl":'
+            '"https:\\u002F\\u002Fjobs.example\\u002Fapplication\\u002Fcreate\\u002F7\\u002F"}'
+            "</script><p>Anzeige</p>"
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+
+
+def test_external_url_with_company_homepage_is_not_a_form(tmp_path) -> None:
+    # jobs.ch nennt in «externalUrl» bei vielen Anzeigen nur die Homepage des
+    # Betriebs - das ist kein Bewerbungsweg.
+    job = _job(raw={}, url="https://jobs.example/job/8")
+    pages = {
+        job.url: (
+            '<script>window.__DATA__ = {"externalUrl":"https://www.formex.ch"}'
+            "</script><p>Anzeige ohne Bewerbungsknopf</p>"
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert application_form_links(pages[job.url], job.url) == []
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 0
+
+
+def test_external_url_with_application_target_is_a_form(tmp_path) -> None:
+    job = _job(raw={}, url="https://jobs.example/job/9")
+    pages = {
+        job.url: (
+            '<script>window.__DATA__ = {"externalUrl":'
+            '"https://apply.refline.ch/452630/0580/index.html?cid=5"}'
+            "</script><p>Anzeige</p>"
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+
+
+def test_consent_iframes_are_not_followed(tmp_path) -> None:
+    job = _job(raw={}, url="https://www.jobs.ch/de/stellenangebote/detail/2/")
+    page = (
+        '<iframe src="https://consent.cookiebot.com/abc/cd.js"></iframe>'
+        '<iframe src="https://consent.usercentrics.eu/abc"></iframe>'
+        '<iframe src="https://cdn.privacy-mgmt.com/index.html"></iframe>'
+        "<p>Anzeige ohne Knopf</p>"
+    )
+    pages = {job.url: page}
+    pipeline, store, calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert application_form_links(page, job.url) == []
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 0
+    assert not [url for url in calls if "cookiebot" in url or "usercentrics" in url]
+
+
 def test_bare_portal_in_page_navigation_does_not_mark_form(tmp_path) -> None:
     # Die Portalseite selbst nennt fast immer «Portal» - das allein ist noch
     # kein Bewerbungsformular.

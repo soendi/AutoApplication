@@ -28,6 +28,19 @@ SKIP_WORDS = (
     "recaptcha",
     "openstreetmap",
     "maps.",
+    # Cookie- und Zustimmungsdienste: ihr Rahmen zeigt nur die Meldung.
+    "usercentrics",
+    "cookiebot",
+    "cookielaw",
+    "onetrust",
+    "privacy-mgmt",
+    "sourcepoint",
+    "consensu",
+    "consentmanager",
+    "didomi",
+    "iubenda",
+    "trustarc",
+    "quantcast",
 )
 MAX_FRAMES = 3
 
