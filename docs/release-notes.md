@@ -1,3 +1,21 @@
+## AutoApplication 1.0.51
+
+Zwei Korrekturen zu 1.0.50: **Entwurf erstellen** legt den Entwurf wieder an,
+und ignorierte Stellen verschwinden aus **Passend** und **Nicht passend**.
+
+### Behoben
+
+- **«Entwurf erstellen» reagierte nicht.** Im Bewerbungsfenster blieb der
+  Knopf ohne Wirkung: kein Entwurf, keine Meldung, das Fenster blieb offen.
+  Die Prüfung des Fensters erwartete noch vier Werte, seit der
+  Anhang-Steuerung sind es sechs. Betroffen waren Bewerbungen und Nachfragen;
+  jetzt entsteht der Entwurf mit Empfänger, Betreff, Mailtext, Brief und der
+  gewählten Anhangliste.
+- **Ignorierte Stellen blieben unter «Passend».** Eine ignorierte Anzeige
+  stand weiter unter «Passend» oder «Nicht passend», solange ihre
+  Trefferquote passte. Sie erscheint jetzt nur noch unter «Ignoriert» und
+  «Alle».
+
 ## AutoApplication 1.0.50
 
 Der Ansprechpartner wird auch ohne «Herr/Frau» erkannt, das Bewerbungsfenster

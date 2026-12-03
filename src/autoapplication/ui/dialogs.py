@@ -775,7 +775,7 @@ class DraftPreviewDialog(QDialog):
         return "\n".join(lines)
 
     def accept(self) -> None:
-        email, _anrede, subject, _text = self.values()
+        email, _anrede, subject, _text, _letter, _files = self.values()
         if not email or "@" not in email or "." not in email.rsplit("@", 1)[-1]:
             QMessageBox.warning(
                 self,

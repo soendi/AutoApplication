@@ -54,6 +54,11 @@ def is_applied(status: str) -> bool:
     return str(status or "") in APPLIED_STATUSES
 
 
+def is_ignored(status: str) -> bool:
+    """Ist die Stelle ignoriert? Sie steht dann nur noch unter «Alle»."""
+    return str(status or "") == "ignoriert"
+
+
 def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
     """Gehoert eine Trefferquote in «Passend» oder «Nicht passend»?
 
@@ -470,9 +475,15 @@ class JobsPage(QWidget):
         if status == "neu" and not newest:
             jobs = []
         if status in {"neu", "passend", "nicht_passend"}:
-            # Eine bewerbene Stelle erscheint nur noch unter «Beworben», «Zusage»
+            # Eine beworbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
-            jobs = [job for job in jobs if not is_applied(job.get("status"))]
+            # Eine ignorierte Stelle steht nur noch unter «Ignoriert» und «Alle».
+            jobs = [
+                job
+                for job in jobs
+                if not is_applied(job.get("status"))
+                and not is_ignored(job.get("status"))
+            ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
         if self.hide_brokers.isChecked():

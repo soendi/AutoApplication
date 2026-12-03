@@ -5,6 +5,7 @@ from autoapplication.ui.jobs import (
     fit_matches,
     hit_color,
     is_applied,
+    is_ignored,
 )
 
 
@@ -129,18 +130,28 @@ def test_passend_und_nicht_passend_decken_alle_stellen_ab() -> None:
         ("beworben", 80),
         ("zusage", 30),
     ]
-    passend = [
-        row for row in rows if not is_applied(row[0]) and fit_matches(row[1], "passend", threshold)
-    ]
-    nicht_passend = [
-        row
-        for row in rows
-        if not is_applied(row[0]) and fit_matches(row[1], "nicht_passend", threshold)
-    ]
+    def in_fit(row: tuple[str, int], point: str) -> bool:
+        return (
+            not is_applied(row[0])
+            and not is_ignored(row[0])
+            and fit_matches(row[1], point, threshold)
+        )
+
+    passend = [row for row in rows if in_fit(row, "passend")]
+    nicht_passend = [row for row in rows if in_fit(row, "nicht_passend")]
     beworben = [row for row in rows if is_applied(row[0])]
-    assert len(passend) + len(nicht_passend) + len(beworben) == len(rows)
+    ignoriert = [row for row in rows if is_ignored(row[0])]
+    assert (
+        len(passend) + len(nicht_passend) + len(beworben) + len(ignoriert)
+        == len(rows)
+    )
     # Keine Zeile steht in beiden Quote-Punkten.
     assert not set(passend) & set(nicht_passend)
+    # Eine ignorierte Stelle steht weder unter «Passend» noch unter
+    # «Nicht passend» - nur noch unter «Ignoriert» und «Alle».
+    assert ("ignoriert", 5) not in passend
+    assert ("ignoriert", 5) not in nicht_passend
+    assert not is_ignored("passend") and not is_ignored("beworben")
     # Eine Zeile mit Quote ab der Schwelle gehoert zu «Passend», auch wenn der
     # gespeicherte Status ein anderer ist.
     assert ("ohne_passung", 64) in passend
