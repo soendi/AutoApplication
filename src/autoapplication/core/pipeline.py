@@ -49,11 +49,13 @@ from .templates import (
 )
 from .text import (
     application_email,
+    clean_email,
     contact_name,
     contact_person,
     days_until,
     domain_of,
     emails,
+    follows_street,
     format_date,
     name_near_email,
     format_datetime,
@@ -113,6 +115,11 @@ _STREET_RE = re.compile(
     r"\b([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40}?"
     r"(?:strasse|str\.|weg|platz|gasse|allee|ring|hof|rain)\s*\d+\s*[a-zA-Z]?)\b"
 )
+def _ss(value: str) -> str:
+    """Immer «ss» statt «ß» - auch in Texten, die eine KI liefert."""
+    return str(value).replace("ß", "ss").replace("ẞ", "SS")
+
+
 STATUS_ABSAGE = "absage"
 STATUS_ZUSAGE = "zusage"
 STATUS_EINLADUNG = "einladung"
@@ -565,10 +572,22 @@ class Pipeline:
                     digest = found
             except Exception as exc:  # noqa: BLE001 - lokaler Rueckfall
                 log.warning("Anzeige konnte nicht gelesen werden: %s", exc)
-        return self._with_image_contact(job, digest)
+        digest = self._with_image_contact(job, digest)
+        # Einzige Stelle, an der die Empfaengeradresse bereinigt wird.
+        digest.contact_email = clean_email(digest.contact_email)
+        return digest
 
     def _with_image_contact(self, job: Job, digest: JobDigest) -> JobDigest:
         """Fehlenden Kontakt aus Anzeigetext, Seite und Bildern lesen."""
+        # Namen aus einer Adresse («Heinrich Wild Strasse») taugen nicht als
+        # Ansprechperson - weder frisch gelesen noch frueher falsch gespeichert.
+        text = self._description_text(job)
+        if digest.contact_name and follows_street(
+            text, digest.contact_name.split()[-1]
+        ):
+            digest.contact_name = ""
+        if job.contact_name and follows_street(text, job.contact_name.split()[-1]):
+            job.contact_name = ""
         # Was die Anzeige schon mitgibt, gilt vor jedem Nachladen.
         digest.contact_email = digest.contact_email or job.contact_email
         digest.contact_name = digest.contact_name or job.contact_name
@@ -777,7 +796,13 @@ class Pipeline:
         ai_address, ai_person = self._ai_contact(job)
         if ai_address and self._appears_in(ai_address, text):
             address = ai_address
-        if ai_person and self._appears_in(ai_person.split()[-1], text):
+        # Ein Name, hinter dem eine Strasse steht, gehoert zur Adresse
+        # («Heinrich Wild Strasse») und nicht zur Ansprechperson.
+        if (
+            ai_person
+            and self._appears_in(ai_person.split()[-1], text)
+            and not follows_street(text, ai_person.split()[-1])
+        ):
             person = ai_person
         elif not person and address:
             person = name_near_email(text, address)
@@ -1303,14 +1328,15 @@ class Pipeline:
                 log.warning("KI-Bewerbungstext fehlgeschlagen: %s", exc)
                 written = None
             if written and written[0] and written[1]:
-                return written[0], self._with_salutation(written[1], anrede)
-        return render_mail(
+                return _ss(written[0]), self._with_salutation(_ss(written[1]), anrede)
+        subject, body = render_mail(
             template,
             self.settings.profile(),
             job,
             day=day,
             extra={"anrede": anrede},
         )
+        return _ss(subject), _ss(body)
 
     @staticmethod
     def _with_salutation(text: str, anrede: str) -> str:
@@ -1325,17 +1351,12 @@ class Pipeline:
         return f"{anrede}\n\n{text}"
 
     def _cover_letter(self, job: Job, digest: JobDigest, fallback: str) -> str:
-        """Anschreiben fuer den Anhang - per KI, sonst der Mailtext."""
+        """Anschreiben fuer den Anhang - derselbe Text wie in der Mail.
+
+        Ein eigener KI-Text fuer den Anhang wuerde vom Mailtext abweichen; im
+        PDF steht deshalb genau der Text, der auch verschickt wird.
+        """
         anrede = salutation(digest.contact_name or job.contact_name)
-        method = getattr(self._ai, "cover_letter", None)
-        if callable(method):
-            try:
-                text = method(self.settings.profile(), job, digest)
-            except Exception as exc:  # noqa: BLE001 - Mailtext als Rueckfall
-                log.warning("KI-Anschreiben fehlgeschlagen: %s", exc)
-                text = None
-            if text:
-                return self._with_salutation(text, anrede)
         return self._with_salutation(fallback, anrede)
 
     def _tracking_code(self) -> str:
@@ -1675,8 +1696,9 @@ class Pipeline:
             raise ValueError("Diese Stelle steht nicht in der Ablage.")
         digest = preview["digest"]
         template = preview["template"]
-        subject = (subject or preview.get("subject") or "").strip()
-        body = (body or preview.get("body") or "").strip()
+        # «ss» statt «ß» - der Text steht so in der Mail und im PDF.
+        subject = _ss((subject or preview.get("subject") or "").strip())
+        body = _ss((body or preview.get("body") or "").strip())
         address = (email or "").strip() or job.contact_address()
         attachments = self._attachments(job, digest, body)
         tracking = self._tracking_code()

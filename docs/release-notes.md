@@ -1,3 +1,34 @@
+## AutoApplication 1.0.46
+
+«Passend» folgt der Trefferquote, der Brief enthält denselben Text wie die
+Mail, und Adressen kommen sauber in die Liste.
+
+### Geändert
+
+- **«Passend» nach der Trefferquote.** Der Punkt zeigt alle Anzeigen ab der
+  eingestellten Schwelle – auch solche, deren gespeicherter Status «Allgemein»
+  oder «Ohne Passung» ist. Zusammen mit **Nicht passend** und den beworbenen
+  bzw. zugesagten Stellen ergibt sich die Zahl unter **Alle**; nur Anzeigen
+  ganz ohne Trefferquote stehen allein dort. Damit fehlt keine Stelle mehr
+  zwischen den beiden Quote-Punkten.
+- **Ein Text für Mail und PDF.** Das Anschreiben ist nicht mehr ein eigener
+  KI-Text, sondern genau der Mailtext; die KI schreibt nur noch einmal. Was im
+  Entwurf steht, steht auch im PDF-Anhang.
+
+### Behoben
+
+- **Kein «ß» im PDF.** Geprüfte Texte und das Anschreiben schreiben «ss» statt
+  «ß» – auch wenn eine KI oder eine eigene Vorlage ein Eszett liefert.
+- **Adressen ohne «mailto:» und Leerzeichen.** Stand in der Anzeige
+  «mailto: dominik.kung@hilti.com», gehörte das Leerzeichen nicht zur Adresse.
+  Solche Zusätze, Anführungszeichen, Klammern und ein «?subject=…» fallen
+  jetzt weg – beim Eintragen, beim Aktualisieren und einmalig für bestehende
+  Zeilen in der Ablage.
+- **Kein Name aus einer Strasse.** Aus «Heinrich Wild Strasse» wurde «Herr
+  Wild». Steht hinter einem Namen ein Strassenwort, gehört er zu einer Adresse
+  und wird nicht mehr als Ansprechperson übernommen – auch nicht, wenn er
+  früher schon falsch gespeichert wurde.
+
 ## AutoApplication 1.0.45
 
 Im Anschreiben stehen Sonderzeichen jetzt richtig.

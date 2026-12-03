@@ -255,7 +255,7 @@ def test_portal_address_needs_no_web_lookup(tmp_path) -> None:
     assert row["zip"] == "9101"
 
 
-def test_ai_writes_mail_and_cover_letter(tmp_path) -> None:
+def test_letter_pdf_uses_the_mail_text(tmp_path) -> None:
     pipeline, store, outlook, _ = _pipeline(tmp_path, ai=WritingAI())
     pipeline.run_search(datetime(2026, 11, 18, 7, 30, tzinfo=timezone.utc))
     pipeline.prepare_application(MATCHING.id)
@@ -265,10 +265,35 @@ def test_ai_writes_mail_and_cover_letter(tmp_path) -> None:
     assert "Ich disponiere" in draft["body"]
     pdfs = [path for path in draft["attachments"] if path.endswith(".pdf")]
     assert pdfs, draft["attachments"]
-    assert Path(pdfs[0]).read_bytes().startswith(b"%PDF")
+    data = Path(pdfs[0]).read_bytes()
+    assert data.startswith(b"%PDF")
+    # Im PDF steht der Mailtext - kein eigener KI-Anschreiben-Text.
+    assert b"Ich disponiere" in data
+    assert b"Anschreiben zur Stelle" not in data
     application = store.list_applications()[0]
     assert application["subject"] == "Bewerbung als Speditionskaufmann"
     assert store.get_job("ostjob:1")["title"] == "Speditionskaufmann"
+
+
+def test_eszett_becomes_ss_in_mail_and_letter(tmp_path) -> None:
+    class EszettAI(WritingAI):
+        def write_application(self, template, profile, job, digest=None):
+            return (
+                "Bewerbung als Speditionskaufmann",
+                "Sehr geehrte Damen und Herren,\n\n"
+                "Grüße aus Straßburg, ich grüße Sie herzlich. " * 3,
+            )
+
+    pipeline, store, outlook, _ = _pipeline(tmp_path, ai=EszettAI())
+    pipeline.run_search()
+    pipeline.prepare_application(MATCHING.id)
+    draft = outlook.drafts[0]
+    assert "ß" not in draft["body"]
+    assert "Grüsse aus Strassburg" in draft["body"]
+    pdf = Path([p for p in draft["attachments"] if p.endswith(".pdf")][0])
+    data = pdf.read_bytes()
+    assert b"\xdf" not in data
+    assert b"Gr\xfcsse" in data and b"Strassburg" in data
 
 
 def test_second_run_does_not_duplicate(tmp_path) -> None:
@@ -597,6 +622,18 @@ def test_create_draft_uses_edited_text(tmp_path) -> None:
     assert "angepasster Text" in draft["body"]
     stored = store.get_application(application_id)
     assert stored["body"].startswith("Sehr geehrte Frau Meier")
+
+
+def test_mailto_in_the_ai_address_is_cleaned(tmp_path) -> None:
+    class MailtoAI(WritingAI):
+        def job_digest(self, job):
+            digest = local_digest(job)
+            digest.contact_email = "mailto: dominik.kung@hilti.com"
+            return digest
+
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, ai=MailtoAI())
+    pipeline.run_search()
+    assert store.get_job("ostjob:1")["contact_email"] == "dominik.kung@hilti.com"
 
 
 def test_deleted_application_puts_the_job_back(tmp_path) -> None:

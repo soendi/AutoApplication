@@ -55,6 +55,51 @@ def test_emails_reads_obfuscated_address() -> None:
     ]
 
 
+def test_name_in_a_street_is_no_contact_person() -> None:
+    text_block = (
+        "Leica Geosystems AG\n"
+        "Heinrich Wild Strasse\n"
+        "CH-9435 Heerbrugg\n"
+        "daniel.kung@leica-geosystems.com"
+    )
+    assert text.name_near_email(text_block, "daniel.kung@leica-geosystems.com") == ""
+    assert text.follows_street("Heinrich Wild Strasse 12", "Heinrich Wild")
+    assert text.follows_street("Heinrich Wild Str. 12", "Heinrich Wild")
+    assert not text.follows_street("Kontakt: Steven Müller, HR", "Steven Müller")
+
+
+def test_ai_name_from_a_street_is_rejected(tmp_path) -> None:
+    class StreetAI(FakeAI):
+        def contact_from_page(self, value, portal="", company=""):
+            return "daniel.kung@leica-geosystems.com", "Herr Wild"
+
+    job = _image_job(
+        description=(
+            "Leica Geosystems AG\nHeinrich Wild Strasse\n"
+            "CH-9435 Heerbrugg\ndaniel.kung@leica-geosystems.com"
+        )
+    )
+    pipeline, _store = _pipeline(tmp_path, job)
+    pipeline._ai = StreetAI()
+    address, person = pipeline._find_contact(job)
+    assert address == "daniel.kung@leica-geosystems.com"
+    assert person == ""
+
+
+def test_stored_name_from_a_street_is_dropped(tmp_path) -> None:
+    job = _image_job(
+        contact_name="Herr Wild",
+        contact_email="daniel.kung@leica-geosystems.com",
+        description=(
+            "Leica Geosystems AG\nHeinrich Wild Strasse\nCH-9435 Heerbrugg"
+        ),
+    )
+    pipeline, _store = _pipeline(tmp_path, job)
+    digest = pipeline._digest(job)
+    assert digest.contact_name == ""
+    assert digest.contact_email == "daniel.kung@leica-geosystems.com"
+
+
 def test_contact_person_requires_herr_or_frau() -> None:
     assert text.contact_person("Ihre Ansprechpartnerin: Frau Meier") == "Frau Meier"
     assert text.contact_person("Bitte an Herrn Müller senden") == "Herr Müller"

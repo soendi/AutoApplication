@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .models import Job
-from .text import application_email, parse_date
+from .text import application_email, clean_email, parse_date
 
 JOB_FIELDS = {
     "title",
@@ -163,6 +163,25 @@ class Store:
         with self._db() as db:
             db.executescript(SCHEMA)
             self._migrate(db)
+            self._clean_contacts(db)
+
+    @staticmethod
+    def _clean_contacts(db: sqlite3.Connection) -> None:
+        """Alte Adressen wie «mailto: name@firma.ch» sauber schreiben.
+
+        Neue und geaenderte Adressen bereinigen :meth:`upsert_job` und
+        :meth:`update_job`; dieser Durchlauf holt die bestehenden Zeilen nach
+        und schreibt nur, was sich wirklich aendert.
+        """
+        for row in db.execute(
+            "SELECT id, contact_email FROM jobs WHERE contact_email <> ''"
+        ).fetchall():
+            value = clean_email(row["contact_email"])
+            if value != row["contact_email"]:
+                db.execute(
+                    "UPDATE jobs SET contact_email = ? WHERE id = ?",
+                    (value, row["id"]),
+                )
 
     @staticmethod
     def _migrate(db: sqlite3.Connection) -> None:
@@ -272,6 +291,8 @@ class Store:
     def upsert_job(self, job: Job, now: str = "") -> bool:
         """Neue Stelle eintragen; True, wenn sie noch nicht bekannt war."""
         row = job.to_row()
+        # «mailto: name@firma.ch» und Leerzeichen gehoeren nicht in die Ablage.
+        row["contact_email"] = clean_email(row.get("contact_email"))
         stamp = now or ""
         with self._db() as db:
             existing = db.execute(
@@ -381,6 +402,9 @@ class Store:
 
     def update_job(self, job_id: str, **fields: Any) -> None:
         changes = {key: value for key, value in fields.items() if key in JOB_FIELDS}
+        if "contact_email" in changes:
+            # Auch von Hand eingetragene Adressen ohne «mailto:» und Leerzeichen.
+            changes["contact_email"] = clean_email(changes["contact_email"])
         if not changes:
             return
         assignments = ", ".join(f"{key} = ?" for key in changes)

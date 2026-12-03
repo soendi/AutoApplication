@@ -35,6 +35,32 @@ def test_old_form_results_are_checked_again(tmp_path) -> None:
     assert again.meta_get("form_check_version") == FORM_CHECK_VERSION
 
 
+def test_contact_email_is_cleaned_before_it_is_stored(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    job = _job()
+    store.upsert_job(job, now=now_iso())
+    store.update_job(job.id, contact_email="mailto: dominik.kung@hilti.com")
+    assert store.get_job(job.id)["contact_email"] == "dominik.kung@hilti.com"
+    # Auch beim Einlesen aus der Ablage bleibt die Adresse sauber.
+    assert Job.from_row(store.get_job(job.id)).contact_address() == (
+        "dominik.kung@hilti.com"
+    )
+    # Ein alter Eintrag mit «mailto:» wird beim naechsten Start bereinigt.
+    with store._db() as db:
+        db.execute(
+            "UPDATE jobs SET contact_email = ? WHERE id = ?",
+            ("mailto: dominik.kung@hilti.com", job.id),
+        )
+    again = Store(tmp_path / "daten.db")
+    assert again.get_job(job.id)["contact_email"] == "dominik.kung@hilti.com"
+    assert again.list_jobs()[0]["contact_email"] == "dominik.kung@hilti.com"
+    # Auch beim Einfuegen einer neuen Stelle wird die Adresse bereinigt.
+    fresh = _job("2")
+    fresh.contact_email = "mailto: daniel.kung@hilti.com"
+    again.upsert_job(fresh, now=now_iso())
+    assert again.get_job(fresh.id)["contact_email"] == "daniel.kung@hilti.com"
+
+
 def test_deleted_application_takes_its_replies_with_it(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     job = _job()

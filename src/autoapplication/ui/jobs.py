@@ -47,6 +47,26 @@ STATUS_LABELS = {
 # Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle».
 APPLIED_STATUSES = {"beworben", "zusage"}
 
+
+def is_applied(status: str) -> bool:
+    """Ist die Stelle schon beworben (oder zugesagt)?"""
+    return str(status or "") in APPLIED_STATUSES
+
+
+def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
+    """Gehoert eine Trefferquote in «Passend» oder «Nicht passend»?
+
+    Beide Punkte folgen der eingestellten Schwelle; ohne Trefferquote (Profil
+    ganz ohne Stichworte) steht die Zeile nur unter «Alle».
+    """
+    if percent is None:
+        return False
+    if status == "passend":
+        return percent >= min_percent
+    if status == "nicht_passend":
+        return percent < min_percent
+    return True
+
 COLUMNS = (
     "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
@@ -434,7 +454,7 @@ class JobsPage(QWidget):
         jobs = self.window.store.list_jobs(
             status=(
                 status
-                if status and status not in {"nicht_passend", "neu"}
+                if status and status not in {"passend", "nicht_passend", "neu"}
                 else None
             ),
             search=self.search.text(),
@@ -442,14 +462,10 @@ class JobsPage(QWidget):
         )
         if status == "neu" and not newest:
             jobs = []
-        if status in {"neu", "nicht_passend"}:
+        if status in {"neu", "passend", "nicht_passend"}:
             # Eine bewerbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
-            jobs = [
-                job
-                for job in jobs
-                if str(job.get("status") or "") not in APPLIED_STATUSES
-            ]
+            jobs = [job for job in jobs if not is_applied(job.get("status"))]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
         if self.hide_brokers.isChecked():
@@ -487,16 +503,16 @@ class JobsPage(QWidget):
                     detail[4],
                 )
             )
-        if status == "nicht_passend":
-            # Alles unter der Schwelle von «Passend»; ohne Trefferquote gibt es
-            # keinen Wert, der darunter liegen koennte.
+        if status in {"passend", "nicht_passend"}:
+            # Beide Punkte folgen der Trefferquote; ohne Trefferquote gibt es
+            # keinen Wert, der die Schwelle erreicht oder darunter liegt.
             min_percent = int(
                 self.window.settings.number("matching.min_percent", 50)
             )
             decorated = [
                 item
                 for item in decorated
-                if item[3] is not None and item[3] < min_percent
+                if fit_matches(item[3], status, min_percent)
             ]
         # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
         decorated.sort(

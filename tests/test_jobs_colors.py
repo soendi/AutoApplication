@@ -1,5 +1,11 @@
 from autoapplication.core.templates import Template
-from autoapplication.ui.jobs import _sort_value, briefvorlage_name, hit_color
+from autoapplication.ui.jobs import (
+    _sort_value,
+    briefvorlage_name,
+    fit_matches,
+    hit_color,
+    is_applied,
+)
 
 
 def test_highest_hit_is_green_and_lowest_red() -> None:
@@ -91,3 +97,51 @@ def test_sort_by_briefvorlage_has_no_status_word() -> None:
         0,
     )
     assert _sort_value(item, 15, {}) == ""
+
+
+def test_passend_and_nicht_passend_follow_the_threshold() -> None:
+    threshold = 15
+    assert [p for p in (0, 14, 15, 42, 100) if fit_matches(p, "passend", threshold)] == [
+        15,
+        42,
+        100,
+    ]
+    assert [p for p in (0, 14, 15, 42, 100) if fit_matches(p, "nicht_passend", threshold)] == [
+        0,
+        14,
+    ]
+    # Ohne Trefferquote steht eine Zeile nur unter «Alle».
+    assert not fit_matches(None, "passend", threshold)
+    assert not fit_matches(None, "nicht_passend", threshold)
+
+
+def test_passend_und_nicht_passend_decken_alle_stellen_ab() -> None:
+    threshold = 50
+    # Status und Trefferquote, wie sie in der Ablage stehen koennen.
+    rows = [
+        ("passend", 80),
+        ("passend", 100),
+        ("allgemein", 10),
+        ("allgemein", 49),
+        ("neu", 0),
+        ("ohne_passung", 64),
+        ("ignoriert", 5),
+        ("beworben", 80),
+        ("zusage", 30),
+    ]
+    passend = [
+        row for row in rows if not is_applied(row[0]) and fit_matches(row[1], "passend", threshold)
+    ]
+    nicht_passend = [
+        row
+        for row in rows
+        if not is_applied(row[0]) and fit_matches(row[1], "nicht_passend", threshold)
+    ]
+    beworben = [row for row in rows if is_applied(row[0])]
+    assert len(passend) + len(nicht_passend) + len(beworben) == len(rows)
+    # Keine Zeile steht in beiden Quote-Punkten.
+    assert not set(passend) & set(nicht_passend)
+    # Eine Zeile mit Quote ab der Schwelle gehoert zu «Passend», auch wenn der
+    # gespeicherte Status ein anderer ist.
+    assert ("ohne_passung", 64) in passend
+    assert ("beworben", 80) not in passend

@@ -25,6 +25,7 @@ from .text import (
     contact_person,
     domain_of,
     emails,
+    follows_street,
     has_term,
     name_near_email,
     normalize,
@@ -597,6 +598,9 @@ class AiClient:
             person = titled_name(
                 person_name(str(data.get("ansprechperson") or ""))
             )
+            if person and follows_street(job.description, person.split()[-1]):
+                # «Heinrich Wild Strasse» ist eine Adresse, kein Name.
+                person = ""
             return JobDigest(
                 title=title,
                 description=description,

@@ -1,4 +1,4 @@
-# AutoApplication 1.0.45
+# AutoApplication 1.0.46
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -28,8 +28,8 @@ stillen Updates.
    Stellen erhalten den Status **Allgemein**, damit **Passend** nur echte
    Treffer zeigt. Passende Stellen werden nur vorgemerkt.
 4. **Entwurf auf Klick.** Erst wenn du eine Stelle in der Liste auswählst und
-   **„E-Mail vorbereiten“** wählst, schreibt die KI Betreff und Mailtext sowie
-   ein Anschreiben, das als PDF angehängt wird. Das PDF sieht aus wie ein
+   **„E-Mail vorbereiten“** wählst, schreibt die KI Betreff und Mailtext;
+   genau dieser Text wird als PDF-Anschreiben angehängt. Das PDF sieht aus wie ein
    normaler Brief: Absenderadresse oben links in Textgrösse und schwarz, die
    Empfängeradresse links auf der Höhe des Fenstercouverts (rund 4,6 cm unter
    dem oberen Rand), Datum rechts, fetter Betreff, Grussformel mit Namen – ohne
@@ -115,9 +115,14 @@ Vorlagenpassung. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekom
 sind – also alles, was der jüngste Suchlauf neu gefunden hat, auch wenn es
 inzwischen schon als passend oder allgemein abgelegt ist. Ältere Zeilen
 bleiben unter **Alle** sichtbar. Die Punkte **Passend** und **Nicht passend**
-nennen die Schwelle aus den Einstellungen: bei 15 % heisst der eine **Passend
-(15%+)**, der andere **Nicht passend (-14%)** und zeigt alle Anzeigen von 0 %
-bis 14 %. Eine Stelle, für die eine Bewerbung vorbereitet wurde, steht nur
+teilen die Liste nach der Trefferquote und nennen die Schwelle aus den
+Einstellungen: bei 15 % heisst der eine **Passend (15%+)**, der andere
+**Nicht passend (-14%)**. **Passend** zeigt alle Anzeigen ab der Schwelle –
+auch solche, deren gespeicherter Status «Allgemein» oder «Ohne Passung» ist –,
+**Nicht passend** alles darunter, von 0 % bis 14 %. Zusammen mit den
+beworbenen und zugesagten Stellen ergeben die beiden Punkte die Zahl unter
+**Alle**; nur Anzeigen ganz ohne Trefferquote stehen allein dort. Eine Stelle,
+für die eine Bewerbung vorbereitet wurde, steht nur
 noch unter **Beworben** (später **Zusage**) und **Alle** – unter **Neu**,
 **Passend** und **Nicht passend** erscheint sie nicht mehr, damit sie sich
 nicht ein zweites Mal bearbeiten lässt. Das **F** steht
@@ -169,7 +174,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.45-Setup.exe` von der
+`AutoApplication-1.0.46-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -218,8 +223,8 @@ ein Hinweis mit dem Grund.
 
 Das Feld **Werdegang** nimmt die Stationen auf, eine pro Zeile im Muster
 `Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für den
-Mailtext und das Anschreiben und darf Firmen, Jahre und Aufgaben nur von dort
-übernehmen. Zwei weitere Felder nennen die Erfahrung in Worten: **Jahre
+Mailtext – derselbe Text steht im Anschreiben – und darf Firmen, Jahre und
+Aufgaben nur von dort übernehmen. Zwei weitere Felder nennen die Erfahrung in Worten: **Jahre
 Erfahrung gesamt** (`{erfahrung}`, Standard `über zwanzig`) und **Jahre in
 Spedition/Export** (`{erfahrung_spedition}`, Standard `fast neunzehn`).
 
@@ -296,11 +301,12 @@ Mit Schlüssel übernimmt die KI vier Aufgaben:
 | Anzeige auslesen | sauberer Titel (männliche Form, ohne `(m/w/d)`, `(gn*)`, IDs), bereinigte Beschreibung, Bewerbungsadresse |
 | Stichworte | Grundlage für die Wahl der Vorlage |
 | Mailtext | Betreff und Text des Entwurfs, auf Stelle und Profil zugeschnitten |
-| Anschreiben | PDF im Ordner `anschreiben`, wird als erster Anhang mitgeschickt |
+| Anschreiben | PDF im Ordner `anschreiben` mit demselben Text wie die Mail, wird als erster Anhang mitgeschickt |
 
 Ohne KI bleibt alles nutzbar: Titel und Beschreibung werden lokal bereinigt,
-der Mailtext kommt aus der Vorlage und als Anschreiben wird derselbe Text als
-PDF verwendet. Abschalten lässt sich der PDF-Anhang unter
+und der Mailtext kommt aus der Vorlage. Das Anschreiben enthält immer genau
+den Text der Mail – mit und ohne KI – und schreibt «ss» statt «ß». Abschalten
+lässt sich der PDF-Anhang unter
 **Einstellungen → E-Mail und Anhänge → Unterlagen**.
 
 Ohne KI bleibt alles nutzbar: die Stichworte kommen dann aus den

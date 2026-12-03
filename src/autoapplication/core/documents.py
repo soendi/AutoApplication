@@ -133,6 +133,8 @@ def _place(profile: dict[str, Any]) -> str:
 # aber vorkommen: Bindestrich-Varianten, schmale Leerzeichen, Hochstellungen.
 # Sie werden vor dem Setzen ersetzt, statt als «?» im Brief zu landen.
 _PDF_REPLACEMENTS = {
+    "ß": "ss",  # Eszett gibt es im Schweizer Brief nicht
+    "ẞ": "SS",
     "\u2010": "-",  # Bindestrich
     "\u2011": "-",  # geschuetzter Bindestrich
     "\u2012": "-",  # Ziffernstrich
@@ -245,14 +247,19 @@ _CLOSINGS = (
 
 # Schlussformeln wie «Herzliche Grüsse» oder «Mit den besten Grüssen» lassen
 # sich nicht vollständig aufzählen; Adjektiv und Grusswort stehen deshalb als
-# Muster. Der Name darf in derselben Zeile folgen.
+# Muster. Danach darf hoechstens noch der Name folgen - kein ganzer Satz, der
+# zufaellig mit «Grüsse» beginnt.
 _CLOSING_WORDS = re.compile(
     r"^(?:mit\s+)?(?:den\s+|dem\s+|der\s+|aller\s+)*"
     r"(?:(?:besten|beste|bester|freundlichen|freundliche|freundlicher|"
     r"freundliches|freundlichem|herzlichen|herzliche|herzlicher|lieben|"
     r"liebe|lieber|vielen|viele|schönsten|schöne|sonnigen|sonnige|"
     r"herzlichsten|allerbesten|allerbeste|kollegialen|kollegiale)\s+)?"
-    r"(?:grüssen|grüßen|grüsse|gruss|gruß)(?=$|[\s,.;:!?–—-])"
+    r"(?:grüssen|grüßen|grüsse|gruss|gruß)",
+    re.IGNORECASE,
+)
+_CLOSING_NAME = re.compile(
+    r"^[\s,.;:!?–—-]*[A-ZÄÖÜ][\w.\-]*(?:\s+[A-ZÄÖÜ][\w.\-]*){0,3}$"
 )
 
 # Markdown-Betonung und Anfuehrungszeichen, die eine KI gelegentlich setzt.
@@ -266,12 +273,18 @@ def _plain_line(line: str) -> str:
 
 
 def _is_closing(line: str) -> bool:
-    lowered = _plain_line(line).lower()
-    if not lowered:
+    text = _plain_line(line)
+    if not text:
         return False
-    if lowered.startswith(_CLOSINGS):
+    if text.lower().startswith(_CLOSINGS):
         return True
-    return bool(_CLOSING_WORDS.match(lowered))
+    match = _CLOSING_WORDS.match(text)
+    if match is None:
+        return False
+    rest = text[match.end() :]
+    if not rest.strip(" .,;:!?–—-"):
+        return True
+    return bool(_CLOSING_NAME.match(rest))
 
 
 def split_signature(letter: str) -> tuple[list[str], str]:

@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 from autoapplication.core.text import (
+    clean_email,
     contact_name,
+    follows_street,
+    name_near_email,
     contact_person,
     person_name,
     strip_html,
@@ -74,3 +77,17 @@ def test_person_name_validation() -> None:
     assert person_name("wir freuen uns") == ""
     assert person_name("Kevin") == ""
     assert person_name("Team RAV Heerbrugg") == ""
+
+
+def test_clean_email_removes_mailto_and_spaces() -> None:
+    assert clean_email("mailto: dominik.kung@hilti.com") == "dominik.kung@hilti.com"
+    assert (
+        clean_email("mailto:dominik.kung@hilti.com?subject=Bewerbung")
+        == "dominik.kung@hilti.com"
+    )
+    assert clean_email("  MAILTO:\u00a0dominik.kung@hilti.com ") == "dominik.kung@hilti.com"
+    assert clean_email("«dominik.kung@hilti.com»") == "dominik.kung@hilti.com"
+    assert clean_email("(dominik.kung@hilti.com),") == "dominik.kung@hilti.com"
+    assert clean_email("Kontakt: dominik.kung@hilti.com") == "dominik.kung@hilti.com"
+    assert clean_email("keine Adresse") == ""
+    assert clean_email("") == ""

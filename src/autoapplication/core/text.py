@@ -126,6 +126,27 @@ def emails(value: str | None) -> list[str]:
     return _EMAIL_RE.findall(text)
 
 
+_MAILTO_RE = re.compile(r"\s*mailto\s*:\s*", re.IGNORECASE)
+_INVISIBLE_RE = re.compile(r"[\s\u00a0\u200b\u200c\u200d\u2060\ufeff]+")
+
+
+def clean_email(value: str | None) -> str:
+    """E-Mail-Adresse von Zusaetzen befreien.
+
+    In Anzeigen steht oft «mailto: dominik.kung@hilti.com» - das Leerzeichen
+    hinter «mailto:» gehoert nicht zur Adresse. Auch Anfuehrungszeichen,
+    Klammern, Anfuehrungsstriche und ein «?subject=...» fallen weg.
+    """
+    text = html.unescape(str(value or "")).strip()
+    if not text:
+        return ""
+    text = _MAILTO_RE.sub("", text)
+    text = _INVISIBLE_RE.sub("", text)
+    text = text.strip("<>()[]{}'\",;:")
+    match = _EMAIL_RE.search(text)
+    return match.group(0) if match else ""
+
+
 _HEX_LOCAL_RE = re.compile(r"[0-9a-f]{16,}")
 # Wo eine Adresse steht, sagt oft, ob sie fuer Bewerbungen gilt.
 _CONTACT_CONTEXT_RE = re.compile(
@@ -351,6 +372,49 @@ def contact_name(value: str | None) -> str:
     return ""
 
 
+# Strassenwoerter: Stand hinter einem Namen eines davon, ist es eine
+# Adresse («Heinrich Wild Strasse») und keine Ansprechperson.
+_STREET_WORDS = {
+    "strasse",
+    "straße",
+    "strassen",
+    "str",
+    "weg",
+    "wege",
+    "platz",
+    "gasse",
+    "allee",
+    "ring",
+    "quai",
+    "ufer",
+    "steig",
+    "damm",
+    "rain",
+}
+
+
+def follows_street(text: str | None, name: str | None) -> bool:
+    """Steht direkt hinter dem Namen ein Strassenwort?
+
+    «Heinrich Wild Strasse» ist der Strassenname einer Adresse; ein Name, der
+    so in einer Adresse steckt, taugt nicht als Ansprechperson.
+    """
+    haystack = strip_html(text)
+    needle = (name or "").strip()
+    if not haystack or not needle:
+        return False
+    words = [word.lower().rstrip(".") for word in needle.split()]
+    if words and words[-1] in _STREET_WORDS:
+        return True
+    pattern = re.compile(
+        re.escape(needle) + r"\s+([A-Za-zÄÖÜäöüß.]+)", re.IGNORECASE
+    )
+    for match in pattern.finditer(haystack):
+        if match.group(1).lower().rstrip(".") in _STREET_WORDS:
+            return True
+    return False
+
+
 _NAME_ONLY_RE = re.compile(
     r"^[A-ZÄÖÜ][a-zäöüß\-]+(?:[ \t]+[A-ZÄÖÜ][a-zäöüß\-]+){1,2}$"
 )
@@ -474,6 +538,8 @@ def name_near_email(value: str | None, email: str | None) -> str:
         phrases = [
             (match.start(), match.group())
             for match in _NAME_WORDS_RE.finditer(sentence)
+            # Namen in einer Adresse («Heinrich Wild Strasse») zaehlen nicht.
+            if not follows_street(sentence, match.group())
         ]
         # Bei mehreren Namen zaehlt der naechstgelegene zur Adresse.
         phrases.sort(key=lambda item: abs(item[0] - max(email_in_sentence, 0)))
