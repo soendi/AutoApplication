@@ -223,6 +223,17 @@ def test_letter_prints_a_single_closing_for_any_wording() -> None:
         assert "Ich bewerbe mich." in joined
 
 
+def test_pdf_keeps_typographic_characters() -> None:
+    from autoapplication.core.documents import build_pdf
+
+    # Geschuetzter Bindestrich, schmales Leerzeichen und Anfuehrungszeichen
+    # duerfen nicht als «?» im PDF enden.
+    data = build_pdf([["ERP\u2011Systemen \u2013 \u201emit\u201c 5\u202f%"]])
+    assert b"ERP-Systemen" in data
+    assert b"5 %" in data
+    assert b"?" not in data
+
+
 def test_parse_date_variants() -> None:
     assert parse_date("2026-11-18").isoformat() == "2026-11-18"
     assert parse_date("18.11.2026").isoformat() == "2026-11-18"

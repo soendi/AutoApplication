@@ -1,3 +1,19 @@
+## AutoApplication 1.0.45
+
+Im Anschreiben stehen Sonderzeichen jetzt richtig.
+
+### Behoben
+
+- **Keine «?» statt Bindestrich und Leerzeichen.** Zeichen, die der
+  PDF-Zeichensatz nicht kennt, wurden beim Setzen still durch «?» ersetzt –
+  aus «ERP‑Systemen» mit geschütztem Bindestrich wurde so «ERP?Systemen».
+  Solche Zeichen werden nun vor dem Setzen übersetzt: Bindestrich-Varianten
+  zu «-», schmale und geschützte Leerzeichen zum normalen Leerzeichen,
+  Hochstellungen, einfache Guillemets, Bruchstrich und Pfeil auf passende
+  Zeichen; unsichtbare Zeichen fallen weg. Bleibt doch eines übrig, steht es
+  im Protokoll, statt still zu verschwinden. Das gilt für Anschreiben,
+  Briefkopf und die Vorschau der Briefvorlage.
+
 ## AutoApplication 1.0.44
 
 Bewerbungen lassen sich wieder löschen, beworbene Stellen bleiben aus den

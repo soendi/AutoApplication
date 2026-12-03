@@ -129,9 +129,60 @@ def _place(profile: dict[str, Any]) -> str:
     )
 
 
+# Zeichen, die im PDF-Zeichensatz (WinAnsi/cp1252) fehlen, in Bewerbungstexten
+# aber vorkommen: Bindestrich-Varianten, schmale Leerzeichen, Hochstellungen.
+# Sie werden vor dem Setzen ersetzt, statt als «?» im Brief zu landen.
+_PDF_REPLACEMENTS = {
+    "\u2010": "-",  # Bindestrich
+    "\u2011": "-",  # geschuetzter Bindestrich
+    "\u2012": "-",  # Ziffernstrich
+    "\u2015": "\u2014",  # waagrechter Strich
+    "\u2212": "-",  # Minuszeichen
+    "\u2044": "/",  # Bruchstrich
+    "\u202f": " ",  # schmales geschuetztes Leerzeichen
+    "\u2007": " ",  # Ziffernleerzeichen
+    "\u2009": " ",  # schmales Leerzeichen
+    "\u200a": " ",  # Haar-Leerzeichen
+    "\u2032": "'",  # Minutenzeichen
+    "\u2033": '"',  # Sekundenzeichen
+    "\u2039": "\u00ab",  # einfache Guillemets
+    "\u203a": "\u00bb",
+    "\u2192": "->",  # Pfeil
+    "\u200b": "",  # unsichtbare Zeichen
+    "\u200c": "",
+    "\u200d": "",
+    "\u2060": "",
+    "\ufeff": "",
+    "\u00ad": "",  # weiches Trennzeichen
+}
+
+
+def _pdf_text(value: str) -> str:
+    """Typografische Zeichen in den Zeichensatz des PDF bringen."""
+    text = value
+    for source, target in _PDF_REPLACEMENTS.items():
+        text = text.replace(source, target)
+    return text
+
+
 def _pdf_escape(value: str) -> bytes:
-    raw = value.encode("cp1252", errors="replace")
+    text = _pdf_text(value)
+    try:
+        raw = text.encode("cp1252")
+    except UnicodeEncodeError:
+        # Letzter Rueckfall: unbekannte Zeichen ersetzen und im Protokoll nennen.
+        lost = sorted({char for char in text if not _pdf_encodable(char)})
+        log.warning("Zeichen nicht im PDF-Zeichensatz: %s", " ".join(lost))
+        raw = text.encode("cp1252", errors="replace")
     return raw.replace(b"\\", b"\\\\").replace(b"(", b"\\(").replace(b")", b"\\)")
+
+
+def _pdf_encodable(character: str) -> bool:
+    try:
+        character.encode("cp1252")
+    except UnicodeEncodeError:
+        return False
+    return True
 
 
 def _char_width(character: str) -> int:
