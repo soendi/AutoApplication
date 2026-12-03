@@ -9,12 +9,14 @@ from PySide6.QtCore import Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
     QDialog,
+    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QRadioButton,
     QVBoxLayout,
 )
 
@@ -247,6 +249,104 @@ class ContactDialog(QDialog):
             self.person.setFocus()
             return
         super().accept()
+
+
+class ContactChoiceDialog(QDialog):
+    """Mehrere Funde fuer Name oder E-Mail: eines auswaehlen lassen."""
+
+    def __init__(
+        self,
+        parent: Any,
+        *,
+        choice: Any,
+        label: str = "",
+        stored_email: str = "",
+        stored_name: str = "",
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Kontaktdaten wählen")
+        self.resize(640, 0)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        heading = QLabel("Kontaktdaten wählen")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+
+        info = QLabel(
+            "Auf der Anzeige und der Stellenseite stehen mehrere Angaben. "
+            "Bitte auswählen, welche in die Bewerbung gehört."
+        )
+        info.setWordWrap(True)
+        info.setObjectName("Hint")
+        layout.addWidget(info)
+
+        if label:
+            job = QLabel(label)
+            job.setWordWrap(True)
+            layout.addWidget(job)
+
+        self._emails = self._add_group(
+            layout, "E-Mail-Adresse", list(choice.emails), stored_email
+        )
+        self._names = self._add_group(
+            layout, "Ansprechperson", list(choice.names), stored_name
+        )
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        cancel = QPushButton("Abbrechen")
+        cancel.setToolTip("Die gespeicherten Angaben bleiben stehen.")
+        cancel.clicked.connect(self.reject)
+        confirm = QPushButton("Übernehmen")
+        confirm.setObjectName("Primary")
+        confirm.setDefault(True)
+        confirm.clicked.connect(self.accept)
+        buttons.addWidget(cancel)
+        buttons.addWidget(confirm)
+        layout.addLayout(buttons)
+
+    @staticmethod
+    def _add_group(
+        layout: QVBoxLayout,
+        title: str,
+        candidates: list[Any],
+        stored: str,
+    ) -> list[tuple[QRadioButton, str]]:
+        """Eine Gruppe Auswahlknoepfe - der erste Fund ist vorgewaehlt."""
+        box = QGroupBox(title)
+        inner = QVBoxLayout(box)
+        inner.setSpacing(6)
+        options: list[tuple[QRadioButton, str]] = []
+        for candidate in candidates:
+            button = QRadioButton(f"{candidate.value}   ({candidate.source})")
+            inner.addWidget(button)
+            options.append((button, candidate.value))
+        known = {candidate.value.casefold() for candidate in candidates}
+        if stored and stored.casefold() not in known:
+            button = QRadioButton(f"{stored}   (gespeichert)")
+            inner.addWidget(button)
+            options.append((button, stored))
+        if not options:
+            button = QRadioButton("keine Angabe")
+            inner.addWidget(button)
+            options.append((button, ""))
+        options[0][0].setChecked(True)
+        layout.addWidget(box)
+        return options
+
+    @staticmethod
+    def _selected(options: list[tuple[QRadioButton, str]]) -> str:
+        for button, value in options:
+            if button.isChecked():
+                return value
+        return options[0][1] if options else ""
+
+    def values(self) -> tuple[str, str]:
+        """Gewaehlte E-Mail-Adresse und Ansprechperson."""
+        return self._selected(self._emails), self._selected(self._names)
 
 
 class DraftPreviewDialog(QDialog):

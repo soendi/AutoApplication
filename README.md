@@ -1,4 +1,4 @@
-# AutoApplication 1.0.48
+# AutoApplication 1.0.49
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -141,8 +141,11 @@ die Firma der markierten oder angehakten Zeilen in diese Liste auf.
 Ein **Rechtsklick** auf eine Zeile bietet **Daten neu aus dem Internet holen**:
 AutoApplication ruft die Anzeige noch einmal bei ostjob.ch ab und ersetzt Titel,
 Firma, Ort, Adresse, Pensum, Datum, Beschreibung und Kontakt durch die neuen
-Angaben. Was die Antwort nicht enthält, bleibt stehen; der Arbeitsweg wird nur
-neu berechnet, wenn die Koordinaten mitkommen. «Beworben», «Zusage» und
+Angaben. Name und E-Mail sucht es dafür auch auf der Stellenseite, in der
+eingebetteten Seite und in der PDF-Beilage. Stehen dort mehrere verschiedene
+Angaben, bleibt der gespeicherte Kontakt stehen und ein Fenster lässt dich
+eine davon auswählen. Was die Antwort nicht enthält, bleibt stehen; der
+Arbeitsweg wird nur neu berechnet, wenn die Koordinaten mitkommen. «Beworben», «Zusage» und
 «Ignoriert» bleiben erhalten, sonst wird die Passung neu bestimmt; das
 Bewerbungsformular wird beim nächsten Lauf erneut geprüft.
 **Jetzt Stellen neu suchen** holt die Anzeigen von ostjob.ch; ein
@@ -188,7 +191,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.48-Setup.exe` von der
+`AutoApplication-1.0.49-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

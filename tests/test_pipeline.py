@@ -1623,7 +1623,7 @@ def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
     client = DetailOstjob(detail)
     pipeline._ostjob = client
 
-    message = pipeline.refresh_job("ostjob:7")
+    result = pipeline.refresh_job("ostjob:7")
 
     assert client.calls == ["7"]
     row = store.get_job("ostjob:7")
@@ -1638,4 +1638,87 @@ def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
     assert row["contact_email"] == "neu@firma.ch"
     assert row["contact_name"] == "Herr Neu"
     assert row["status"] in {"passend", "allgemein", "ohne_passung"}
-    assert "Neuer Titel" in message
+    assert "Neuer Titel" in result.message
+    assert not result.contact.unsure
+
+
+def test_refresh_job_reads_name_and_email_from_the_page(tmp_path) -> None:
+    # Die Antwort nennt keinen Kontakt: Name und Adresse stehen auf der
+    # Stellenseite.
+    page = (
+        "<p>Für Fragen zur Stelle: Frau Andrea Meier, "
+        "andrea.meier@neue-firma.ch</p>"
+    )
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = ""
+    old.contact_name = ""
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == "andrea.meier@neue-firma.ch"
+    assert "Meier" in row["contact_name"]
+    assert not result.contact.unsure
+
+
+def test_refresh_job_offers_two_contacts_without_replacing(tmp_path) -> None:
+    # Portal und Stellenseite nennen verschiedene Adressen: nichts wird
+    # ersetzt, die Moeglichkeiten stehen im Ergebnis.
+    page = (
+        "<p>Bewerbungen an bewerbung@neue-firma.ch</p>"
+        "<p>Kontakt: Frau Meier, meier@neue-firma.ch</p>"
+    )
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = "alt@muster.ch"
+    old.contact_name = "Herr Alt"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+            "contact": "Herr Neu<br />neu@firma.ch",
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    assert result.contact.unsure
+    assert {item.value for item in result.contact.emails} >= {
+        "neu@firma.ch",
+        "bewerbung@neue-firma.ch",
+    }
+    assert result.stored_email == "alt@muster.ch"
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == "alt@muster.ch"
+    assert row["contact_name"] == "Herr Alt"
+
+    message = pipeline.apply_contact("ostjob:7", "bewerbung@neue-firma.ch", "Frau Meier")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == "bewerbung@neue-firma.ch"
+    assert row["contact_name"] == "Frau Meier"
+    assert "bewerbung@neue-firma.ch" in message
+
+
+def test_apply_contact_cleans_the_address(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    store.upsert_job(_job("7", "Titel", "Text", ["Spedition"]))
+
+    pipeline.apply_contact("ostjob:7", "mailto: personal@firma.ch", "")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == "personal@firma.ch"
+    assert row["contact_name"] == ""

@@ -1,3 +1,25 @@
+## AutoApplication 1.0.49
+
+Der Neuabruf einer Stelle sucht Name und E-Mail auf allen Seiten und fragt
+nach, wenn mehrere Angaben zu finden sind.
+
+### Neu
+
+- **Kontaktdaten auswählen.** Beim **Neuabruf** einer Stelle (Rechtsklick →
+  **Daten neu aus dem Internet holen**) sucht AutoApplication Name und
+  E-Mail-Adresse nicht mehr nur in der Portalantwort, sondern auch im
+  Anzeigetext, auf der Stellenseite, in der eingebetteten Seite und in der
+  PDF-Beilage. Stehen dort mehrere verschiedene Angaben, bleibt der
+  gespeicherte Kontakt stehen und ein Fenster zeigt alle Funde mit ihrer
+  Herkunft – der erste ist vorgewählt, **Abbrechen** lässt alles, wie es war.
+  Gibt es nur eine Angabe, wird sie wie bisher still übernommen.
+
+### Behoben
+
+- **Keine «u003e»-Reste in Adressen.** Seiten mit maskierten
+  HTML-Schnipseln lieferten Adressen wie «u003ebenjamin.broeg@…»; dieser Rest
+  fällt jetzt weg – auch bei den Vorschlägen im neuen Fenster.
+
 ## AutoApplication 1.0.48
 
 Das **F** steht jetzt bei jeder Anzeige, die ins Web zum Bewerben führt.

@@ -121,9 +121,19 @@ def split_terms(value: str | None, separator: str = ",") -> list[str]:
     return [part.strip() for part in parts if part.strip() and part.strip() not in {"-"}]
 
 
+# Seiten mit maskierten HTML-Schnipseln («\\u003e») schieben den Rest vor die
+# Adresse; er gehoert nicht zur Adresse.
+_ESCAPE_PREFIX_RE = re.compile(r"^(?:\\?u00[0-9a-fA-F]{2})+")
+
+
+def strip_escape_prefix(value: str | None) -> str:
+    """Reste maskierter HTML-Schnipsel vor einer Adresse entfernen."""
+    return _ESCAPE_PREFIX_RE.sub("", str(value or ""))
+
+
 def emails(value: str | None) -> list[str]:
     text = deobfuscate(html.unescape(str(value or "")))
-    return _EMAIL_RE.findall(text)
+    return [strip_escape_prefix(found) for found in _EMAIL_RE.findall(text)]
 
 
 _MAILTO_RE = re.compile(r"\s*mailto\s*:\s*", re.IGNORECASE)
@@ -142,7 +152,7 @@ def clean_email(value: str | None) -> str:
         return ""
     text = _MAILTO_RE.sub("", text)
     text = _INVISIBLE_RE.sub("", text)
-    text = text.strip("<>()[]{}'\",;:")
+    text = strip_escape_prefix(text.strip("<>()[]{}'\",;:"))
     match = _EMAIL_RE.search(text)
     return match.group(0) if match else ""
 

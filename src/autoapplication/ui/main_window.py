@@ -14,6 +14,7 @@ from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
+    QDialog,
     QHBoxLayout,
     QLabel,
     QMainWindow,
@@ -33,7 +34,7 @@ from ..core.store import Store
 from ..core.text import now_iso
 from .applications import ApplicationsPage
 from .branding import app_icon, logo_pixmap
-from .dialogs import ContactDialog, DraftPreviewDialog
+from .dialogs import ContactChoiceDialog, ContactDialog, DraftPreviewDialog
 from .jobs import JobsPage
 from .log_page import LogPage
 from .overview import OverviewPage
@@ -490,8 +491,31 @@ class MainWindow(QMainWindow):
             return
         self.run_task(
             lambda: self.pipeline.refresh_job(job_id),
-            done=lambda message: self.statusBar().showMessage(str(message), 15_000),
+            done=self._job_refreshed,
             busy="Anzeige wird neu aus dem Internet geholt …",
+        )
+
+    def _job_refreshed(self, result: Any) -> None:
+        """Meldung zeigen und bei mehreren Kontaktfunden auswaehlen lassen."""
+        self.statusBar().showMessage(str(result), 15_000)
+        contact = getattr(result, "contact", None)
+        if contact is None or not contact.unsure:
+            return
+        dialog = ContactChoiceDialog(
+            self,
+            choice=contact,
+            label=str(getattr(result, "label", "")),
+            stored_email=str(getattr(result, "stored_email", "")),
+            stored_name=str(getattr(result, "stored_name", "")),
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        email, name = dialog.values()
+        job_id = str(getattr(result, "job_id", ""))
+        self.run_task(
+            lambda: self.pipeline.apply_contact(job_id, email, name),
+            done=lambda message: self.statusBar().showMessage(str(message), 15_000),
+            busy="Kontakt wird übernommen …",
         )
 
     def check_expired(self, job_id: str) -> None:

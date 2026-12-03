@@ -382,6 +382,44 @@ def is_application_page(html: str, url: str = "") -> bool:
     return bool(_APPLICATION_PAGE_RE.search(head))
 
 
+@dataclass(frozen=True)
+class ContactCandidate:
+    """Ein Fund fuer Name oder E-Mail, mit seiner Herkunft."""
+
+    value: str
+    source: str
+
+
+@dataclass
+class ContactChoice:
+    """Was auf den Seiten einer Stelle an E-Mail und Name zu finden ist."""
+
+    email: str = ""
+    name: str = ""
+    emails: list[ContactCandidate] = field(default_factory=list)
+    names: list[ContactCandidate] = field(default_factory=list)
+
+    @property
+    def unsure(self) -> bool:
+        """Mehrere verschiedene Funde: die Wahl gehoert dem Benutzer."""
+        return len(self.emails) > 1 or len(self.names) > 1
+
+
+@dataclass
+class RefreshResult:
+    """Ergebnis des Neuabrufs: Meldung und gefundene Kontakte."""
+
+    job_id: str = ""
+    message: str = ""
+    contact: ContactChoice = field(default_factory=ContactChoice)
+    label: str = ""
+    stored_email: str = ""
+    stored_name: str = ""
+
+    def __str__(self) -> str:
+        return self.message
+
+
 def is_email_application_page(html: str) -> bool:
     """Verlangt die Seite die Bewerbung per E-Mail?
 
@@ -881,6 +919,58 @@ class Pipeline:
         elif not person and address:
             person = name_near_email(text, address)
         return address, person
+
+    def contact_choice(
+        self, job: Job, digest: JobDigest | None = None
+    ) -> ContactChoice:
+        """Name und E-Mail auf allen Seiten einer Stelle zusammentragen.
+
+        Gelesen werden die Portalangabe, der Anzeigetext, die Stellenseite,
+        die eingebettete Seite und die PDF-Beilage. Jeder Fund traegt seine
+        Herkunft, damit die Oberflaeche bei mehreren Moeglichkeiten fragen
+        kann. Die Reihenfolge ist die Reihenfolge der Zuverlaessigkeit.
+        """
+        digest = digest or self._digest(job)
+        portal, company = self._contact_domains(job)
+        choice = ContactChoice()
+
+        def add(target: list[ContactCandidate], value: str, source: str) -> None:
+            text = re.sub(r"\s+", " ", (value or "").strip())
+            if not text:
+                return
+            key = text.casefold()
+            if any(item.value.casefold() == key for item in target):
+                return
+            target.append(ContactCandidate(text, source))
+
+        portal_name = job.contact_name or digest.contact_name
+        if portal_name and follows_street(
+            self._description_text(job), portal_name.split()[-1]
+        ):
+            # Ein Name aus einer Strasse («Heinrich Wild») ist keine Person.
+            portal_name = ""
+        add(
+            choice.emails,
+            clean_email(job.contact_email or digest.contact_email),
+            "Portalangabe",
+        )
+        add(choice.names, portal_name, "Portalangabe")
+        for source, text in (
+            ("Anzeigetext", self._description_text(job)),
+            ("Stellenseite", self._page_text(job)),
+            ("Eingebettete Seite", self._frame_text(job)),
+            ("PDF-Beilage", self._pdf_text(job)),
+        ):
+            if not text:
+                continue
+            address, person = self._contact_from_text(text, portal, company)
+            if person and follows_street(text, person.split()[-1]):
+                person = ""
+            add(choice.emails, clean_email(address), source)
+            add(choice.names, person, source)
+        choice.email = choice.emails[0].value if choice.emails else ""
+        choice.name = choice.names[0].value if choice.names else ""
+        return choice
 
     @staticmethod
     def _appears_in(value: str, text: str) -> bool:
@@ -1691,7 +1781,7 @@ class Pipeline:
             return "passend", detail, "Passend"
         return "allgemein", detail, "Allgemein"
 
-    def refresh_job(self, job_id: str) -> str:
+    def refresh_job(self, job_id: str) -> RefreshResult:
         """Eine gespeicherte Anzeige neu beim Portal holen und ersetzen.
 
         Jede Angabe, die die Antwort mitbringt, ersetzt die gespeicherte -
@@ -1700,6 +1790,12 @@ class Pipeline:
         sich die Koordinaten erneut berechnen lassen. Ein aus der Passung
         abgeleiteter Status wird neu bestimmt, «beworben», «zugesagt» und
         «ignoriert» bleiben.
+
+        Name und E-Mail werden nicht nur aus der Antwort uebernommen, sondern
+        auf Anzeigetext, Stellenseite, eingebetteter Seite und PDF-Beilage
+        gesucht. Gibt es mehrere verschiedene Funde, bleibt der gespeicherte
+        Kontakt stehen und das Ergebnis nennt die Moeglichkeiten - die
+        Oberflaeche laesst dann auswaehlen.
         """
         row = self.store.get_job(job_id)
         if row is None:
@@ -1718,6 +1814,11 @@ class Pipeline:
             title=digest.title or fresh.title,
             description=digest.description or fresh.description,
         )
+        choice = self.contact_choice(fresh, digest)
+        # Bei mehreren Funden entscheidet der Benutzer; bis dahin bleiben die
+        # gespeicherten Angaben stehen.
+        contact_email = "" if choice.unsure else (digest.contact_email or choice.email)
+        contact_name = "" if choice.unsure else (digest.contact_name or choice.name)
         # Nur was die Antwort hergibt, ueberschreibt den Datensatz.
         updates: dict[str, Any] = {
             key: value
@@ -1732,8 +1833,8 @@ class Pipeline:
                 ("url", fresh.url),
                 ("published", fresh.published),
                 ("description", fresh.description),
-                ("contact_email", digest.contact_email),
-                ("contact_name", digest.contact_name),
+                ("contact_email", contact_email),
+                ("contact_name", contact_name),
             )
             if value
         }
@@ -1772,6 +1873,32 @@ class Pipeline:
         if detail:
             message += f" ({detail})"
         self.store.log("stelle", message)
+        return RefreshResult(
+            job_id=job.id,
+            message=message,
+            contact=choice,
+            label=" – ".join(part for part in (fresh.company, fresh.title) if part),
+            stored_email=str(row.get("contact_email") or ""),
+            stored_name=str(row.get("contact_name") or ""),
+        )
+
+    def apply_contact(self, job_id: str, email: str, name: str) -> str:
+        """Ausgewaehlten Kontakt bei einer Stelle eintragen.
+
+        Wird aufgerufen, wenn mehrere Funde vorliegen und der Benutzer einen
+        davon gewaehlt hat; ohne Wahl schreibt :meth:`refresh_job` den Kontakt
+        selbst. Eine leere Angabe entfernt das Feld.
+        """
+        row = self.store.get_job(job_id)
+        if row is None:
+            raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
+        address = clean_email(email or "")
+        person = re.sub(r"\s+", " ", (name or "").strip())
+        self.store.update_job(job_id, contact_email=address, contact_name=person)
+        parts = " · ".join(part for part in (address, person) if part)
+        message = f"Kontakt übernommen: {parts}" if parts else "Kontakt entfernt"
+        title = str(row.get("title") or job_id)
+        self.store.log("stelle", f"{message} ({title})")
         return message
 
     def draft_preview(self, job_id: str) -> dict[str, Any]:

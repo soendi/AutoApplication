@@ -55,6 +55,16 @@ def test_emails_reads_obfuscated_address() -> None:
     ]
 
 
+def test_escaped_html_does_not_glue_to_the_address() -> None:
+    # Maskierte HTML-Schnipsel (\u003e) schoben «u003e» vor die Adresse.
+    html_block = "\\u003cp\\u003ebenjamin.broeg@firma.ch\\u003c/p\\u003e"
+    assert text.emails(html_block) == ["benjamin.broeg@firma.ch"]
+    assert (
+        text.clean_email("u003ebenjamin.broeg@firma.ch")
+        == "benjamin.broeg@firma.ch"
+    )
+
+
 def test_name_in_a_street_is_no_contact_person() -> None:
     text_block = (
         "Leica Geosystems AG\n"
