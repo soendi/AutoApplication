@@ -1,4 +1,4 @@
-# AutoApplication 1.0.42
+# AutoApplication 1.0.43
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -109,10 +109,11 @@ steht dort **Allgemein**; ist gar keine Vorlage passend, **Ohne Passung**.
 Start einmal neu bewertet. Ohne Stichworte im Profil gilt weiter die
 Vorlagenpassung. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekommen
 sind – also alles, was der jüngste Suchlauf neu gefunden hat, auch wenn es
-inzwischen schon als passend oder allgemein abgelegt ist. Ältere offene Zeilen
-bleiben unter **Alle Status** und **Ungefiltert** sichtbar. Der Punkt
-**Ungefiltert** fasst Neu, Ohne Passung, Passend und Allgemein in einer Ansicht
-zusammen. Das **F** steht auch dann, wenn das
+inzwischen schon als passend oder allgemein abgelegt ist. Ältere Zeilen
+bleiben unter **Alle** sichtbar. Der Punkt **Nicht passend** zeigt alle
+Anzeigen, deren Trefferquote unter der Einstellung **Mindestens
+Trefferquote** liegt – bei 15 % also alles von 0 % bis 14 %. Das **F** steht
+auch dann, wenn das
 Formular nicht auf der Anzeige selbst liegt, sondern auf einer eingebetteten
 Seite des Arbeitgebers oder hinter «Jetzt bewerben». Die Suchzeile darüber
 findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
@@ -160,7 +161,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.42-Setup.exe` von der
+`AutoApplication-1.0.43-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

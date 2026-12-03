@@ -1,3 +1,21 @@
+## AutoApplication 1.0.43
+
+Der Statusfilter der Stellenliste ist kürzer und richtet sich bei «Nicht
+passend» nach der Trefferquote.
+
+### Geändert
+
+- **«Nicht passend» statt «Ohne Passung».** Der Punkt zeigt alle Anzeigen,
+  deren Trefferquote unter der Einstellung **Mindestens Trefferquote** liegt –
+  bei 15 % also alles von 0 % bis 14 %. Bisher richtete er sich nach dem
+  gespeicherten Status und zeigte nur Anzeigen, für die keine besondere
+  Briefvorlage passt. Anzeigen ohne Trefferquote (Profil ganz ohne Stichworte)
+  erscheinen weiterhin unter **Alle**.
+- **«Alle» statt «Alle Status».** Der erste Punkt heisst kürzer.
+- **Weniger Punkte.** **Ungefiltert** und **Allgemein** sind entfernt; **Alle**
+  zeigt alle Zeilen. Die übrigen Punkte – Neu, Passend, Beworben, Ignoriert,
+  Archiviert und Zusage – bleiben unverändert.
+
 ## AutoApplication 1.0.42
 
 «Passend» richtet sich jetzt nach der persönlichen Trefferquote, und die

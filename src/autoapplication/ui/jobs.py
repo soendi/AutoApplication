@@ -33,9 +33,6 @@ from ..core.templates import choose_template, load_templates
 from ..core.text import format_date, normalize
 from .theme import FIT_LABELS, fit_level
 
-# Die offenen Status, die «Ungefiltert» zusammen zeigt.
-OPEN_STATUSES = ("neu", "ohne_passung", "passend", "allgemein")
-
 STATUS_LABELS = {
     "neu": "Neu",
     "ohne_passung": "Ohne Passung",
@@ -181,11 +178,23 @@ class JobsPage(QWidget):
         )
         self.search.textChanged.connect(self.refresh)
         self.status = QComboBox()
-        self.status.addItem("Alle Status", "")
-        self.status.addItem(
-            "Ungefiltert (Neu, Ohne Passung, Passend, Allgemein)", "offen"
-        )
+        self.status.addItem("Alle", "")
         for key, label in STATUS_LABELS.items():
+            if key == "ohne_passung":
+                # «Nicht passend» richtet sich nach der Trefferquote statt
+                # nach dem gespeicherten Status.
+                self.status.addItem("Nicht passend", "nicht_passend")
+                self.status.setItemData(
+                    self.status.count() - 1,
+                    "Alle Anzeigen, deren Trefferquote unter der Einstellung "
+                    "«Mindestens Trefferquote» liegt (Einstellungen → "
+                    "Bewerbungen).",
+                    Qt.ItemDataRole.ToolTipRole,
+                )
+                continue
+            if key == "allgemein":
+                # Kein eigener Punkt mehr im Filter; «Alle» zeigt die Zeilen.
+                continue
             self.status.addItem(label, key)
             if key == "neu":
                 self.status.setItemData(
@@ -196,7 +205,7 @@ class JobsPage(QWidget):
                 )
         self.status.currentIndexChanged.connect(self.refresh)
         # Zuerst die passenden Stellen zeigen; fremde Branchen stehen unter
-        # "Ohne Passung" und lassen sich bewusst einblenden.
+        # "Nicht passend" und lassen sich bewusst einblenden.
         # Noch keine Aktualisierung ausloesen: die Tabelle entsteht erst unten.
         self.status.blockSignals(True)
         index = self.status.findData("passend")
@@ -408,19 +417,16 @@ class JobsPage(QWidget):
         # schon als passend oder allgemein abgelegt wurde.
         newest = self.window.store.newest_job_stamp() if status == "neu" else ""
         jobs = self.window.store.list_jobs(
-            status=status if status and status not in {"offen", "neu"} else None,
+            status=(
+                status
+                if status and status not in {"nicht_passend", "neu"}
+                else None
+            ),
             search=self.search.text(),
             first_seen=newest or None,
         )
         if status == "neu" and not newest:
             jobs = []
-        if status == "offen":
-            # Neu, Ohne Passung, Passend und Allgemein zusammen.
-            jobs = [
-                job
-                for job in jobs
-                if str(job.get("status") or "") in OPEN_STATUSES
-            ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
         if self.hide_brokers.isChecked():
@@ -458,6 +464,17 @@ class JobsPage(QWidget):
                     detail[4],
                 )
             )
+        if status == "nicht_passend":
+            # Alles unter der Schwelle von «Passend»; ohne Trefferquote gibt es
+            # keinen Wert, der darunter liegen koennte.
+            min_percent = int(
+                self.window.settings.number("matching.min_percent", 50)
+            )
+            decorated = [
+                item
+                for item in decorated
+                if item[3] is not None and item[3] < min_percent
+            ]
         # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
         decorated.sort(
             key=lambda item: priority_key(
