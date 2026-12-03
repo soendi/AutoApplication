@@ -6,6 +6,7 @@ from autoapplication.core.pipeline import (
     Pipeline,
     application_form_links,
     has_application_form,
+    mentions_application_action,
 )
 from autoapplication.core.store import Store
 
@@ -211,6 +212,56 @@ def test_apply_button_without_any_fields_counts_as_form(tmp_path) -> None:
 
     assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
     assert store.get_job(job.id)["has_form"] == 1
+
+
+def test_apply_button_label_counts_as_application_action() -> None:
+    assert mentions_application_action("<button>Apply</button>")
+    assert mentions_application_action(
+        '<a class="cta" aria-label="Apply now"></a>'
+    )
+    assert mentions_application_action("<p>Apply for this job</p>")
+    assert not mentions_application_action("<p>Willkommen bei Muster AG</p>")
+
+
+def test_apply_button_without_link_on_follow_page_marks_form(tmp_path) -> None:
+    # Erste Seite «JETZT BEWERBEN», auf der Folgeseite steht «Apply» als
+    # Knopf ohne Link; das Formular baut dort erst ein Skript auf.
+    target = "https://jobs.example/karriere/1"
+    job = _job(raw={"urlApplication": target})
+    pages = {
+        job.url: f'<a href="{target}">JETZT BEWERBEN</a><p>Anzeige</p>',
+        target: (
+            "<h1>Senior Infrastructure Engineer</h1>"
+            '<button class="apply" aria-label="Apply now">Apply</button>'
+        ),
+    }
+    pipeline, store, calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+    assert target in calls
+
+
+def test_apply_word_on_an_email_page_is_not_a_form(tmp_path) -> None:
+    # «Apply» als Knopf, daneben aber ausdruecklich «Bewerbung per E-Mail»:
+    # dort wird nicht im Formular beantwortet.
+    target = "https://jobs.example/kontakt"
+    job = _job(raw={"urlApplication": target})
+    pages = {
+        job.url: f'<a href="{target}">JETZT BEWERBEN</a>',
+        target: (
+            "<button>Apply</button>"
+            "<p>Bewerbungen bitte per E-Mail an personal@muster.ch</p>"
+        ),
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    row = store.get_job(job.id)
+    assert row["has_form"] == 0
+    assert row["form_checked"] == 1
 
 
 def test_apply_by_email_link_is_not_a_form(tmp_path) -> None:

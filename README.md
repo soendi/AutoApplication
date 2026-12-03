@@ -1,4 +1,4 @@
-# AutoApplication 1.0.49
+# AutoApplication 1.0.50
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -28,8 +28,15 @@ stillen Updates.
    Stellen erhalten den Status **Allgemein**, damit **Passend** nur echte
    Treffer zeigt. Passende Stellen werden nur vorgemerkt.
 4. **Entwurf auf Klick.** Erst wenn du eine Stelle in der Liste auswählst und
-   **„E-Mail vorbereiten“** wählst, schreibt die KI Betreff und Mailtext;
-   genau dieser Text wird als PDF-Anschreiben angehängt. Das PDF sieht aus wie ein
+   **„E-Mail vorbereiten“** wählst, schreibt die KI eine kurze Mail und ein
+   Anschreiben. Die Mail bleibt kurz und knackig: sie nennt die Stelle und
+   verweist auf das Anschreiben sowie auf Lebenslauf und Zeugnisse, soweit sie
+   beiliegen. Das Anschreiben steht im PDF-Anhang. Vor dem Entwurf erscheint
+   ein breites Fenster mit zwei Hälften: links Empfänger, Betreff und Mailtext,
+   rechts die Anschrift im Brief, die Anrede und der ganze Brief nach der
+   Briefvorlage. Beide Texte lassen sich ändern; der Knopf
+   **„Rechtschreibprüfung“** prüft sie per KI auf Rechtschreibung und
+   Zeichensetzung, ohne den Inhalt zu verändern. Das PDF sieht aus wie ein
    normaler Brief: Absenderadresse oben links in Textgrösse und schwarz, die
    Empfängeradresse links auf der Höhe des Fenstercouverts (rund 4,6 cm unter
    dem oberen Rand), Datum rechts, fetter Betreff, Grussformel mit Namen – ohne
@@ -80,9 +87,9 @@ stillen Updates.
 7. **Nachfassen.** Ohne Antwort nach 14 Tagen zeigt die Übersicht die
    Bewerbung als fällig; auf Klick entsteht die Nachfrage nach Vorlage – einmal
    je Bewerbung. Vor dem Entwurf erscheint dasselbe Prüffenster wie bei der
-   Bewerbung: Empfänger, Anrede, Betreff und Text sind änderbar, die
-   Rechtschreibprüfung läuft beim Öffnen, und erst mit „Entwurf erstellen“
-   entsteht die Mail im Mailkonto. Die Kennung der Bewerbung steht auch in der
+   Bewerbung: Empfänger, Anrede, Betreff und Text sind änderbar, der Knopf
+   „Rechtschreibprüfung“ prüft den Text auf Wunsch, und erst mit „Entwurf
+   erstellen“ entsteht die Mail im Mailkonto. Die Kennung der Bewerbung steht auch in der
    Nachfrage: Erst wenn die Nachfrage im Ordner „Gesendet“ liegt, vermerkt die
    Fünf-Minuten-Prüfung sie als verschickt; im Tab **Bewerbungen** stehen dann
    Versanddatum und Uhrzeit in der Spalte „Fällig“.
@@ -130,9 +137,11 @@ auch dann, wenn das
 Formular nicht auf der Anzeige selbst liegt, sondern auf einer eingebetteten
 Seite des Arbeitgebers oder hinter «Jetzt bewerben». Ein Knopf, der ins Web
 führt, zählt selbst schon als Bewerbungsformular: die Felder des
-Bewerbungssystems stehen oft erst im Browser und nicht im HTML. Nur eine
-Bewerbung per E-Mail gilt nicht als Formular – verlangt die Seite hinter dem
-Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg. Die Suchzeile darüber
+Bewerbungssystems stehen oft erst im Browser und nicht im HTML. Geprüft werden
+die Anzeige und bis zu zwei Folgeseiten (höchstens vier Seiten je Stelle); auf
+den Folgeseiten gilt auch ein «Apply»-Knopf ohne Link als Bewerbungsweg. Nur
+eine Bewerbung per E-Mail gilt nicht als Formular – verlangt die Seite hinter
+dem Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg. Die Suchzeile darüber
 findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
 blendet alle Stellen aus, die in der Spalte **F** markiert sind. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
@@ -144,7 +153,9 @@ Firma, Ort, Adresse, Pensum, Datum, Beschreibung und Kontakt durch die neuen
 Angaben. Name und E-Mail sucht es dafür auch auf der Stellenseite, in der
 eingebetteten Seite und in der PDF-Beilage. Stehen dort mehrere verschiedene
 Angaben, bleibt der gespeicherte Kontakt stehen und ein Fenster lässt dich
-eine davon auswählen. Was die Antwort nicht enthält, bleibt stehen; der
+eine davon auswählen. Einen Namen ohne «Herr» oder «Frau» erkennt es an einem
+bekannten Vornamen mit dem Nachnamen direkt daneben («Daniel Grob» wird zu
+«Herr Grob»); der Kontaktblock des Portals selbst zählt nicht. Was die Antwort nicht enthält, bleibt stehen; der
 Arbeitsweg wird nur neu berechnet, wenn die Koordinaten mitkommen. «Beworben», «Zusage» und
 «Ignoriert» bleiben erhalten, sonst wird die Passung neu bestimmt; das
 Bewerbungsformular wird beim nächsten Lauf erneut geprüft.
@@ -191,7 +202,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.49-Setup.exe` von der
+`AutoApplication-1.0.50-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -239,11 +250,12 @@ Liste erst mit **Speichern**. Ohne KI-Schlüssel oder bei einem Fehler erscheint
 ein Hinweis mit dem Grund.
 
 Das Feld **Werdegang** nimmt die Stationen auf, eine pro Zeile im Muster
-`Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für den
-Mailtext – derselbe Text steht im Anschreiben – und darf Firmen, Jahre und
-Aufgaben nur von dort übernehmen. Zwei weitere Felder nennen die Erfahrung in Worten: **Jahre
-Erfahrung gesamt** (`{erfahrung}`, Standard `über zwanzig`) und **Jahre in
-Spedition/Export** (`{erfahrung_spedition}`, Standard `fast neunzehn`).
+`Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für das
+Anschreiben und den Mailtext und darf Firmen, Jahre und Aufgaben nur von dort
+übernehmen. Ein weiteres Feld nennt die Erfahrung in Worten: **Jahre Erfahrung
+gesamt** (`{erfahrung}`, Standard `über zwanzig`). Der Platzhalter
+`{erfahrung_spedition}` behält seinen gespeicherten Wert (Standard `fast
+neunzehn`); ein eigenes Feld dafür gibt es nicht mehr.
 
 ### E-Mail-Anbindung
 
@@ -317,12 +329,12 @@ Mit Schlüssel übernimmt die KI vier Aufgaben:
 | --- | --- |
 | Anzeige auslesen | sauberer Titel (männliche Form, ohne `(m/w/d)`, `(gn*)`, IDs), bereinigte Beschreibung, Bewerbungsadresse |
 | Stichworte | Grundlage für die Wahl der Vorlage |
-| Mailtext | Betreff und Text des Entwurfs, auf Stelle und Profil zugeschnitten |
-| Anschreiben | PDF im Ordner `anschreiben` mit demselben Text wie die Mail, wird als erster Anhang mitgeschickt |
+| Mailtext | kurze Mail mit Betreff, Bezug auf die Stelle und Verweis auf Anschreiben und Unterlagen |
+| Anschreiben | der ganze Brief für das PDF im Ordner `anschreiben`, wird als erster Anhang mitgeschickt |
 
 Ohne KI bleibt alles nutzbar: Titel und Beschreibung werden lokal bereinigt,
-und der Mailtext kommt aus der Vorlage. Das Anschreiben enthält immer genau
-den Text der Mail – mit und ohne KI – und schreibt «ss» statt «ß». Abschalten
+und der Mailtext kommt aus der Vorlage. Das Anschreiben entsteht dann aus dem
+Text der Vorlage und schreibt wie die Mail «ss» statt «ß». Abschalten
 lässt sich der PDF-Anhang unter
 **Einstellungen → E-Mail und Anhänge → Unterlagen**.
 
@@ -362,9 +374,17 @@ Steht `{rechts}` **mitten** in der Zeile, bleibt der vordere Teil links und der
 Rest steht rechts, etwa `{firma_plz_ort} {rechts} {ort_datum}`: PLZ und Ort
 links, Ort und Datum rechts auf derselben Zeile.
 
-Die Mail-Vorschau vor dem Entwurf zeigt unter **„Anschrift im Anschreiben“**
-den Empfängerblock so, wie er im PDF steht: Firma, Strasse, PLZ und Ort.
-Fehlt die Adresse, wird sie vorher noch gesucht (Portal, dann Firmenwebsite).
+Das Fenster vor dem Entwurf ist zweigeteilt. Rechts steht unter
+**„Anschrift im Anschreiben“** der Empfängerblock so, wie er im PDF steht:
+Firma, Strasse, PLZ und Ort; darunter Anrede und der ganze Brief, links die
+kurze Mail mit Empfänger und Betreff. Beide Texte sind änderbar, unten prüft
+**„Rechtschreibprüfung“** sie per KI. Unter dem Mailtext stehen die Häkchen
+**„Lebenslauf anhängen“** und **„Zeugnisse anhängen“** – angehakt, wenn die
+passende Datei im Unterlagenordner liegt – und darunter die Liste der
+Anhänge: **„Zusätzliche Datei anhängen“** nimmt Dateien von aussen auf (auch
+ausserhalb des Ordners), markierte Einträge lassen sich mit **„Entfernen“** aus
+der Liste nehmen. Das Anschreiben geht als PDF mit. Fehlt die Adresse, wird sie vorher noch
+gesucht (Portal, dann Firmenwebsite).
 Enthält die gewählte Vorlage `{firma_strasse}` oder `{firma_plz_ort}` nicht,
 warnt die Vorschau, dass diese Angaben im PDF fehlen. Steht der Ort schon in
 `{firma_plz_ort}`, fällt eine zusätzliche `{ort}`-Zeile weg – die Stadt steht

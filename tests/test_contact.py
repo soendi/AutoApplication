@@ -65,6 +65,41 @@ def test_escaped_html_does_not_glue_to_the_address() -> None:
     )
 
 
+def test_name_without_title_is_read_from_the_name_pair() -> None:
+    # «Daniel Grob und das HR-Team» nennt keinen Herrn und keine Frau; der
+    # bekannte Vorname mit Nachnamen daneben ist trotzdem die Ansprechperson.
+    block = (
+        "Daniel Grob und das HR-Team Bei Fragen zur Stellenanzeige gibt dir "
+        "das HR-Team gerne Auskunft: T +41 71 727 05 05."
+    )
+    assert text.contact_person_by_name(block) == "Herr Grob"
+    assert (
+        text.contact_person_by_name("Auskunft: Lydia Müller, Tel. 071 123 45 67")
+        == "Frau Müller"
+    )
+    assert text.contact_persons_by_name(
+        "Kontakt: Benjamin Brög, Lydia Inauen, T +41 71 123 45 67"
+    ) == ["Herr Brög", "Frau Inauen"]
+
+
+def test_name_pair_needs_a_contact_hint() -> None:
+    # Ein Name mitten im Fliesstext ist keine Ansprechperson.
+    assert (
+        text.contact_person_by_name("Wir danken Daniel Grob für die Unterstützung.")
+        == ""
+    )
+
+
+def test_portal_contact_block_is_no_contact() -> None:
+    # Der Kontaktblock von ostjob.ch nennt dessen eigene Leute, nicht die
+    # Ansprechperson der Stelle.
+    block = (
+        "Kontakt CH Media Classifieds AG ostjob.ch Fürstenlandstrasse 122 "
+        "CH-9001 St. Gallen Tel. +41 71 272 73 80 Henrik Jasek"
+    )
+    assert text.contact_person_by_name(block, "ostjob.ch") == ""
+
+
 def test_name_in_a_street_is_no_contact_person() -> None:
     text_block = (
         "Leica Geosystems AG\n"

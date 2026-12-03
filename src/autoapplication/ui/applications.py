@@ -472,10 +472,12 @@ class ApplicationsPage(QWidget):
         application = self._selected()
         if application is None:
             return
+        # Im Fenster steht der Brief; ältere Bewerbungen haben nur den Text.
+        body = str(application.get("letter") or application.get("body") or "")
         text = (
             f"An: {application.get('company') or 'Firma'}\n"
             f"Betreff: {application.get('subject') or ''}\n\n"
-            f"{application.get('body') or ''}"
+            f"{body}"
         )
         if application.get("follow_up_subject"):
             text += "\n\n— Nachfrage —\n"

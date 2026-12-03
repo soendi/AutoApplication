@@ -3,16 +3,22 @@
 from __future__ import annotations
 
 import re
+from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont
 from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QCheckBox,
     QDialog,
+    QFileDialog,
     QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QListWidget,
+    QListWidgetItem,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -350,7 +356,15 @@ class ContactChoiceDialog(QDialog):
 
 
 class DraftPreviewDialog(QDialog):
-    """Zeigt Anschrift, Empfänger, Anrede, Betreff und Text vor dem Entwurf."""
+    """Mail links, Anschreiben rechts - vor dem Entwurf.
+
+    Die Mail ist kurz und verweist auf das Anschreiben und die Unterlagen.
+    Rechts steht der ganze Brief nach der Briefvorlage: Anschrift, Anrede und
+    Text. Beide Texte lassen sich ändern; der Knopf «Rechtschreibprüfung»
+    prüft sie per KI, ohne am Inhalt zu rütteln.
+    """
+
+    proofreadRequested = Signal()
 
     def __init__(
         self,
@@ -362,6 +376,9 @@ class DraftPreviewDialog(QDialog):
         salutation: str = "",
         subject: str = "",
         body: str = "",
+        letter: str = "",
+        documents: list[dict[str, str]] | None = None,
+        letter_pdf: bool = True,
         title: str = "",
         company: str = "",
         heading: str = "Bewerbung prüfen",
@@ -369,10 +386,32 @@ class DraftPreviewDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle(heading)
-        self.resize(760, 680)
+        self.resize(1180, 760)
+        self.setMinimumSize(900, 560)
         self._salutation = salutation
         self._original_body = body
+        self._original_letter = letter
+        self._has_letter = bool(letter.strip())
+        self._letter_pdf = letter_pdf
         self._tasks: list[Task] = []
+        # Unterlagen aus dem Ordner nach Art; eigene Dateien kommen dazu.
+        self._cv_files: list[str] = []
+        self._reference_files: list[str] = []
+        self._other_files: list[str] = []
+        for item in documents or []:
+            path = str((item or {}).get("path") or "").strip()
+            if not path:
+                continue
+            kind = str((item or {}).get("kind") or "andere")
+            if kind == "lebenslauf":
+                self._cv_files.append(path)
+            elif kind == "zeugnisse":
+                self._reference_files.append(path)
+            else:
+                self._other_files.append(path)
+        self._extras: list[str] = []
+        self._excluded: set[str] = set()
+        self._attachment_paths: list[str] = []
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
@@ -384,9 +423,9 @@ class DraftPreviewDialog(QDialog):
 
         info = QLabel(
             intro
-            or "Anschrift, Empfänger, Anrede, Betreff und Text lassen sich hier "
-            "noch ändern. Erst mit „Entwurf erstellen“ entsteht die Mail im "
-            "Mailkonto."
+            or "Links die kurze Mail, rechts das Anschreiben nach der "
+            "Briefvorlage. Beide Texte lassen sich noch ändern; erst mit "
+            "„Entwurf erstellen“ entsteht die Mail im Mailkonto."
         )
         info.setWordWrap(True)
         info.setObjectName("Hint")
@@ -397,51 +436,102 @@ class DraftPreviewDialog(QDialog):
             job.setWordWrap(True)
             layout.addWidget(job)
 
-        if address.strip():
-            # Nur zeigen, wenn es auch ein PDF-Anschreiben gibt: der
-            # Empfängerblock steht so da, wie er gedruckt wird.
-            layout.addWidget(QLabel("Anschrift im Anschreiben"))
+        if not self._has_letter:
+            # Nachfrage ohne Brief: Hinweise stehen über der einen Spalte.
+            for message in warnings or []:
+                warning = QLabel(f"⚠ {message}")
+                warning.setObjectName("Danger")
+                warning.setWordWrap(True)
+                warning.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                layout.addWidget(warning)
+
+        columns = QHBoxLayout()
+        columns.setSpacing(16)
+
+        mail = QVBoxLayout()
+        mail.setSpacing(6)
+        mail_title = QLabel("E-Mail")
+        mail_title.setObjectName("CardTitle")
+        mail.addWidget(mail_title)
+
+        mail.addWidget(QLabel("Empfänger"))
+        self.email = QLineEdit(email)
+        self.email.setPlaceholderText("z. B. bewerbung@firma.ch")
+        mail.addWidget(self.email)
+
+        mail.addWidget(QLabel("Betreff"))
+        self.betreff = QLineEdit(subject)
+        mail.addWidget(self.betreff)
+
+        if not self._has_letter:
+            mail.addWidget(QLabel("Anrede"))
+            self.anrede = QLineEdit(salutation)
+            self.anrede.setPlaceholderText("z. B. Sehr geehrte Frau Meier")
+            mail.addWidget(self.anrede)
+
+        mail.addWidget(QLabel("Text"))
+        self.text = QPlainTextEdit()
+        self.text.setPlainText(body)
+        self.text.setMinimumHeight(240)
+        self.text.setToolTip(
+            "Kurze Bewerbungsmail: Stelle, Verweis auf das Anschreiben und "
+            "die beiliegenden Unterlagen."
+        )
+        mail.addWidget(self.text, 1)
+
+        if self._has_letter:
+            self._add_attachment_controls(mail)
+        columns.addLayout(mail, 1)
+
+        if self._has_letter:
+            letter_column = QVBoxLayout()
+            letter_column.setSpacing(6)
+            letter_title = QLabel("Anschreiben")
+            letter_title.setObjectName("CardTitle")
+            letter_column.addWidget(letter_title)
+
+            # Hinweise zur Vorlage (z. B. fehlender Adress-Platzhalter)
+            # stehen beim Brief, damit nichts still fehlt.
+            for message in warnings or []:
+                warning = QLabel(f"⚠ {message}")
+                warning.setObjectName("Danger")
+                warning.setWordWrap(True)
+                warning.setTextInteractionFlags(Qt.TextSelectableByMouse)
+                letter_column.addWidget(warning)
+
+            letter_column.addWidget(QLabel("Anschrift im Anschreiben"))
             self.anschrift = QPlainTextEdit()
             self.anschrift.setPlainText(address.strip())
             self.anschrift.setReadOnly(True)
-            self.anschrift.setFixedHeight(76)
+            self.anschrift.setFixedHeight(72)
+            self.anschrift.setPlaceholderText("Keine Anschrift erkannt")
             self.anschrift.setToolTip(
                 "Empfängerblock im PDF: Firma, Strasse, PLZ und Ort. Die "
                 "Anschrift stammt aus dem Portal oder von der Firmenwebsite."
             )
-            layout.addWidget(self.anschrift)
+            letter_column.addWidget(self.anschrift)
 
-        # Hinweise zum Anschreiben (z. B. Vorlage ohne Adress-Platzhalter)
-        # stehen direkt beim Empfängerblock, damit nichts still fehlt.
-        for message in warnings or []:
-            warning = QLabel(f"⚠ {message}")
-            warning.setObjectName("Danger")
-            warning.setWordWrap(True)
-            warning.setTextInteractionFlags(Qt.TextSelectableByMouse)
-            layout.addWidget(warning)
+            letter_column.addWidget(QLabel("Anrede"))
+            self.anrede = QLineEdit(salutation)
+            self.anrede.setPlaceholderText("z. B. Sehr geehrte Frau Meier")
+            self.anrede.setToolTip(
+                "Wird geändert, ersetzt die neue Anrede die erste Zeile von "
+                "Mail und Anschreiben."
+            )
+            letter_column.addWidget(self.anrede)
 
-        layout.addWidget(QLabel("Empfänger"))
-        self.email = QLineEdit(email)
-        self.email.setPlaceholderText("z. B. bewerbung@firma.ch")
-        layout.addWidget(self.email)
+            letter_column.addWidget(QLabel("Text"))
+            self.letter = QPlainTextEdit()
+            self.letter.setPlainText(letter)
+            self.letter.setMinimumHeight(240)
+            self.letter.setToolTip(
+                "Der ganze Brief nach der Briefvorlage. Er geht als PDF mit "
+                "der Mail mit."
+            )
+            letter_column.addWidget(self.letter, 1)
+            columns.addLayout(letter_column, 1)
 
-        layout.addWidget(QLabel("Anrede"))
-        self.anrede = QLineEdit(salutation)
-        self.anrede.setPlaceholderText("z. B. Sehr geehrte Frau Meier")
-        self.anrede.setToolTip(
-            "Wird geändert, ersetzt die neue Anrede die erste Zeile des Textes."
-        )
-        layout.addWidget(self.anrede)
-
-        layout.addWidget(QLabel("Betreff"))
-        self.betreff = QLineEdit(subject)
-        layout.addWidget(self.betreff)
-
-        layout.addWidget(QLabel("Text"))
-        self.text = QPlainTextEdit()
-        self.text.setPlainText(body)
-        self.text.setMinimumHeight(280)
-        layout.addWidget(self.text, 1)
+        layout.addLayout(columns, 1)
 
         self.status = QLabel("")
         self.status.setObjectName("Hint")
@@ -449,6 +539,13 @@ class DraftPreviewDialog(QDialog):
         layout.addWidget(self.status)
 
         buttons = QHBoxLayout()
+        self.proofread_button = QPushButton("Rechtschreibprüfung")
+        self.proofread_button.setToolTip(
+            "Prüft Mail und Anschreiben per KI auf Rechtschreibung, Grammatik "
+            "und Zeichensetzung. Der Inhalt bleibt unverändert."
+        )
+        self.proofread_button.clicked.connect(self.proofreadRequested.emit)
+        buttons.addWidget(self.proofread_button)
         buttons.addStretch(1)
         cancel = QPushButton("Abbrechen")
         cancel.clicked.connect(self.reject)
@@ -461,8 +558,8 @@ class DraftPreviewDialog(QDialog):
         layout.addLayout(buttons)
 
     # ------------------------------------------------------------------
-    def body(self) -> str:
-        return self.text.toPlainText()
+    def letter_text(self) -> str:
+        return self.letter.toPlainText() if self._has_letter else ""
 
     def set_status(self, message: str) -> None:
         self.status.setText(message)
@@ -471,39 +568,211 @@ class DraftPreviewDialog(QDialog):
         """Hält den Hintergrundauftrag am Leben, solange der Dialog offen ist."""
         self._tasks.append(task)
 
-    def apply_correction(self, text: str) -> None:
-        """Korrigierten Text übernehmen - ausser der Text wurde schon geändert."""
+    # ------------------------------------------------------------------
+    def _add_attachment_controls(self, layout: QVBoxLayout) -> None:
+        """Anhänge: zwei Häkchen, die Liste und eigene Dateien."""
+        boxes = QHBoxLayout()
+        boxes.setSpacing(12)
+        self.cv_box = QCheckBox("Lebenslauf anhängen")
+        self.references_box = QCheckBox("Zeugnisse anhängen")
+        for box, files, missing in (
+            (self.cv_box, self._cv_files, "Lebenslauf"),
+            (self.references_box, self._reference_files, "Zeugnis"),
+        ):
+            if files:
+                box.setChecked(True)
+            else:
+                # Nichts im Ordner: kein Häkchen, das nichts anhängen kann.
+                box.setEnabled(False)
+                box.setToolTip(f"Im Unterlagenordner liegt kein {missing}.")
+            box.toggled.connect(self._files_toggled)
+        boxes.addWidget(self.cv_box)
+        boxes.addWidget(self.references_box)
+        boxes.addStretch(1)
+        layout.addLayout(boxes)
+
+        layout.addWidget(QLabel("Anhänge"))
+        self.files = QListWidget()
+        self.files.setSelectionMode(
+            QAbstractItemView.SelectionMode.ExtendedSelection
+        )
+        self.files.setMinimumHeight(92)
+        self.files.setToolTip(
+            "Diese Dateien gehen mit der Mail mit. Markierte Einträge mit "
+            "«Entfernen» aus der Liste nehmen."
+        )
+        layout.addWidget(self.files, 1)
+
+        buttons = QHBoxLayout()
+        buttons.setSpacing(6)
+        self.add_file_button = QPushButton("Zusätzliche Datei anhängen")
+        self.add_file_button.setToolTip(
+            "Eine Datei von aussen anhängen – auch ausserhalb des "
+            "Unterlagenordners."
+        )
+        self.add_file_button.clicked.connect(self._pick_files)
+        self.remove_file_button = QPushButton("Entfernen")
+        self.remove_file_button.setToolTip(
+            "Markierte Anhänge aus der Liste nehmen – sie gehen dann nicht mit."
+        )
+        self.remove_file_button.clicked.connect(self._remove_files)
+        buttons.addWidget(self.add_file_button)
+        buttons.addWidget(self.remove_file_button)
+        buttons.addStretch(1)
+        layout.addLayout(buttons)
+
+        hint = QLabel(
+            "Das Anschreiben geht als PDF mit."
+            if self._letter_pdf
+            else "Ohne PDF-Anschreiben – nur die Unterlagen unten."
+        )
+        hint.setObjectName("Hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+        self._rebuild_files()
+
+    def _files_toggled(self, _checked: bool = False) -> None:
+        """Häkchen geändert: die Gruppe wieder aufnehmen oder weglassen."""
+        if self.cv_box.isChecked():
+            self._excluded.difference_update(self._cv_files)
+        if self.references_box.isChecked():
+            self._excluded.difference_update(self._reference_files)
+        self._rebuild_files()
+
+    def _rebuild_files(self) -> None:
+        """Liste und Auswahl aus Häkchen, übrigen Dateien und eigenen zeigen."""
+        chosen: list[str] = []
+        if self.cv_box.isChecked():
+            chosen.extend(self._cv_files)
+        if self.references_box.isChecked():
+            chosen.extend(self._reference_files)
+        chosen.extend(self._other_files)
+        chosen.extend(self._extras)
+        ordered: list[str] = []
+        for path in chosen:
+            if path in ordered or path in self._excluded:
+                continue
+            ordered.append(path)
+        self._attachment_paths = ordered
+        self.files.clear()
+        for path in ordered:
+            item = QListWidgetItem(Path(path).name)
+            item.setData(Qt.ItemDataRole.UserRole, path)
+            item.setToolTip(path)
+            self.files.addItem(item)
+
+    def _pick_files(self) -> None:
+        """Dateien von aussen wählen und an die Liste hängen."""
+        start = str(Path(self._attachment_paths[0]).parent) if self._attachment_paths else ""
+        paths, _filter = QFileDialog.getOpenFileNames(
+            self,
+            "Datei anhängen",
+            start,
+            "Unterlagen (*.pdf *.doc *.docx *.jpg *.jpeg *.png)",
+        )
+        added = 0
+        for raw in paths:
+            path = str(Path(raw))
+            if path in self._excluded:
+                self._excluded.discard(path)
+            elif path in self._cv_files or path in self._reference_files:
+                continue
+            elif path in self._other_files or path in self._extras:
+                continue
+            else:
+                self._extras.append(path)
+            added += 1
+        self._rebuild_files()
+        if added:
+            self.set_status(
+                "1 Anhang ergänzt." if added == 1 else f"{added} Anhänge ergänzt."
+            )
+
+    def _remove_files(self) -> None:
+        """Markierte Anhänge aus der Liste nehmen."""
+        items = self.files.selectedItems()
+        if not items:
+            self.set_status("Bitte zuerst einen Anhang in der Liste markieren.")
+            return
+        for item in items:
+            path = str(item.data(Qt.ItemDataRole.UserRole) or "")
+            if not path:
+                continue
+            if path in self._extras:
+                self._extras.remove(path)
+            else:
+                self._excluded.add(path)
+        # Häkchen zeigt, ob von der Gruppe noch etwas dabei ist.
+        for box, files in (
+            (self.cv_box, self._cv_files),
+            (self.references_box, self._reference_files),
+        ):
+            if files and box.isEnabled():
+                box.blockSignals(True)
+                box.setChecked(any(path not in self._excluded for path in files))
+                box.blockSignals(False)
+        self._rebuild_files()
+
+    def attachment_values(self) -> list[str]:
+        """Die Anhänge, die mitgehen sollen (ohne das PDF-Anschreiben)."""
+        return list(self._attachment_paths)
+
+    # ------------------------------------------------------------------
+    def proofread_texts(self) -> list[tuple[str, str]]:
+        """Texte für die Rechtschreibprüfung als Paare (Bereich, Text)."""
+        items = [("mail", self.text.toPlainText())]
+        if self._has_letter:
+            items.append(("letter", self.letter.toPlainText()))
+        return [(kind, text) for kind, text in items if text.strip()]
+
+    def apply_correction(self, kind: str, text: str) -> None:
+        """Korrigierten Text übernehmen - ausser er wurde schon geändert."""
         corrected = (text or "").strip()
         if not corrected:
             self.set_status("Rechtschreibprüfung ohne Ergebnis.")
             return
-        current = self.text.toPlainText()
-        if current.strip() != self._original_body.strip():
+        if kind == "letter":
+            field = self.letter
+            original = self._original_letter
+        else:
+            field = self.text
+            original = self._original_body
+        if field.toPlainText().strip() != original.strip():
             self.set_status(
                 "Rechtschreibung geprüft – dein bereits bearbeiteter Text "
                 "bleibt stehen."
             )
             return
-        self.text.setPlainText(corrected)
-        self._original_body = corrected
+        field.setPlainText(corrected)
+        if kind == "letter":
+            self._original_letter = corrected
+        else:
+            self._original_body = corrected
         self.set_status("Rechtschreibung geprüft.")
 
-    def values(self) -> tuple[str, str, str, str]:
+    def values(self) -> tuple[str, str, str, str, str, list[str]]:
         anrede = self.anrede.text().strip()
-        text = self.text.toPlainText()
-        if anrede and anrede != self._salutation:
-            lines = text.splitlines()
-            for index, line in enumerate(lines):
-                if line.strip():
-                    lines[index] = anrede
-                    break
-            text = "\n".join(lines)
+        text = self._replace_salutation(self.text.toPlainText(), anrede)
+        letter = self._replace_salutation(self.letter_text(), anrede)
         return (
             self.email.text().strip(),
             anrede,
             self.betreff.text().strip(),
             text.strip(),
+            letter.strip(),
+            self.attachment_values(),
         )
+
+    def _replace_salutation(self, text: str, anrede: str) -> str:
+        """Geänderte Anrede ersetzt die erste Zeile des Textes."""
+        if not anrede or anrede == self._salutation or not text.strip():
+            return text
+        lines = text.splitlines()
+        for index, line in enumerate(lines):
+            if line.strip():
+                lines[index] = anrede
+                break
+        return "\n".join(lines)
 
     def accept(self) -> None:
         email, _anrede, subject, _text = self.values()

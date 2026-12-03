@@ -32,7 +32,14 @@ from .ai import (
     local_digest,
 )
 from .config import Settings, templates_path, token_path
-from .documents import collect, missing_address_placeholders, write_cover_letter
+from .documents import (
+    attachment_kind,
+    attachment_labels,
+    collect,
+    missing_address_placeholders,
+    select_files,
+    write_cover_letter,
+)
 from .imap_mail import GmailImapClient, ImapError
 from .matching import personal_fit_detail
 from .models import Job
@@ -59,6 +66,8 @@ from .text import (
     clean_email,
     contact_name,
     contact_person,
+    contact_person_by_name,
+    contact_persons_by_name,
     days_until,
     domain_of,
     emails,
@@ -232,6 +241,13 @@ _APPLY_TEXT_RE = re.compile(
 _APPLY_HREF_RE = re.compile(
     r"/(?:apply|ats|application|bewerbung)(?:[/?#]|$)", re.IGNORECASE
 )
+# «Apply» steht oft als Knopf ohne Link da (die Beschriftung nur im Attribut);
+# die Seite dahinter baut das Formular erst mit Skripten.
+_APPLY_ATTRIBUTE_RE = re.compile(
+    r"(?:aria-label|title|value|alt)\s*=\s*[\"'][^\"']*"
+    r"(?:apply|bewerben|application)[^\"']*[\"']",
+    re.IGNORECASE,
+)
 # Eine Seite, die die Bewerbung selbst per E-Mail verlangt: dann gibt es
 # dort kein Formular, auch wenn ein Knopf «Jetzt bewerben» hinfuehrt.
 _EMAIL_APPLICATION_RE = re.compile(
@@ -312,6 +328,22 @@ def application_links(html: str, base: str = "") -> list[str]:
         if target and target not in found:
             found.append(target)
     return found
+
+
+def mentions_application_action(html: str) -> bool:
+    """Nennt die Seite «Apply»/«Jetzt bewerben» - auch als Knopf ohne Link?
+
+    Auf einer Folgeseite der Anzeige zaehlt das als Bewerbungsweg: das
+    Formular selbst baut dort oft erst ein Skript, im HTML steht nur der
+    Knopf. Nur auf Folgeseiten anwenden - die Anzeige selbst nennt «bewerben»
+    auch dann, wenn die Bewerbung per E-Mail verlangt wird.
+    """
+    value = html or ""
+    if not value:
+        return False
+    if _APPLY_TEXT_RE.search(strip_html(value)):
+        return True
+    return bool(_APPLY_ATTRIBUTE_RE.search(value))
 
 
 def application_form_links(html: str, base: str = "") -> list[str]:
@@ -736,7 +768,13 @@ class Pipeline:
             return "", ""
         address = application_email(text, portal, company)
         person = name_near_email(text, address) if address else ""
-        return address, person or contact_person(text) or contact_name(text)
+        return (
+            address,
+            person
+            or contact_person(text)
+            or contact_name(text)
+            or contact_person_by_name(text, portal),
+        )
 
     @staticmethod
     def _description_text(job: Job) -> str:
@@ -968,6 +1006,14 @@ class Pipeline:
                 person = ""
             add(choice.emails, clean_email(address), source)
             add(choice.names, person, source)
+            # «Daniel Grob und das HR-Team» nennt keinen Herrn und keine Frau:
+            # bekannte Vornamen mit Nachnamen daneben gelten auch so.
+            for extra in contact_persons_by_name(text, portal):
+                add(choice.names, extra, source)
+        # Fuer das Auswahlfenster genuegen die ersten Funde; alles Weitere
+        # waere eine Liste von Teamkollegen.
+        choice.emails = choice.emails[:4]
+        choice.names = choice.names[:5]
         choice.email = choice.emails[0].value if choice.emails else ""
         choice.name = choice.names[0].value if choice.names else ""
         return choice
@@ -1159,10 +1205,11 @@ class Pipeline:
         das Formular im iframe des Arbeitgebersystems oder hinter dem Knopf
         «Jetzt bewerben». Ein solcher Knopf, der ins Web fuehrt, gilt selbst
         schon als Bewerbungsformular: die Felder des Bewerbungssystems stehen
-        oft erst im Browser und nicht im HTML. Verlangt die erreichte Seite die
-        Bewerbung aber ausdruecklich per E-Mail, bleibt das F weg. Hoechstens
-        vier Seiten je Stelle und zwei Schritte tief, damit fremde Seiten den
-        Lauf nicht aufhalten.
+        oft erst im Browser und nicht im HTML. Auf den Folgeseiten zaehlt auch
+        ein «Apply»-Knopf ohne Link (Skript-Formular). Verlangt die erreichte
+        Seite die Bewerbung aber ausdruecklich per E-Mail, bleibt das F weg.
+        Hoechstens vier Seiten je Stelle und zwei Schritte tief, damit fremde
+        Seiten den Lauf nicht aufhalten.
         """
         apply_url = (job.apply_url or "").strip()
         if apply_url.lower().startswith("mailto:"):
@@ -1202,6 +1249,10 @@ class Pipeline:
                 # das System die Felder erst mit Skripten aufbaut. Ob dort ein
                 # Formular wartet oder nur eine Mailadresse, sagt aber erst die
                 # Zielseite - sie wird unten mitverfolgt.
+                apply_seen = True
+            elif depth >= 1 and mentions_application_action(page):
+                # «Apply» steht auf der Folgeseite als Knopf ohne Link: die
+                # Seite ist trotzdem der Weg zur Bewerbung (Skript-Formular).
                 apply_seen = True
             if url != job_url and is_application_page(page, url):
                 # Die eingebettete Bewerbungsseite nennt den Prozess im Kopf.
@@ -1503,27 +1554,123 @@ class Pipeline:
         template: Template,
         job: Job,
         digest: JobDigest,
+        *,
+        attachments: list[str] | None = None,
         day: date | None = None,
-    ) -> tuple[str, str]:
-        """Betreff und Mailtext - per KI, sonst aus der Vorlage."""
+    ) -> tuple[str, str, str]:
+        """Betreff, kurze Mail und Anschreiben - per KI, sonst aus der Vorlage.
+
+        Die Mail bleibt kurz: Stelle, Verweis auf das Anschreiben und die
+        beiliegenden Unterlagen. Der ganze Brief steht im Anschreiben, das als
+        PDF mitgeht.
+        """
+        labels = list(attachments or [])
         anrede = salutation(digest.contact_name or job.contact_name)
-        method = getattr(self._ai, "write_application", None)
-        if callable(method):
-            try:
-                written = method(template, self.settings.profile(), job, digest)
-            except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
-                log.warning("KI-Bewerbungstext fehlgeschlagen: %s", exc)
-                written = None
-            if written and written[0] and written[1]:
-                return _ss(written[0]), self._with_salutation(_ss(written[1]), anrede)
-        subject, body = render_mail(
+        profile = self.settings.profile()
+        template_subject, template_body = render_mail(
             template,
-            self.settings.profile(),
+            profile,
             job,
             day=day,
             extra={"anrede": anrede},
         )
-        return _ss(subject), _ss(body)
+        template_body = _ss(template_body)
+        subject = ""
+        body = ""
+        method = getattr(self._ai, "write_application", None)
+        if callable(method):
+            try:
+                written = method(
+                    template,
+                    profile,
+                    job,
+                    digest,
+                    attachments=", ".join(labels),
+                )
+            except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
+                log.warning("KI-Bewerbungstext fehlgeschlagen: %s", exc)
+                written = None
+            if written and written[0] and written[1]:
+                subject = _ss(written[0])
+                body = self._with_salutation(_ss(written[1]), anrede)
+        if not subject:
+            subject = _ss(template_subject)
+        if not body:
+            body = self._short_mail(job, digest, anrede, labels)
+        return subject, body, self._letter_text(job, digest, template_body)
+
+    def _short_mail(
+        self,
+        job: Job,
+        digest: JobDigest,
+        anrede: str,
+        labels: list[str],
+    ) -> str:
+        """Kurze Mail: Stelle, Verweis auf Anschreiben und Unterlagen."""
+        profile = self.settings.profile()
+        name = " ".join(
+            part
+            for part in (profile.get("vorname"), profile.get("nachname"))
+            if part
+        ).strip()
+        title = (digest.title or job.title or "").strip()
+        company = (job.company or "").strip()
+        where = f" bei {company}" if company else ""
+        lines = [
+            anrede,
+            "",
+            f"Ihre Ausschreibung als {title or 'die ausgeschriebene Stelle'}"
+            f"{where} spricht mich an: Die Aufgabe passt zu meiner Erfahrung, "
+            "und ich stelle mich Ihnen gerne persönlich vor.",
+        ]
+        notes: list[str] = []
+        if "Anschreiben" in labels:
+            notes.append("Im beigefügten Anschreiben gehe ich auf die Stelle ein.")
+        papers = [label for label in labels if label != "Anschreiben"]
+        if papers:
+            listed = (
+                papers[0]
+                if len(papers) == 1
+                else ", ".join(papers[:-1]) + " und " + papers[-1]
+            )
+            notes.append(
+                f"{listed} {'liegen' if len(papers) > 1 else 'liegt'} bei."
+            )
+        if notes:
+            lines.extend(["", " ".join(notes)])
+        lines.extend(["", "Freundliche Grüsse", "", name])
+        return "\n".join(lines).strip()
+
+    def _letter_text(self, job: Job, digest: JobDigest, fallback: str) -> str:
+        """Das eigentliche Anschreiben - KI-Text, sonst der Vorlagentext."""
+        anrede = salutation(digest.contact_name or job.contact_name)
+        method = getattr(self._ai, "cover_letter", None)
+        if callable(method):
+            try:
+                written = method(self.settings.profile(), job, digest)
+            except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
+                log.warning("KI-Anschreiben fehlgeschlagen: %s", exc)
+                written = None
+            text = str(written or "").strip()
+            if len(text) >= 120 and "{" not in text:
+                return self._with_salutation(_ss(text), anrede)
+        return self._with_salutation(fallback, anrede)
+
+    def _document_files(self) -> list[Path]:
+        """Unterlagen aus dem Ordner - so, wie sie vorgeschlagen werden."""
+        return collect(
+            self.settings.text("documents.folder"),
+            enabled=self.settings.flag("documents.attach", True),
+            max_mb=self.settings.number("documents.max_mb", 20) or 20,
+        )
+
+    def _attachment_labels(self, paths: list[Path] | None = None) -> list[str]:
+        """Unterlagen, die als Anhang mitgehen - fuer den kurzen Mailtext."""
+        labels: list[str] = []
+        if self.settings.flag("documents.cover_letter", True):
+            labels.append("Anschreiben")
+        labels.extend(attachment_labels(list(paths or [])))
+        return labels
 
     @staticmethod
     def _with_salutation(text: str, anrede: str) -> str:
@@ -1538,10 +1685,10 @@ class Pipeline:
         return f"{anrede}\n\n{text}"
 
     def _cover_letter(self, job: Job, digest: JobDigest, fallback: str) -> str:
-        """Anschreiben fuer den Anhang - derselbe Text wie in der Mail.
+        """Anschreiben fuer den Anhang - der Brief aus dem Fenster.
 
-        Ein eigener KI-Text fuer den Anhang wuerde vom Mailtext abweichen; im
-        PDF steht deshalb genau der Text, der auch verschickt wird.
+        Die Mail ist kurz; im PDF steht das Anschreiben, das im Fenster rechts
+        stand. Eine geänderte Anrede wird auch hier übernommen.
         """
         anrede = salutation(digest.contact_name or job.contact_name)
         return self._with_salutation(fallback, anrede)
@@ -1557,13 +1704,20 @@ class Pipeline:
         job: Job,
         digest: JobDigest,
         letter: str,
+        *,
+        files: list[str] | None = None,
         day: date | None = None,
     ) -> list[Path]:
-        """Unterlagen aus dem Ordner, davor das Anschreiben als PDF."""
-        attachments = collect(
-            self.settings.text("documents.folder"),
-            enabled=self.settings.flag("documents.attach", True),
-            max_mb=self.settings.number("documents.max_mb", 20) or 20,
+        """Anhaenge aus dem Fenster, davor das Anschreiben als PDF.
+
+        Ohne ``files`` gilt der Unterlagenordner; mit ``files`` genau die im
+        Fenster gewaehlten Dateien (auch ausserhalb des Ordners).
+        """
+        max_mb = self.settings.number("documents.max_mb", 20) or 20
+        attachments = (
+            self._document_files()
+            if files is None
+            else select_files(files, max_mb=max_mb)
         )
         if not self.settings.flag("documents.cover_letter", True):
             return attachments
@@ -1950,7 +2104,11 @@ class Pipeline:
                 "Wählen Sie eine Vorlage mit passenden Stichworten oder "
                 "ergänzen Sie die Vorlagen."
             )
-        subject, body = self._write_mail(template, job, digest)
+        documents = self._document_files()
+        attachments = self._attachment_labels(documents)
+        subject, body, letter = self._write_mail(
+            template, job, digest, attachments=attachments
+        )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.
         warnings: list[str] = []
@@ -1973,6 +2131,7 @@ class Pipeline:
             "matches": matches,
             "subject": subject,
             "body": body,
+            "letter": letter,
         }
         return {
             "job_id": job.id,
@@ -1982,6 +2141,14 @@ class Pipeline:
             "salutation": salutation(digest.contact_name or job.contact_name),
             "subject": subject,
             "body": body,
+            "letter": letter,
+            "attachments": attachments,
+            # Dateien aus dem Unterlagenordner mit ihrer Art: im Fenster
+            # lassen sie sich einzeln abwählen, dazu kommen eigene Dateien.
+            "documents": [
+                {"path": str(path), "kind": attachment_kind(path)}
+                for path in documents
+            ],
         }
 
     def proofread_available(self) -> bool:
@@ -2012,6 +2179,8 @@ class Pipeline:
         email: str = "",
         subject: str = "",
         body: str = "",
+        letter: str = "",
+        files: list[str] | None = None,
     ) -> int:
         """Entwurf anlegen - mit den Angaben aus der Vorschau, falls geändert."""
         preview = self._previews.get(job_id)
@@ -2026,8 +2195,10 @@ class Pipeline:
         # «ss» statt «ß» - der Text steht so in der Mail und im PDF.
         subject = _ss((subject or preview.get("subject") or "").strip())
         body = _ss((body or preview.get("body") or "").strip())
+        # Der Brief ist nicht die Mail: im Anhang steht das ganze Schreiben.
+        letter = _ss((letter or preview.get("letter") or body).strip())
         address = (email or "").strip() or job.contact_address()
-        attachments = self._attachments(job, digest, body)
+        attachments = self._attachments(job, digest, letter, files=files)
         tracking = self._tracking_code()
         draft_id = ""
         conversation_id = ""
@@ -2050,6 +2221,7 @@ class Pipeline:
             status=STATUS_ENTWURF,
             created_at=now_iso(),
             tracking=tracking,
+            letter=letter,
         )
         score = int(preview.get("score") or 0)
         keywords = list(preview.get("keywords") or [])

@@ -1,3 +1,44 @@
+## AutoApplication 1.0.50
+
+Der Ansprechpartner wird auch ohne «Herr/Frau» erkannt, das Bewerbungsfenster
+ist zweigeteilt und steuert die Anhänge, das **F** findet auch «Apply» auf
+Folgeseiten, und der Reiter Persönliches ist aufgeräumt.
+
+### Neu
+
+- **Name ohne Anrede.** Steht in der Anzeige nur «Daniel Grob», erkennt
+  AutoApplication den Namen am bekannten Vornamen mit dem Nachnamen direkt
+  daneben und schreibt «Herr Grob». Der Kontaktblock des Portals selbst zählt
+  nicht; beim Neuabruf stehen alle gefundenen Namen im Auswahlfenster.
+- **Zweigeteiltes Bewerbungsfenster.** Links die kurze Mail mit Empfänger,
+  Betreff, Text und Anhängen, rechts das Anschreiben mit Anschrift, Anrede und
+  dem ganzen Brief nach der Briefvorlage. Beide Texte lassen sich ändern.
+- **Anhänge steuern.** Unter dem Mailtext zwei Häkchen **Lebenslauf anhängen**
+  und **Zeugnisse anhängen** – angehakt, wenn die passende Datei im
+  Unterlagenordner liegt. Darunter die Liste der Anhänge: **Zusätzliche Datei
+  anhängen** nimmt auch Dateien ausserhalb des Ordners auf, **Entfernen** nimmt
+  markierte Einträge aus der Liste. Was übrig bleibt, geht mit der Mail mit.
+- **«Apply» auf Folgeseiten.** Die Formularprüfung folgt der Anzeige bis zu
+  zwei Ebenen tiefer (höchstens vier Seiten je Stelle). Auf den Folgeseiten
+  gilt auch ein «Apply»-Knopf ohne Link als Bewerbungsweg – das Formular baut
+  dort oft erst ein Skript. Verlangt die Seite die Bewerbung ausdrücklich per
+  E-Mail, bleibt das **F** weg.
+
+### Geändert
+
+- **Kurze Mail, ganzer Brief.** Die Mail nennt die Stelle und verweist auf das
+  Anschreiben, den Lebenslauf und die Zeugnisse; der ganze Brief steht im
+  PDF-Anhang. **Anschreiben anzeigen** zeigt den Brief, nicht mehr die Mail.
+- **Rechtschreibprüfung auf Knopfdruck.** Der Knopf prüft Mail und Anschreiben
+  getrennt; die Prüfung beim Öffnen entfällt.
+- **Reiter Persönliches aufgeräumt.** Das Feld «Jahre in Spedition/Export
+  (Wort)» ist weg; der Platzhalter `{erfahrung_spedition}` behält seinen
+  gespeicherten Wert (Standard `fast neunzehn`). Interessen und Fähigkeiten
+  stehen einzeilig, der Knopf **KI-Synonyme** direkt dahinter.
+- **Alle Formulare neu geprüft.** Nach dem Update sieht die Formularprüfung
+  jede bereits geprüfte Stelle ohne **F** noch einmal an, damit die
+  «Apply»-Erkennung überall greift.
+
 ## AutoApplication 1.0.49
 
 Der Neuabruf einer Stelle sucht Name und E-Mail auf allen Seiten und fragt

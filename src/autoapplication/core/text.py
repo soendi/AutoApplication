@@ -382,6 +382,67 @@ def contact_name(value: str | None) -> str:
     return ""
 
 
+# «Vorname Nachname» ohne Anrede: «Daniel Grob und das HR-Team».
+_PERSON_PAIR_RE = re.compile(
+    r"\b([A-ZÄÖÜ][a-zäöüß\-]{1,})\s+([A-ZÄÖÜ][a-zäöüß\-]{1,})\b"
+)
+# Nur in der Naehe eines Kontakt- oder Auskunftshinweises gilt das Paar als
+# Ansprechperson; ein Name mitten im Fliesstext bleibt aussen vor.
+_PERSON_CONTEXT_RE = re.compile(
+    r"kontakt|ansprech|auskunft|fragen|bewerb|telefon|tel\b|\+4\d|hr-?team",
+    re.IGNORECASE,
+)
+_PERSON_CONTEXT_WINDOW = 160
+
+
+def contact_persons_by_name(
+    value: str | None, portal: str = ""
+) -> list[str]:
+    """Alle «Vorname Nachname»-Paare, die als Ansprechperson taugen.
+
+    Steht ein bekannter Vorname mit eindeutigem Geschlecht direkt vor einem
+    Nachnamen und steht das Paar bei einem Kontakt- oder Auskunftshinweis,
+    gilt es als Ansprechperson: «Daniel Grob» wird zu «Herr Grob». Ohne
+    bekannten Vornamen oder ohne solchen Hinweis bleibt es leer - geraten
+    wird nicht. Der Kontaktblock des Portals selbst (etwa «Henrik Jasek,
+    Leiter ostjob.ch») zaehlt nicht: ``portal`` nennt dessen Domain.
+    """
+    text = strip_html(value)
+    if not text:
+        return []
+    label = (portal or "").split(".")[0].strip().casefold()
+    found: list[str] = []
+    for match in _PERSON_PAIR_RE.finditer(text):
+        first, family = match.group(1), match.group(2)
+        gender = gender_of(first)
+        if not gender:
+            continue
+        if not (is_last_name(family) or is_last_name(family.split("-")[-1])):
+            continue
+        around = text[
+            max(0, match.start() - _PERSON_CONTEXT_WINDOW) :
+            match.end() + _PERSON_CONTEXT_WINDOW
+        ]
+        if not _PERSON_CONTEXT_RE.search(around):
+            continue
+        if label and label in around.casefold():
+            # Der Kontaktblock des Portals nennt dessen eigene Leute.
+            continue
+        if follows_street(text, match.group()):
+            # «Heinrich Wild Strasse» ist eine Adresse, keine Person.
+            continue
+        person = f"{'Herr' if gender == 'm' else 'Frau'} {family}"
+        if person.casefold() not in {item.casefold() for item in found}:
+            found.append(person)
+    return found
+
+
+def contact_person_by_name(value: str | None, portal: str = "") -> str:
+    """Erste Ansprechperson aus «Vorname Nachname», sonst leer."""
+    found = contact_persons_by_name(value, portal)
+    return found[0] if found else ""
+
+
 # Strassenwoerter: Stand hinter einem Namen eines davon, ist es eine
 # Adresse («Heinrich Wild Strasse») und keine Ansprechperson.
 _STREET_WORDS = {

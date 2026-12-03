@@ -35,25 +35,26 @@ class _FakeTask:
     def start(self) -> None:
         self.done.emit(self.function())
 
-    def track(self, task) -> None:  # pragma: no cover - nicht benutzt
-        pass
-
 
 class _Dialog:
-    def __init__(self, text: str) -> None:
-        self.text = text
+    def __init__(self, mail: str, letter: str = "") -> None:
+        self.mail = mail
+        self.letter = letter
         self.status = ""
-        self.corrected = ""
+        self.corrections: dict[str, str] = {}
         self.tracked: list = []
 
-    def body(self) -> str:
-        return self.text
+    def proofread_texts(self) -> list[tuple[str, str]]:
+        items = [("mail", self.mail)]
+        if self.letter:
+            items.append(("letter", self.letter))
+        return [(kind, text) for kind, text in items if text.strip()]
 
     def set_status(self, message: str) -> None:
         self.status = message
 
-    def apply_correction(self, text: str) -> None:
-        self.corrected = text
+    def apply_correction(self, kind: str, text: str) -> None:
+        self.corrections[kind] = text
 
     def track(self, task) -> None:
         self.tracked.append(task)
@@ -76,7 +77,7 @@ class _Window:
         self.pipeline = _Pipeline()
 
 
-def test_proofreading_reads_the_text_before_the_task_starts(monkeypatch) -> None:
+def test_proofreading_reads_the_texts_before_the_task_starts(monkeypatch) -> None:
     monkeypatch.setattr(module, "Task", _FakeTask)
     _FakeTask.started.clear()
     window = _Window()
@@ -84,11 +85,26 @@ def test_proofreading_reads_the_text_before_the_task_starts(monkeypatch) -> None
     module.MainWindow._start_proofreading(window, dialog)
 
     assert window.pipeline.texts == ["Ich habe wenig Zeit."]
-    assert dialog.corrected == "Ich habe wenige Zeit."
+    assert dialog.corrections == {"mail": "Ich habe wenige Zeit."}
     assert dialog.tracked == _FakeTask.started
 
     # Der Auftrag bekommt den Text, nicht das Eingabefeld.
     task = _FakeTask.started[0]
     cells = [cell.cell_contents for cell in (task.function.__closure__ or ())]
     assert dialog not in cells
-    assert "Ich habe wenig Zeit." in cells
+    assert "Ich habe wenig Zeit." in (task.function.__defaults__ or ())
+
+
+def test_proofreading_checks_mail_and_letter(monkeypatch) -> None:
+    monkeypatch.setattr(module, "Task", _FakeTask)
+    _FakeTask.started.clear()
+    window = _Window()
+    dialog = _Dialog("Ich habe wenig Zeit.", "Ich habe wenig Zeit.")
+    module.MainWindow._start_proofreading(window, dialog)
+
+    assert window.pipeline.texts == ["Ich habe wenig Zeit.", "Ich habe wenig Zeit."]
+    assert dialog.corrections == {
+        "mail": "Ich habe wenige Zeit.",
+        "letter": "Ich habe wenige Zeit.",
+    }
+    assert len(dialog.tracked) == 2

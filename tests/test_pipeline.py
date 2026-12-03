@@ -56,7 +56,9 @@ class FakeAI:
     def job_digest(self, job: Job) -> JobDigest:
         return local_digest(job)
 
-    def write_application(self, template, profile, job, digest=None):
+    def write_application(
+        self, template, profile, job, digest=None, attachments=""
+    ):
         return None
 
     def cover_letter(self, profile, job, digest=None):
@@ -75,7 +77,9 @@ class WritingAI(FakeAI):
             "ki@muster-logistik.ch",
         )
 
-    def write_application(self, template, profile, job, digest=None):
+    def write_application(
+        self, template, profile, job, digest=None, attachments=""
+    ):
         return (
             "Bewerbung als Speditionskaufmann",
             "Sehr geehrte Damen und Herren,\n\n" + "Ich disponiere gerne. " * 8,
@@ -255,10 +259,16 @@ def test_portal_address_needs_no_web_lookup(tmp_path) -> None:
     assert row["zip"] == "9101"
 
 
-def test_letter_pdf_uses_the_mail_text(tmp_path) -> None:
+def test_mail_is_short_and_the_letter_goes_into_the_pdf(tmp_path) -> None:
     pipeline, store, outlook, _ = _pipeline(tmp_path, ai=WritingAI())
     pipeline.run_search(datetime(2026, 11, 18, 7, 30, tzinfo=timezone.utc))
-    pipeline.prepare_application(MATCHING.id)
+    preview = pipeline.draft_preview(MATCHING.id)
+    # Die Mail bleibt kurz; der Brief steht im Anschreiben.
+    assert "Ich disponiere" in preview["body"]
+    assert "Anschreiben zur Stelle" not in preview["body"]
+    assert preview["letter"].startswith("Sehr geehrte")
+    assert "Anschreiben zur Stelle" in preview["letter"]
+    pipeline.create_draft(MATCHING.id)
     draft = outlook.drafts[0]
     assert draft["subject"] == "Bewerbung als Speditionskaufmann"
     assert draft["to"] == "ki@muster-logistik.ch"
@@ -267,21 +277,107 @@ def test_letter_pdf_uses_the_mail_text(tmp_path) -> None:
     assert pdfs, draft["attachments"]
     data = Path(pdfs[0]).read_bytes()
     assert data.startswith(b"%PDF")
-    # Im PDF steht der Mailtext - kein eigener KI-Anschreiben-Text.
-    assert b"Ich disponiere" in data
-    assert b"Anschreiben zur Stelle" not in data
+    # Im PDF steht der Brief, nicht die kurze Mail.
+    assert b"Anschreiben" in data
+    assert b"Ich disponiere" not in data
     application = store.list_applications()[0]
     assert application["subject"] == "Bewerbung als Speditionskaufmann"
+    assert "Anschreiben zur Stelle" in application["letter"]
+    assert "Ich disponiere" in application["body"]
     assert store.get_job("ostjob:1")["title"] == "Speditionskaufmann"
+
+
+def test_create_draft_uses_the_edited_letter(tmp_path) -> None:
+    pipeline, store, outlook, _ = _pipeline(tmp_path)
+    pipeline.run_search()
+    pipeline.draft_preview(MATCHING.id)
+    letter = "Sehr geehrte Damen und Herren,\n\neigener Brieftext zur Stelle."
+    application_id = pipeline.create_draft(MATCHING.id, letter=letter)
+    pdfs = [
+        path for path in outlook.drafts[0]["attachments"] if path.endswith(".pdf")
+    ]
+    assert b"eigener Brieftext" in Path(pdfs[0]).read_bytes()
+    assert store.get_application(application_id)["letter"] == letter
+
+
+def test_short_mail_names_the_attachments(tmp_path) -> None:
+    folder = tmp_path / "unterlagen"
+    folder.mkdir()
+    (folder / "lebenslauf.pdf").write_bytes(b"x")
+    (folder / "zeugnis_2024.pdf").write_bytes(b"x")
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("documents.attach", True)
+    settings.set("documents.folder", str(folder))
+    pipeline.run_search()
+    preview = pipeline.draft_preview(MATCHING.id)
+    body = preview["body"]
+    assert "Muster Logistik AG" in body
+    assert "Anschreiben" in body
+    assert "Lebenslauf" in body and "Zeugnisse" in body
+    assert preview["attachments"] == ["Anschreiben", "Lebenslauf", "Zeugnisse"]
+
+
+def test_preview_lists_documents_and_only_chosen_files_go_with_it(tmp_path) -> None:
+    folder = tmp_path / "unterlagen"
+    folder.mkdir()
+    cv = folder / "Lebenslauf.pdf"
+    cv.write_bytes(b"x")
+    zeugnis = folder / "zeugnis_2024.pdf"
+    zeugnis.write_bytes(b"x")
+    other = folder / "notiz.pdf"
+    other.write_bytes(b"x")
+    extra = tmp_path / "diplom_extra.pdf"
+    extra.write_bytes(b"x")
+    text = tmp_path / "notiz.txt"
+    text.write_text("kein Anhang", encoding="utf-8")
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("documents.attach", True)
+    settings.set("documents.folder", str(folder))
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(MATCHING.id)
+    kinds = {item["path"]: item["kind"] for item in preview["documents"]}
+    assert kinds[str(cv)] == "lebenslauf"
+    assert kinds[str(zeugnis)] == "zeugnisse"
+    assert kinds[str(other)] == "andere"
+
+    # Nur die gewaehlten Dateien gehen mit - die Zeugnisse bleiben zu Hause,
+    # die Datei von aussen kommt dazu, die .txt wird ausgelassen.
+    pipeline.create_draft(
+        MATCHING.id, files=[str(cv), str(extra), str(text)]
+    )
+    names = [Path(path).name for path in outlook.drafts[0]["attachments"]]
+    assert names[0].startswith("Anschreiben")
+    assert names[1:] == ["Lebenslauf.pdf", "diplom_extra.pdf"]
+    assert store.list_applications()
+
+
+def test_create_draft_without_chosen_files_attaches_only_the_letter(
+    tmp_path,
+) -> None:
+    pipeline, _store, outlook, _ = _pipeline(tmp_path)
+    pipeline.run_search()
+    pipeline.draft_preview(MATCHING.id)
+    pipeline.create_draft(MATCHING.id, files=[])
+    names = [Path(path).name for path in outlook.drafts[0]["attachments"]]
+    assert len(names) == 1 and names[0].startswith("Anschreiben")
 
 
 def test_eszett_becomes_ss_in_mail_and_letter(tmp_path) -> None:
     class EszettAI(WritingAI):
-        def write_application(self, template, profile, job, digest=None):
+        def write_application(
+            self, template, profile, job, digest=None, attachments=""
+        ):
             return (
                 "Bewerbung als Speditionskaufmann",
                 "Sehr geehrte Damen und Herren,\n\n"
                 "Grüße aus Straßburg, ich grüße Sie herzlich. " * 3,
+            )
+
+        def cover_letter(self, profile, job, digest=None):
+            return (
+                "Sehr geehrte Damen und Herren,\n\n"
+                "Grüße aus Straßburg, ich grüße Sie herzlich. " * 5
             )
 
     pipeline, store, outlook, _ = _pipeline(tmp_path, ai=EszettAI())
@@ -1669,6 +1765,32 @@ def test_refresh_job_reads_name_and_email_from_the_page(tmp_path) -> None:
     assert row["contact_email"] == "andrea.meier@neue-firma.ch"
     assert "Meier" in row["contact_name"]
     assert not result.contact.unsure
+
+
+def test_refresh_job_reads_a_name_without_title(tmp_path) -> None:
+    # Die Anzeige nennt «Daniel Grob» ohne «Herr»; der Nachname steht direkt
+    # daneben, also gilt er als Ansprechperson.
+    page = (
+        "<p>Daniel Grob und das HR-Team. Bei Fragen zur Stellenanzeige gibt "
+        "dir das HR-Team gerne Auskunft: T +41 71 727 05 05.</p>"
+    )
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = ""
+    old.contact_name = ""
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+        }
+    )
+
+    pipeline.refresh_job("ostjob:7")
+
+    assert store.get_job("ostjob:7")["contact_name"] == "Herr Grob"
 
 
 def test_refresh_job_offers_two_contacts_without_replacing(tmp_path) -> None:

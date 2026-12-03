@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from PySide6.QtCore import Qt, QUrl
+from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -116,16 +116,18 @@ class SettingsPage(QWidget):
         self.email = QLineEdit()
         self.erfahrung = QLineEdit()
         self.erfahrung.setPlaceholderText("z. B. über zwanzig")
-        self.erfahrung_spedition = QLineEdit()
-        self.erfahrung_spedition.setPlaceholderText("z. B. fast neunzehn")
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
-        self.interessen = QPlainTextEdit()
-        self.interessen.setFixedHeight(58)
-        self.interessen.setPlaceholderText("Stichworte, z. B. Logistik, Nachhaltigkeit, Kundenkontakt")
-        self.faehigkeiten = QPlainTextEdit()
-        self.faehigkeiten.setFixedHeight(58)
-        self.faehigkeiten.setPlaceholderText("Stichworte, z. B. Disposition, SAP, Staplerschein")
+        # Eine Zeile wie die übrigen Felder: Titel links, Feld daneben, der
+        # Knopf direkt dahinter. Stichworte mit Komma getrennt.
+        self.interessen = QLineEdit()
+        self.interessen.setPlaceholderText(
+            "Stichworte, z. B. Logistik, Nachhaltigkeit, Kundenkontakt"
+        )
+        self.faehigkeiten = QLineEdit()
+        self.faehigkeiten.setPlaceholderText(
+            "Stichworte, z. B. Disposition, SAP, Staplerschein"
+        )
         self.kern_interessen = QPlainTextEdit()
         self.kern_interessen.setFixedHeight(44)
         self.kern_interessen.setPlaceholderText(
@@ -172,7 +174,6 @@ class SettingsPage(QWidget):
             ("Telefon", self.telefon, None),
             ("E-Mail", self.email, None),
             ("Jahre Erfahrung gesamt (Wort)", self.erfahrung, None),
-            ("Jahre in Spedition/Export (Wort)", self.erfahrung_spedition, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Kern-Interessen (Quote)", self.kern_interessen, None),
@@ -188,7 +189,7 @@ class SettingsPage(QWidget):
             row_layout.setContentsMargins(0, 0, 0, 0)
             row_layout.setSpacing(6)
             row_layout.addWidget(field, 1)
-            row_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
+            row_layout.addWidget(button, 0)
             person_form.addRow(label, row)
         person_hint = QLabel(
             "Interessen und Fähigkeiten werden getrennt gespeichert und müssen "
@@ -661,12 +662,9 @@ class SettingsPage(QWidget):
         self.telefon.setText(settings.text("profile.telefon"))
         self.email.setText(settings.text("profile.email"))
         self.erfahrung.setText(settings.text("profile.erfahrung_jahre"))
-        self.erfahrung_spedition.setText(
-            settings.text("profile.erfahrung_spedition")
-        )
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
-        self.interessen.setPlainText(", ".join(settings.interests()))
-        self.faehigkeiten.setPlainText(", ".join(settings.skills()))
+        self.interessen.setText(", ".join(settings.interests()))
+        self.faehigkeiten.setText(", ".join(settings.skills()))
         stored = settings.get("profile.interessen_kern", [])
         self.kern_interessen.setPlainText(
             ", ".join(stored) if isinstance(stored, list) else str(stored or "")
@@ -750,12 +748,9 @@ class SettingsPage(QWidget):
         settings.set("profile.telefon", self.telefon.text().strip())
         settings.set("profile.email", self.email.text().strip())
         settings.set("profile.erfahrung_jahre", self.erfahrung.text().strip())
-        settings.set(
-            "profile.erfahrung_spedition", self.erfahrung_spedition.text().strip()
-        )
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
-        settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
-        settings.set("profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText()))
+        settings.set("profile.interessen", _split_terms(self.interessen.text()))
+        settings.set("profile.faehigkeiten", _split_terms(self.faehigkeiten.text()))
         settings.set(
             "profile.interessen_kern",
             _split_terms(self.kern_interessen.toPlainText()),
@@ -886,10 +881,10 @@ class SettingsPage(QWidget):
         return AiClient(probe)
 
     def _add_synonyms(
-        self, field: QPlainTextEdit, button: QPushButton, kind: str
+        self, field: QLineEdit, button: QPushButton, kind: str
     ) -> None:
         """Die Stichwortliste per KI um verwandte Begriffe ergaenzen."""
-        terms = _split_terms(field.toPlainText())
+        terms = _split_terms(field.text())
         if not terms:
             QMessageBox.information(
                 self,
@@ -924,11 +919,11 @@ class SettingsPage(QWidget):
         task.start()
 
     def _synonyms_done(
-        self, result: Any, field: QPlainTextEdit, button: QPushButton
+        self, result: Any, field: QLineEdit, button: QPushButton
     ) -> None:
         button.setEnabled(True)
         found = result if isinstance(result, list) else []
-        existing = _split_terms(field.toPlainText())
+        existing = _split_terms(field.text())
         known = {term.casefold() for term in existing}
         added: list[str] = []
         for value in found:
@@ -948,7 +943,7 @@ class SettingsPage(QWidget):
                 "prüfen oder die Anfrage wiederholen.",
             )
             return
-        field.setPlainText(", ".join(existing + added))
+        field.setText(", ".join(existing + added))
         self.window.statusBar().showMessage(
             f"{len(added)} Synonyme ergänzt – mit «Speichern» übernehmen.", 8000
         )

@@ -728,8 +728,13 @@ class AiClient:
         profile: dict[str, Any],
         job: Job,
         digest: JobDigest | None = None,
+        attachments: str = "",
     ) -> tuple[str, str] | None:
-        """Betreff und Mailtext von der KI schreiben lassen (None = Vorlage)."""
+        """Betreff und kurze Mail von der KI schreiben lassen (None = Vorlage).
+
+        Die Mail ist bewusst kurz: sie nennt die Stelle und verweist auf das
+        beigefuegte Anschreiben und die Unterlagen, die ``attachments`` nennt.
+        """
         if not self.available():
             return None
         digest = digest or local_digest(job)
@@ -737,18 +742,23 @@ class AiClient:
             part for part in (profile.get("vorname"), profile.get("nachname")) if part
         ).strip()
         system = (
-            "Du schreibst Bewerbungsmails auf Deutsch. Antworte nur mit einem "
-            'JSON-Objekt der Form {"betreff": "...", "text": "..."}. '
+            "Du schreibst kurze Bewerbungsmails auf Deutsch. Antworte nur mit "
+            'einem JSON-Objekt der Form {"betreff": "...", "text": "..."}. '
             "Der Betreff nennt die Stelle in der maennlichen Form und die Firma. "
             "Die Anrede lautet \"Sehr geehrter Herr <Nachname>\" oder \"Sehr "
             "geehrte Frau <Nachname>\", wenn eine Ansprechperson genannt ist, "
             "sonst \"Sehr geehrte Damen und Herren\". "
-            "Der Text ist eine formelle, persoenliche Mail (rund 150 bis 250 "
-            "Woerter) mit Anrede, Bezug auf die Stelle, zwei bis drei Bezuegen "
-            "zwischen Anforderungen und den Faehigkeiten des Bewerbers und einer "
-            "hoeflichen Schlussformel. Erfinde keine Abschluesse, Zeugnisse oder "
-            "Berufsjahre. Keine Gendermarken wie (m/w/d) oder (gn*), keine IDs, "
-            "keine Platzhalter in geschweiften Klammern."
+            "Der Text ist kurz und knackig (60 bis 100 Woerter): Anrede, ein "
+            "Satz zur ausgeschriebenen Stelle mit Titel und Firma, ein Verweis "
+            "auf die beigefuegten Unterlagen und eine kurze Schlussformel mit "
+            "dem Namen. Kein ausfuehrliches Anschreiben und keine Wiederholung "
+            "der Argumente aus dem Anschreiben. "
+            "Nenne nur Unterlagen, die unter «Beilagen» stehen: «Anschreiben» "
+            "nur, wenn es dort steht, Lebenslauf und Zeugnisse nur, wenn sie "
+            "dort stehen. Stehen keine Beilagen da, verweise auf keine. "
+            "Erfinde keine Abschluesse, Zeugnisse oder Berufsjahre. Keine "
+            "Gendermarken wie (m/w/d) oder (gn*), keine IDs, keine Platzhalter "
+            "in geschweiften Klammern."
             "\n\nFirmen und Zeitraeume stammen ausschliesslich aus dem Werdegang "
             "des Bewerbers unten. Nenne nur Stationen, die dort stehen, "
             "uebernimm Schreibweise und Jahre unveraendert und erfinde keine "
@@ -756,6 +766,7 @@ class AiClient:
         )
         content = (
             f"Bewerber: {name or '-'}\n"
+            f"Beilagen: {attachments or '-'}\n"
             f"Wohnort: {profile.get('wohnort') or '-'}\n"
             f"Erfahrung gesamt: {profile.get('erfahrung_jahre') or '-'}\n"
             f"Erfahrung in Spedition und Export: "

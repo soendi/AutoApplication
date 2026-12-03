@@ -60,6 +60,7 @@ APPLICATION_FIELDS = {
     "internet_message_id",
     "subject",
     "body",
+    "letter",
     "template_id",
     "follow_up_subject",
     "follow_up_body",
@@ -70,7 +71,7 @@ APPLICATION_FIELDS = {
 
 # Wird die Formularerkennung erweitert, steigt diese Nummer und bereits
 # gepruefte Stellen ohne Formular werden noch einmal nachgesehen.
-FORM_CHECK_VERSION = "7"
+FORM_CHECK_VERSION = "8"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS jobs (
@@ -110,6 +111,7 @@ CREATE TABLE IF NOT EXISTS applications (
     template_id TEXT NOT NULL DEFAULT '',
     subject TEXT NOT NULL DEFAULT '',
     body TEXT NOT NULL DEFAULT '',
+    letter TEXT NOT NULL DEFAULT '',
     draft_id TEXT NOT NULL DEFAULT '',
     conversation_id TEXT NOT NULL DEFAULT '',
     web_link TEXT NOT NULL DEFAULT '',
@@ -252,6 +254,12 @@ class Store:
             db.execute(
                 "ALTER TABLE applications ADD COLUMN follow_up_sent_at "
                 "TEXT NOT NULL DEFAULT ''"
+            )
+        if "letter" not in app_columns:
+            # Der Brief getrennt von der kurzen Mail: im Fenster und in der
+            # Liste «Anschreiben anzeigen» steht der ganze Brief.
+            db.execute(
+                "ALTER TABLE applications ADD COLUMN letter TEXT NOT NULL DEFAULT ''"
             )
         reply_columns = {
             row["name"] for row in db.execute("PRAGMA table_info(replies)")
@@ -523,20 +531,22 @@ class Store:
         status: str = "entwurf",
         created_at: str = "",
         tracking: str = "",
+        letter: str = "",
     ) -> int:
         with self._db() as db:
             cursor = db.execute(
                 """
                 INSERT INTO applications (
-                    job_id, template_id, subject, body, draft_id, conversation_id,
-                    web_link, status, created_at, tracking
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    job_id, template_id, subject, body, letter, draft_id,
+                    conversation_id, web_link, status, created_at, tracking
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     job_id,
                     template_id,
                     subject,
                     body,
+                    letter,
                     draft_id,
                     conversation_id,
                     web_link,

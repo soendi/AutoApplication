@@ -641,20 +641,35 @@ class MainWindow(QMainWindow):
             salutation=str(preview.get("salutation") or ""),
             subject=str(preview.get("subject") or ""),
             body=str(preview.get("body") or ""),
+            letter=str(preview.get("letter") or ""),
+            documents=[
+                dict(item)
+                for item in preview.get("documents") or []
+                if isinstance(item, dict)
+            ],
+            letter_pdf="Anschreiben" in (preview.get("attachments") or []),
             title=str(row.get("title") or ""),
             company=str(row.get("company") or ""),
         )
-        self._start_proofreading(dialog)
+        # Rechtschreibprüfung nur auf Knopfdruck: so werden auch die eigenen
+        # Änderungen geprüft, und ohne Klick fallen keine Kosten an.
+        dialog.proofreadRequested.connect(
+            lambda: self._start_proofreading(dialog)
+        )
         if not dialog.exec():
             self.statusBar().showMessage("Bewerbung nicht angelegt.", 8000)
             return
-        email_value, _anrede, subject_value, body_value = dialog.values()
+        email_value, _anrede, subject_value, body_value, letter_value, files = (
+            dialog.values()
+        )
         self.run_task(
             lambda: self.pipeline.create_draft(
                 job_id,
                 email=email_value,
                 subject=subject_value,
                 body=body_value,
+                letter=letter_value,
+                files=files,
             ),
             done=lambda _result: self.statusBar().showMessage(
                 "Bewerbung als Entwurf vorbereitet.", 12_000
@@ -671,14 +686,27 @@ class MainWindow(QMainWindow):
         )
 
     def _start_proofreading(self, dialog: DraftPreviewDialog) -> None:
-        """Rechtschreibprüfung im Hintergrund starten und Ergebnis einsetzen."""
-        if self.pipeline.proofread_available():
-            dialog.set_status("Rechtschreibung wird geprüft …")
-            # Text im Hauptthread abholen: der Auftrag läuft in einem eigenen
-            # Thread und darf kein Widget anfassen.
-            text = dialog.body()
-            task = Task(lambda: self.pipeline.proofread(text), self)
-            task.done.connect(dialog.apply_correction)
+        """Rechtschreibprüfung im Hintergrund starten und Ergebnis einsetzen.
+
+        Geprüft werden Mail und Anschreiben getrennt. Die Texte werden im
+        Hauptthread abgeholt: der Auftrag läuft in einem eigenen Thread und
+        darf kein Widget anfassen.
+        """
+        if not self.pipeline.proofread_available():
+            dialog.set_status("Ohne KI keine Rechtschreibprüfung.")
+            return
+        texts = dialog.proofread_texts()
+        if not texts:
+            dialog.set_status("Keine Texte zum Prüfen.")
+            return
+        dialog.set_status("Rechtschreibung wird geprüft …")
+        for kind, text in texts:
+            task = Task(lambda value=text: self.pipeline.proofread(value), self)
+            task.done.connect(
+                lambda corrected, area=kind: dialog.apply_correction(
+                    area, corrected
+                )
+            )
             task.failed.connect(
                 lambda message: dialog.set_status(
                     f"Rechtschreibprüfung fehlgeschlagen: {message}"
@@ -686,8 +714,6 @@ class MainWindow(QMainWindow):
             )
             dialog.track(task)
             task.start()
-        else:
-            dialog.set_status("Ohne KI keine Rechtschreibprüfung.")
 
     def _show_follow_up_preview(self, application_id: int, preview: Any) -> None:
         """Nachfrage zeigen, rechtschreiben lassen und erst dann anlegen."""
@@ -706,11 +732,15 @@ class MainWindow(QMainWindow):
                 "Mail im Mailkonto."
             ),
         )
-        self._start_proofreading(dialog)
+        dialog.proofreadRequested.connect(
+            lambda: self._start_proofreading(dialog)
+        )
         if not dialog.exec():
             self.statusBar().showMessage("Nachfrage nicht angelegt.", 8000)
             return
-        email_value, _anrede, subject_value, body_value = dialog.values()
+        email_value, _anrede, subject_value, body_value, _letter, _files = (
+            dialog.values()
+        )
         self.run_task(
             lambda: self.pipeline.create_follow_up_draft(
                 application_id,

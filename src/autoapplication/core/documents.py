@@ -106,6 +106,64 @@ def describe(paths: list[Path]) -> str:
     return names
 
 
+def attachment_kind(path: str | Path) -> str:
+    """Art einer Unterlage: ``lebenslauf``, ``zeugnisse`` oder ``andere``.
+
+    Erkannt wird am Dateinamen und am Ordnerpfad, damit «zeugnisse/
+    zeugnis_2024.pdf» und «Lebenslauf.pdf» sicher zugeordnet sind.
+    """
+    text = Path(path).as_posix().lower()
+    if "lebenslauf" in text or re.search(r"(^|[^a-z])cv([^a-z]|$)", text):
+        return "lebenslauf"
+    if any(word in text for word in ("zeugnis", "diplom", "ausweis")):
+        return "zeugnisse"
+    return "andere"
+
+
+def attachment_labels(paths: list[Path]) -> list[str]:
+    """Art der Unterlagen fuer den Mailtext - jede Art einmal genannt."""
+    labels = {"lebenslauf": "Lebenslauf", "zeugnisse": "Zeugnisse"}
+    found: list[str] = []
+    for path in paths:
+        label = labels.get(attachment_kind(path), "")
+        if label and label not in found:
+            found.append(label)
+    return found
+
+
+def select_files(
+    paths: list[str] | list[Path] | None,
+    *,
+    max_mb: float = 20,
+    limit: int = 24,
+) -> list[Path]:
+    """Gewaehlte Anhaenge pruefen: vorhanden, unterstuetzt, Gesamtgroesse.
+
+    Gilt fuer die Liste im Bewerbungsfenster - dort lassen sich auch Dateien
+    ausserhalb des Unterlagenordners anhaengen. Was nicht passt, wird mit
+    Protokolleintrag ausgelassen statt still mitgeschickt.
+    """
+    selected: list[Path] = []
+    total = 0.0
+    for raw in paths or []:
+        path = Path(raw).expanduser()
+        if not path.is_file():
+            log.info("Anhang ausgelassen, Datei fehlt: %s", path)
+            continue
+        if path.suffix.lower() not in SUPPORTED:
+            log.info("Anhang ausgelassen, Dateityp nicht unterstuetzt: %s", path)
+            continue
+        size_mb = path.stat().st_size / (1024 * 1024)
+        if total + size_mb > max_mb:
+            log.info("Anhang ausgelassen: Anhang ueber %.0f MB", max_mb)
+            continue
+        total += size_mb
+        selected.append(path)
+        if len(selected) >= limit:
+            break
+    return selected
+
+
 # ----------------------------------------------------------------------
 # Anschreiben als PDF
 # ----------------------------------------------------------------------
