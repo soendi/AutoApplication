@@ -73,6 +73,32 @@ def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
         return percent < min_percent
     return True
 
+
+def passende_jobs(
+    jobs: list[dict[str, Any]], settings: Any
+) -> list[dict[str, Any]]:
+    """Stellen fuer «Passend» - dieselbe Regel wie die Liste.
+
+    Gezaehlt wird nach Trefferquote ab «Mindestens Trefferquote», nicht nach
+    dem gespeicherten Status; beworbene und ignorierte Stellen fehlen, weil
+    sie nur unter «Beworben», «Zusage», «Ignoriert» und «Alle» stehen.
+    """
+    min_percent = int(settings.number("matching.min_percent", 50))
+    interests = settings.interests()
+    skills = settings.skills()
+    core_interests = settings.core_interests()
+    core_skills = settings.core_skills()
+    found: list[dict[str, Any]] = []
+    for job in jobs:
+        if is_applied(job.get("status")) or is_ignored(job.get("status")):
+            continue
+        percent = personal_fit_detail(
+            job, interests, skills, core_interests, core_skills
+        )[0]
+        if fit_matches(percent, "passend", min_percent):
+            found.append(job)
+    return found
+
 COLUMNS = (
     "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
@@ -774,6 +800,16 @@ class JobsPage(QWidget):
         self.hide_forms.setChecked(False)
         self.hide_brokers.setChecked(False)
         index = self.status.findData("neu")
+        if index >= 0:
+            self.status.setCurrentIndex(index)
+        self.refresh()
+
+    def show_passend_jobs(self) -> None:
+        """Die passenden Stellen zeigen (aus der Übersicht)."""
+        # Beide Ausblendungen aus, damit die Zahl der Übersicht aufgeht.
+        self.hide_forms.setChecked(False)
+        self.hide_brokers.setChecked(False)
+        index = self.status.findData("passend")
         if index >= 0:
             self.status.setCurrentIndex(index)
         self.refresh()

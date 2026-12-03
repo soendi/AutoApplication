@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -31,6 +31,17 @@ LINE_FACTOR = 1.38
 # Fensterhoehe von rund 4,5 cm bis 5,5 cm.
 ADDRESS_GAP = 16
 BLACK = (0.0, 0.0, 0.0)
+
+# Stufen, mit denen ein zu langer Brief auf eine Seite kommt: Schriftgrad
+# kleiner (in halben Punkten), Zeilenabstaende enger, Seitenraender schmaler.
+# Der Text bleibt gleich - die erste Stufe, die passt, gilt.
+FIT_STEPS = (
+    (0.0, 1.0, 10.0, 12.0),
+    (0.5, 0.9, 14.0, 18.0),
+    (1.0, 0.8, 18.0, 24.0),
+    (1.5, 0.72, 22.0, 30.0),
+)
+MIN_FONT_SIZE = 9.0
 
 # Zeichenbreiten von Helvetica in Tausendstel Em (Zeichen 32 bis 126).
 _HELVETICA = (
@@ -442,21 +453,58 @@ def letter_flow(
     return flow
 
 
-def _paginate(flow: list[Text]) -> list[list[tuple[Text, float]]]:
-    """Satzablauf auf Seiten verteilen und die Grundlinie jeder Zeile setzen."""
+def _paginate(
+    flow: list[Text], *, top: float = 0.0, bottom: float = 0.0
+) -> list[list[tuple[Text, float]]]:
+    """Satzablauf auf Seiten verteilen und die Grundlinie jeder Zeile setzen.
+
+    ``top`` und ``bottom`` verschieben die Seitenraender um wenige Punkte -
+    so passt ein knapp zu langer Brief ohne Aenderung am Text auf eine Seite.
+    """
     pages: list[list[tuple[Text, float]]] = []
     current: list[tuple[Text, float]] = []
-    top = PAGE_HEIGHT - MARGIN_TOP
-    cursor = top
+    top_edge = PAGE_HEIGHT - MARGIN_TOP + top
+    bottom_edge = PAGE_BOTTOM - bottom
+    cursor = top_edge
     for item in flow:
         height = item.height()
-        if current and cursor - height < PAGE_BOTTOM:
+        if current and cursor - height < bottom_edge:
             pages.append(current)
             current = []
-            cursor = top
+            cursor = top_edge
         current.append((item, cursor - item.gap - item.size * 0.86))
         cursor -= height
     pages.append(current)
+    return pages
+
+
+def _one_page(flow: list[Text]) -> list[list[Any]]:
+    """Seiten des Anschreibens - der Brief umfasst hoechstens eine Seite.
+
+    Passt er nicht, wird er stufenweise unmerklich kleiner: zuerst die
+    Seitenraender, dann Schriftgrad in halben Punkten und Zeilenabstaende.
+    Der Text bleibt Wort fuer Wort gleich; reicht auch die letzte Stufe nicht,
+    bleiben zwei Seiten, statt Zeilen abzuschneiden.
+    """
+    pages = _paginate(flow)
+    if len(pages) <= 1:
+        return pages
+    for delta, spacing, top, bottom in FIT_STEPS:
+        adjusted = [
+            replace(
+                item,
+                size=max(MIN_FONT_SIZE, item.size - delta),
+                gap=item.gap * spacing,
+            )
+            for item in flow
+        ]
+        pages = _paginate(adjusted, top=top, bottom=bottom)
+        if len(pages) <= 1:
+            return pages
+    log.warning(
+        "Anschreiben passt auch verkleinert nicht auf eine Seite - es bleibt "
+        "bei zwei Seiten, damit kein Text verloren geht."
+    )
     return pages
 
 
@@ -608,7 +656,7 @@ def write_cover_letter(
         day=day,
         template=template,
     )
-    path.write_bytes(build_pdf(_paginate(flow)))  # type: ignore[arg-type]
+    path.write_bytes(build_pdf(_one_page(flow)))  # type: ignore[arg-type]
     return path
 
 

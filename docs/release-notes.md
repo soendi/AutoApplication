@@ -1,3 +1,33 @@
+## AutoApplication 1.0.52
+
+Das Anschreiben passt auf eine Seite, und die Kacheln der Übersicht zeigen
+dieselbe Zahl wie die Stellenliste und öffnen sie mit dem richtigen Filter.
+
+### Neu
+
+- **Kacheln zeigen, dass es etwas zu tun gibt.** Steht **Neue Stellen** über
+  0, ist die Kachel hellgrün hinterlegt; **Passende Stellen** hellblau. Bei 0
+  bleibt sie dunkel wie die übrigen Kacheln.
+- **Klick auf «Passende Stellen» öffnet die Liste richtig.** Die Stellenliste
+  steht dann auf dem Filter **Passend**, und «ohne Bewerbungsformulare» sowie
+  «ohne Jobvermittler» sind ausgeschaltet – wie beim Klick auf **Neue
+  Stellen**.
+
+### Geändert
+
+- **Anschreiben immer auf einer Seite.** Wird der Brief länger als eine Seite,
+  setzt AutoApplication ihn unmerklich kleiner: zuerst ein paar Millimeter
+  schmalere Seitenränder, dann 0,5 Punkt kleinere Schrift und engere Abstände –
+  in Stufen, bis es passt. Der Text bleibt Wort für Wort gleich. Reicht auch
+  die kleinste Stufe nicht, bleiben zwei Seiten, statt Zeilen abzuschneiden.
+
+### Behoben
+
+- **Kachel «Passende Stellen» zählte anders als die Liste.** Die Kachel zählte
+  den gespeicherten Status, die Liste richtet sich nach der Trefferquote.
+  Jetzt gilt für beide dieselbe Regel: dieselbe Zahl wie in der Liste unter
+  **Passend**, ohne beworbene und ignorierte Stellen.
+
 ## AutoApplication 1.0.51
 
 Zwei Korrekturen zu 1.0.50: **Entwurf erstellen** legt den Entwurf wieder an,

@@ -1,0 +1,148 @@
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
+    from PySide6.QtWidgets import QApplication
+
+    from autoapplication.ui.jobs import JobsPage, passende_jobs
+except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
+    pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
+
+
+class _Store:
+    def __init__(self, jobs: list[dict]) -> None:
+        self.jobs = jobs
+
+    def list_jobs(self, status=None, search="", first_seen=None):
+        rows = [dict(job) for job in self.jobs]
+        if status:
+            rows = [row for row in rows if row.get("status") == status]
+        return rows
+
+    def newest_job_stamp(self) -> str:
+        return ""
+
+
+class _Settings:
+    def number(self, key, default=0):
+        return {
+            "matching.min_percent": 50,
+            "matching.min_score": 2,
+        }.get(key, default)
+
+    def flag(self, key, default=False):
+        return default
+
+    def job_brokers(self):
+        return []
+
+    def interests(self):
+        return ["Zoll"]
+
+    def skills(self):
+        return []
+
+    def core_interests(self):
+        return ["Zoll"]
+
+    def core_skills(self):
+        return []
+
+    def get(self, key, default=None):
+        return default
+
+    def set(self, key, value):
+        pass
+
+    def save(self):
+        pass
+
+
+class _Pipeline:
+    def __init__(self, path: Path) -> None:
+        self.templates_file = path
+
+
+class _Bar:
+    def showMessage(self, *args):
+        pass
+
+
+class _Window:
+    def __init__(self, jobs: list[dict], templates: Path) -> None:
+        self.settings = _Settings()
+        self.store = _Store(jobs)
+        self.pipeline = _Pipeline(templates)
+
+    def statusBar(self):
+        return _Bar()
+
+    def refresh_all(self):
+        pass
+
+    def run_search(self):
+        pass
+
+
+def _job(name: str, status: str, text: str = "Zoll Disposition") -> dict:
+    return {
+        "id": name,
+        "status": status,
+        "title": text,
+        "company": "Firma",
+        "description": text,
+        "score": 3,
+        "published": "2026-12-01",
+    }
+
+
+@pytest.fixture(scope="module")
+def app():
+    return QApplication.instance() or QApplication([])
+
+
+def test_ignored_and_applied_jobs_are_not_counted_as_passend(app) -> None:
+    jobs = [
+        _job("offen", "passend"),
+        _job("neu", "neu"),
+        _job("ignoriert", "ignoriert"),
+        _job("beworben", "beworben"),
+        _job("ohne_treffer", "allgemein", text="Buchhaltung"),
+    ]
+    settings = _Settings()
+    namen = [job["id"] for job in passende_jobs(jobs, settings)]
+    assert namen == ["offen", "neu"]
+
+
+def test_passend_count_matches_the_list(app, tmp_path) -> None:
+    # Die Kachel der Übersicht zählt mit derselben Regel wie der Filter; beide
+    # Zahlen müssen übereinstimmen, egal welchen Status die Zeile gespeichert hat.
+    jobs = [
+        _job("offen", "passend"),
+        _job("neu", "neu"),
+        _job("ohne_passung", "ohne_passung"),
+        _job("ignoriert", "ignoriert"),
+        _job("beworben", "beworben"),
+        _job("ohne_treffer", "allgemein", text="Buchhaltung"),
+    ]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData("passend"))
+    page.refresh()
+    assert len(page._rows) == len(passende_jobs(jobs, window.settings)) == 3
+
+
+def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:
+    window = _Window([_job("offen", "passend")], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.hide_forms.setChecked(True)
+    page.hide_brokers.setChecked(True)
+    page.status.setCurrentIndex(page.status.findData("neu"))
+    page.show_passend_jobs()
+    assert page.status.currentData() == "passend"
+    assert not page.hide_forms.isChecked()
+    assert not page.hide_brokers.isChecked()
+    assert [row["id"] for row in page._rows] == ["offen"]

@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ..core.pipeline import next_run_at
 from ..core.text import format_date
+from .jobs import passende_jobs
 
 # Kennzahl, Beschriftung und Zielansicht
 CARDS = (
@@ -25,6 +26,13 @@ CARDS = (
     ("wartet", "Wartet auf Antwort", "applications"),
     ("antwort", "Ungelesene Antworten", "applications"),
 )
+
+# Eingefärbte Kacheln, sobald etwas zu tun ist: Neues hellgrün, Passendes
+# hellblau. Der Text wird dunkel, damit er auf der hellen Fläche lesbar bleibt.
+CARD_FILLS = {
+    "neu": ("#c8e9d2", "#8dcfa4", "#10261a"),
+    "passend": ("#cfdffb", "#93b9ec", "#0e2140"),
+}
 
 
 class ClickableCard(QFrame):
@@ -60,16 +68,21 @@ class OverviewPage(QWidget):
 
         cards = QHBoxLayout()
         cards.setSpacing(10)
+        self.frames: dict[str, QFrame] = {}
         for key, label, page in CARDS:
             frame = ClickableCard(label)
             if key == "neu":
                 # Die Zahl zeigt den jüngsten Zugang; der Klick öffnet genau
                 # diese Stellen ohne die beiden Ausblendungen.
                 frame.clicked.connect(self.window.show_new_jobs)
+            elif key == "passend":
+                # Gleiche Stelle, Filter «Passend», ohne die Ausblendungen.
+                frame.clicked.connect(self.window.show_passend_jobs)
             else:
                 frame.clicked.connect(
                     lambda target=page: self.window.show_page(target)
                 )
+            self.frames[key] = frame
             inner = QVBoxLayout(frame)
             inner.setContentsMargins(14, 12, 14, 12)
             inner.setSpacing(2)
@@ -96,9 +109,26 @@ class OverviewPage(QWidget):
         layout.addWidget(self.events, 1)
 
     # ------------------------------------------------------------------
+    def _fill_card(self, key: str, count: int) -> None:
+        """Kachel hervorheben, solange es etwas anzuzeigen gibt."""
+        frame = self.frames.get(key)
+        fill = CARD_FILLS.get(key)
+        if frame is None:
+            return
+        if count <= 0 or fill is None:
+            frame.setStyleSheet("")
+            return
+        background, border, text = fill
+        frame.setStyleSheet(
+            "QFrame#Card { background: %s; border: 1px solid %s;"
+            " border-radius: 10px; }"
+            " QLabel { background: transparent; color: %s; }"
+            % (background, border, text)
+        )
+
+    # ------------------------------------------------------------------
     def refresh(self) -> None:
         store = self.window.store
-        jobs = store.job_counts()
         applications = store.application_counts()
         waiting = (
             applications.get("gesendet", 0)
@@ -109,8 +139,14 @@ class OverviewPage(QWidget):
         unread = store.unseen_total()
         # «Neue Stellen» meint die beim letzten Lauf gefundenen Anzeigen -
         # der Status «neu» ist nach der Auswertung meist schon weiter.
-        self.values["neu"].setText(str(store.newest_job_count()))
-        self.values["passend"].setText(str(jobs.get("passend", 0)))
+        newest = store.newest_job_count()
+        # «Passend» folgt der Trefferquote - dieselbe Regel wie die Liste unter
+        # dem Filter «Passend»; der gespeicherte Status allein zählt nicht.
+        passend = len(passende_jobs(store.list_jobs(), self.window.settings))
+        self.values["neu"].setText(str(newest))
+        self.values["passend"].setText(str(passend))
+        self._fill_card("neu", newest)
+        self._fill_card("passend", passend)
         self.values["entwurf"].setText(str(applications.get("entwurf", 0)))
         self.values["wartet"].setText(str(waiting))
         self.values["antwort"].setText(str(unread))

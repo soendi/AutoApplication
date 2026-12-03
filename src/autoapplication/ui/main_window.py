@@ -333,6 +333,11 @@ class MainWindow(QMainWindow):
         self.jobs.show_new_jobs()
         self.show_page("jobs")
 
+    def show_passend_jobs(self) -> None:
+        """Aus der Übersicht zu den passenden Stellen wechseln."""
+        self.jobs.show_passend_jobs()
+        self.show_page("jobs")
+
     def reload_settings(self) -> None:
         self.settings_page.load()
         self._setup_tray_visibility()

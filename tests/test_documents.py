@@ -306,6 +306,68 @@ def test_template_prints_city_only_once() -> None:
     assert [item.text for item in flow if item.text] == ["Muster AG", "Balgach"]
 
 
+def _anschreiben(absaetze: int) -> str:
+    """Brief mit vielen Absaetzen; der letzte Satz dient als Marke."""
+    text = "Sehr geehrte Damen und Herren\n\n"
+    for index in range(absaetze):
+        text += (
+            f"Absatz {index + 1}: In meiner Zeit in der Disposition habe ich "
+            "Sendungen geplant, Zollpapiere geprueft und die Termine mit den "
+            "Fahrern abgestimmt, damit jede Lieferung puenktlich ankommt.\n\n"
+        )
+    return text + "Freundliche Gr\xfcsse\nMax Muster"
+
+
+def _seiten(data: bytes) -> int:
+    return data.count(b"/Type /Page ")
+
+
+def test_long_cover_letter_still_fits_on_one_page(tmp_path) -> None:
+    from autoapplication.core.documents import DEFAULT_LETTER_TEMPLATE
+
+    template = tmp_path / "standard.txt"
+    template.write_text(DEFAULT_LETTER_TEMPLATE, encoding="utf-8")
+    path = write_cover_letter(
+        {"vorname": "Max", "nachname": "Muster", "wohnort": "Balgach"},
+        "Lagermitarbeiter",
+        "Muster Logistik AG",
+        _anschreiben(10),
+        city="Balgach",
+        street="Bahnhofstrasse 12",
+        zip_code="9436",
+        folder=tmp_path / "out",
+        day=date(2026, 11, 19),
+        template=template,
+    )
+    data = path.read_bytes()
+    assert _seiten(data) == 1
+    # Der Text bleibt ganz: erster und letzter Absatz stehen im PDF.
+    assert b"Absatz 1:" in data
+    assert b"Absatz 10:" in data
+    assert b"Max Muster" in data
+
+
+def test_very_long_cover_letter_is_not_cut(tmp_path) -> None:
+    from autoapplication.core.documents import DEFAULT_LETTER_TEMPLATE
+
+    template = tmp_path / "standard.txt"
+    template.write_text(DEFAULT_LETTER_TEMPLATE, encoding="utf-8")
+    path = write_cover_letter(
+        {"vorname": "Max", "nachname": "Muster", "wohnort": "Balgach"},
+        "Lagermitarbeiter",
+        "Muster Logistik AG",
+        _anschreiben(60),
+        city="Balgach",
+        folder=tmp_path / "out",
+        day=date(2026, 11, 19),
+        template=template,
+    )
+    data = path.read_bytes()
+    # Zu viel Text wird nicht abgeschnitten; dann bleiben mehrere Seiten.
+    assert _seiten(data) > 1
+    assert b"Absatz 60:" in data
+
+
 def test_missing_address_placeholders_are_reported(tmp_path) -> None:
     from autoapplication.core.documents import missing_address_placeholders
 
