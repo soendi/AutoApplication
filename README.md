@@ -1,4 +1,4 @@
-# AutoApplication 1.0.43
+# AutoApplication 1.0.44
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -73,6 +73,10 @@ stillen Updates.
    Der Knopf „E-Mail-Eingang jetzt prüfen“ stösst den Abgleich sofort an, und
    unter „Anschreiben anzeigen“ steht die Kennung der Bewerbung zum Nachschauen;
    im Protokoll steht bei jeder Antwort, wodurch sie zugeordnet wurde.
+   Ein Rechtsklick auf eine Zeile bietet **Bewerbung löschen**: Der Eintrag
+   verschwindet samt seinen Antworten aus den Bewerbungen, und die Stelle steht
+   wieder in der Stellenliste – unter **Passend** oder **Nicht passend**, je
+   nach Trefferquote. So lässt sie sich erneut bewerben.
 7. **Nachfassen.** Ohne Antwort nach 14 Tagen zeigt die Übersicht die
    Bewerbung als fällig; auf Klick entsteht die Nachfrage nach Vorlage – einmal
    je Bewerbung. Vor dem Entwurf erscheint dasselbe Prüffenster wie bei der
@@ -110,9 +114,13 @@ Start einmal neu bewertet. Ohne Stichworte im Profil gilt weiter die
 Vorlagenpassung. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekommen
 sind – also alles, was der jüngste Suchlauf neu gefunden hat, auch wenn es
 inzwischen schon als passend oder allgemein abgelegt ist. Ältere Zeilen
-bleiben unter **Alle** sichtbar. Der Punkt **Nicht passend** zeigt alle
-Anzeigen, deren Trefferquote unter der Einstellung **Mindestens
-Trefferquote** liegt – bei 15 % also alles von 0 % bis 14 %. Das **F** steht
+bleiben unter **Alle** sichtbar. Die Punkte **Passend** und **Nicht passend**
+nennen die Schwelle aus den Einstellungen: bei 15 % heisst der eine **Passend
+(15%+)**, der andere **Nicht passend (-14%)** und zeigt alle Anzeigen von 0 %
+bis 14 %. Eine Stelle, für die eine Bewerbung vorbereitet wurde, steht nur
+noch unter **Beworben** (später **Zusage**) und **Alle** – unter **Neu**,
+**Passend** und **Nicht passend** erscheint sie nicht mehr, damit sie sich
+nicht ein zweites Mal bearbeiten lässt. Das **F** steht
 auch dann, wenn das
 Formular nicht auf der Anzeige selbst liegt, sondern auf einer eingebetteten
 Seite des Arbeitgebers oder hinter «Jetzt bewerben». Die Suchzeile darüber
@@ -161,7 +169,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.43-Setup.exe` von der
+`AutoApplication-1.0.44-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

@@ -448,6 +448,40 @@ class Pipeline:
             self.store.log("stelle", f"Passung neu bewertet: {changed} Stellen")
         return changed
 
+    def fit_status(self, row: dict[str, Any]) -> str:
+        """Status einer nicht beworbenen Stelle nach der Trefferquote."""
+        fit = personal_fit_detail(
+            row,
+            self.settings.interests(),
+            self.settings.skills(),
+            self.settings.core_interests(),
+            self.settings.core_skills(),
+        )[0]
+        if fit is None:
+            return "neu"
+        threshold = int(self.settings.number("matching.min_percent", 50))
+        return "passend" if fit >= threshold else "allgemein"
+
+    def delete_application(self, application_id: int) -> None:
+        """Bewerbung loeschen; die Stelle steht danach wieder in der Liste.
+
+        Der Status der Stelle wird neu aus der Trefferquote gesetzt, damit sie
+        wie vor der Bewerbung unter «Passend» oder «Nicht passend» erscheint
+        und sich erneut vorbereiten laesst.
+        """
+        application = self.store.get_application(application_id)
+        if application is None:
+            raise ValueError("Bewerbung nicht gefunden.")
+        job_id = self.store.delete_application(application_id)
+        row = self.store.get_job(job_id) if job_id else None
+        if row:
+            self.store.update_job(job_id, status=self.fit_status(row))
+        self.store.log(
+            "bewerbung",
+            f"Bewerbung gelöscht: {application.get('company') or ''} "
+            f"({application.get('title') or ''})",
+        )
+
     # ------------------------------------------------------------------
     # Vorlagen und Verbindungen
     # ------------------------------------------------------------------
@@ -1620,7 +1654,8 @@ class Pipeline:
         except Exception as exc:  # noqa: BLE001 - Prüfung ist ein Zusatz
             log.warning("Rechtschreibprüfung fehlgeschlagen: %s", exc)
             return text
-        return str(corrected or "").strip() or text
+        # Im geprüften Text steht nie ein «ß», sondern immer «ss».
+        return str(corrected or "").replace("ß", "ss").strip() or text
 
     def create_draft(
         self,

@@ -35,6 +35,21 @@ def test_old_form_results_are_checked_again(tmp_path) -> None:
     assert again.meta_get("form_check_version") == FORM_CHECK_VERSION
 
 
+def test_deleted_application_takes_its_replies_with_it(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    job = _job()
+    store.upsert_job(job, now=now_iso())
+    app_id = store.add_application(job.id, "spedition", "Betreff", "Text")
+    store.add_reply(
+        app_id, "<1@example.ch>", "2026-12-01T08:00:00", "a@b.ch", "Betreff", "info", "Text"
+    )
+    assert store.replies_for(app_id)
+    assert store.delete_application(app_id) == job.id
+    assert store.get_application(app_id) is None
+    assert store.replies_for(app_id) == []
+    assert store.delete_application(app_id) == ""
+
+
 def test_jobs_for_expiry_check_starts_with_the_oldest(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     for number, published in (

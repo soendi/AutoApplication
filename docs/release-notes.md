@@ -1,3 +1,33 @@
+## AutoApplication 1.0.44
+
+Bewerbungen lassen sich wieder löschen, beworbene Stellen bleiben aus den
+Suchfiltern draussen, und der Brief bekommt nur noch eine Grussformel.
+
+### Neu
+
+- **Bewerbung löschen.** Rechtsklick auf eine Zeile im Tab **Bewerbungen**
+  bietet **Bewerbung löschen**. Der Eintrag verschwindet samt seinen Antworten,
+  und die Stelle steht wieder in der Stellenliste – unter **Passend** oder
+  **Nicht passend**, je nach Trefferquote. So lässt sie sich erneut bewerben.
+- **Schwelle im Filter sichtbar.** Die Punkte nennen die eingestellte
+  Trefferquote: Bei 15 % heisst der eine **Passend (15%+)**, der andere
+  **Nicht passend (-14%)** und zeigt alle Anzeigen von 0 % bis 14 %.
+- **Beworbene Stellen nur noch unter «Beworben» und «Alle».** Nach dem
+  Vorbereiten einer Bewerbung erscheint die Stelle nicht mehr unter **Neu**,
+  **Passend** oder **Nicht passend**; eine zweite Bewerbung auf dieselbe
+  Anzeige ist damit ausgeschlossen.
+
+### Behoben
+
+- **Nur eine Grussformel im Anschreiben.** Schlusszeilen wie «Herzliche
+  Grüsse», «Mit herzlichen Grüssen», «Freundlicher Gruss» oder von der KI fett
+  gesetzte Formen wurden nicht als Schlussformel erkannt und standen zusätzlich
+  zur Grussformel der Briefvorlage im Brief. Jetzt wird jede gängige Form
+  erkannt, und der Brief endet mit genau einer Grussformel und dem Namen.
+- **Kein «ß» in geprüften Texten.** Die Rechtschreibprüfung schreibt «ss» statt
+  «ß»; der Prompt verlangt nur diese eine Änderung, und der geprüfte Text wird
+  zusätzlich im Code bereinigt.
+
 ## AutoApplication 1.0.43
 
 Der Statusfilter der Stellenliste ist kürzer und richtet sich bei «Nicht

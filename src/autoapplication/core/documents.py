@@ -188,12 +188,39 @@ _CLOSINGS = (
     "mit besten grüssen",
     "beste grüsse",
     "hochachtungsvoll",
+    "freundlich grüsst",
+    "ich grüsse",
 )
+
+# Schlussformeln wie «Herzliche Grüsse» oder «Mit den besten Grüssen» lassen
+# sich nicht vollständig aufzählen; Adjektiv und Grusswort stehen deshalb als
+# Muster. Der Name darf in derselben Zeile folgen.
+_CLOSING_WORDS = re.compile(
+    r"^(?:mit\s+)?(?:den\s+|dem\s+|der\s+|aller\s+)*"
+    r"(?:(?:besten|beste|bester|freundlichen|freundliche|freundlicher|"
+    r"freundliches|freundlichem|herzlichen|herzliche|herzlicher|lieben|"
+    r"liebe|lieber|vielen|viele|schönsten|schöne|sonnigen|sonnige|"
+    r"herzlichsten|allerbesten|allerbeste|kollegialen|kollegiale)\s+)?"
+    r"(?:grüssen|grüßen|grüsse|gruss|gruß)(?=$|[\s,.;:!?–—-])"
+)
+
+# Markdown-Betonung und Anfuehrungszeichen, die eine KI gelegentlich setzt.
+_MARKUP_CHARS = "*_#\"'«»„“”‚‘’"
+
+
+def _plain_line(line: str) -> str:
+    """Zeile ohne Betonungszeichen, Anfuehrungszeichen und Satzzeichen."""
+    text = re.sub(r"\s+", " ", line).strip().strip(_MARKUP_CHARS).strip()
+    return text.strip(" .,;:!?–—-").strip()
 
 
 def _is_closing(line: str) -> bool:
-    lowered = re.sub(r"\s+", " ", line).strip().lower()
-    return any(lowered.startswith(opening) for opening in _CLOSINGS)
+    lowered = _plain_line(line).lower()
+    if not lowered:
+        return False
+    if lowered.startswith(_CLOSINGS):
+        return True
+    return bool(_CLOSING_WORDS.match(lowered))
 
 
 def split_signature(letter: str) -> tuple[list[str], str]:
@@ -220,7 +247,7 @@ def split_signature(letter: str) -> tuple[list[str], str]:
         preceding = "\n".join(lines[:position]).strip()
         if preceding:
             body.append(preceding)
-        closing = lines[position].strip()
+        closing = _plain_line(lines[position])
         break
     return body, closing or "Freundliche Grüsse"
 

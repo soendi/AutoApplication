@@ -44,6 +44,9 @@ STATUS_LABELS = {
     "zusage": "Zusage (Stelle)",
 }
 
+# Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle».
+APPLIED_STATUSES = {"beworben", "zusage"}
+
 COLUMNS = (
     "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
@@ -410,7 +413,19 @@ class JobsPage(QWidget):
             pass
         self.refresh()
 
+    def _show_fit_threshold(self) -> None:
+        """Die Schwelle aus den Einstellungen an den beiden Punkten zeigen."""
+        threshold = int(self.window.settings.number("matching.min_percent", 50))
+        below = max(threshold - 1, 0)
+        index = self.status.findData("nicht_passend")
+        if index >= 0:
+            self.status.setItemText(index, f"Nicht passend (-{below}%)")
+        index = self.status.findData("passend")
+        if index >= 0:
+            self.status.setItemText(index, f"Passend ({threshold}%+)")
+
     def refresh(self) -> None:
+        self._show_fit_threshold()
         status = self.status.currentData() or None
         # «Neu» meint die zuletzt hinzugekommenen Anzeigen: alles, was der
         # jüngste Suchlauf gefunden hat - auch wenn die Stelle inzwischen
@@ -427,6 +442,14 @@ class JobsPage(QWidget):
         )
         if status == "neu" and not newest:
             jobs = []
+        if status in {"neu", "nicht_passend"}:
+            # Eine bewerbene Stelle erscheint nur noch unter «Beworben», «Zusage»
+            # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
+            jobs = [
+                job
+                for job in jobs
+                if str(job.get("status") or "") not in APPLIED_STATUSES
+            ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
         if self.hide_brokers.isChecked():

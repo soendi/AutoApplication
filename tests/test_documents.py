@@ -196,6 +196,33 @@ def test_template_without_text_placeholder_keeps_the_letter_body() -> None:
     assert "Freundliche Grüsse" not in joined
 
 
+def test_letter_prints_a_single_closing_for_any_wording() -> None:
+    from autoapplication.core.documents import DEFAULT_LETTER_TEMPLATE
+
+    for closing in (
+        "Freundliche Grüsse",
+        "**Freundliche Grüsse**",
+        "Herzliche Grüsse",
+        "Mit herzlichen Grüssen, Max Muster",
+        "Mit den besten Grüssen",
+        "Freundlicher Gruss",
+        "Ich grüsse Sie herzlich",
+    ):
+        flow = template_flow(
+            DEFAULT_LETTER_TEMPLATE,
+            {
+                "vorname": "Max",
+                "nachname": "Muster",
+                "text": "Sehr geehrte Damen und Herren\n\nIch bewerbe mich.\n\n"
+                f"{closing}\nMax Muster",
+            },
+        )
+        joined = " ".join(item.text for item in flow)
+        greetings = joined.count("Grüss") + joined.count("Gruss")
+        assert greetings == 1, (closing, joined)
+        assert "Ich bewerbe mich." in joined
+
+
 def test_parse_date_variants() -> None:
     assert parse_date("2026-11-18").isoformat() == "2026-11-18"
     assert parse_date("18.11.2026").isoformat() == "2026-11-18"

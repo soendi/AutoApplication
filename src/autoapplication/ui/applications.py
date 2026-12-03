@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QHeaderView,
     QLabel,
+    QMenu,
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
@@ -201,6 +202,12 @@ class ApplicationSection(QWidget):
         self.table.itemSelectionChanged.connect(lambda: page.set_current(self))
         self.table.cellDoubleClicked.connect(
             lambda row, _column: page.open_row(self, row)
+        )
+        # Rechtsklick auf eine Zeile: Bewerbung löschen und die Stelle wieder
+        # in die Stellenliste geben.
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(
+            lambda position: page.show_context_menu(self, position)
         )
         layout.addWidget(self.table, 1)
 
@@ -411,6 +418,45 @@ class ApplicationsPage(QWidget):
         )
 
     # ------------------------------------------------------------------
+    def show_context_menu(
+        self, section: ApplicationSection, position: Any
+    ) -> None:
+        """Rechtsklick-Menü einer Bewerbungszeile."""
+        index = section.table.indexAt(position)
+        if not index.isValid():
+            return
+        section.table.setCurrentCell(index.row(), TITLE_COLUMN)
+        self._set_current(section)
+        application = self._selected()
+        if application is None:
+            return
+        menu = QMenu(self)
+        delete = menu.addAction("Bewerbung löschen")
+        delete.setToolTip(
+            "Eintrag aus den Bewerbungen entfernen; die Stelle erscheint "
+            "danach wieder in der Stellenliste."
+        )
+        chosen = menu.exec(section.table.viewport().mapToGlobal(position))
+        if chosen is delete:
+            self.delete_application(application)
+
+    def delete_application(self, application: dict[str, Any]) -> None:
+        """Bewerbung löschen und die Stelle wieder freigeben."""
+        company = str(application.get("company") or "diese Firma")
+        answer = QMessageBox.question(
+            self,
+            "Bewerbung löschen",
+            f"Bewerbung bei {company} löschen?\n\n"
+            "Der Eintrag verschwindet aus den Bewerbungen, und die Stelle "
+            "steht wieder in der Stellenliste – Sie können sich erneut "
+            "darauf bewerben.",
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        self.window.pipeline.delete_application(int(application["id"]))
+        self.refresh()
+        self.window.refresh_all()
+
     def open_row(self, section: ApplicationSection, row: int) -> None:
         """Doppelklick je Tabelle: eigene Mail, Antworten oder Absage."""
         section.table.setCurrentCell(row, TITLE_COLUMN)

@@ -599,6 +599,21 @@ def test_create_draft_uses_edited_text(tmp_path) -> None:
     assert stored["body"].startswith("Sehr geehrte Frau Meier")
 
 
+def test_deleted_application_puts_the_job_back(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path)
+    pipeline.run_search()
+    pipeline.draft_preview(MATCHING.id)
+    application_id = pipeline.create_draft(MATCHING.id)
+    assert store.get_job(MATCHING.id)["status"] == "beworben"
+    pipeline.delete_application(application_id)
+    assert store.get_application(application_id) is None
+    assert store.list_applications() == []
+    # Die Stelle ist wieder frei und laesst sich erneut vorbereiten.
+    assert store.get_job(MATCHING.id)["status"] in {"passend", "allgemein", "neu"}
+    preview = pipeline.draft_preview(MATCHING.id)
+    assert preview["subject"] and preview["body"]
+
+
 def test_proofread_uses_the_ai(tmp_path) -> None:
     class CorrectingAI(FakeAI):
         def proofread(self, text: str) -> str:
@@ -607,6 +622,17 @@ def test_proofread_uses_the_ai(tmp_path) -> None:
     pipeline, _store, _outlook, _ = _pipeline(tmp_path, ai=CorrectingAI())
     assert pipeline.proofread_available() is True
     assert pipeline.proofread("Hallo Welt") == "Hallo Welt"
+
+
+def test_proofread_writes_ss_instead_of_eszett(tmp_path) -> None:
+    class EszettAI(FakeAI):
+        def proofread(self, text: str) -> str:
+            return "Grüße aus Straßburg"
+
+    pipeline, _store, _outlook, _ = _pipeline(tmp_path, ai=EszettAI())
+    checked = pipeline.proofread("Grüsse aus Strassburg")
+    assert checked == "Grüsse aus Strassburg"
+    assert "ß" not in checked
 
 
 def test_proofread_without_ai_keeps_the_text(tmp_path) -> None:

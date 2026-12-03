@@ -547,6 +547,18 @@ class Store:
             ).fetchone()
         return dict(row) if row else None
 
+    def delete_application(self, app_id: int) -> str:
+        """Bewerbung samt ihren Antworten loeschen; liefert die Stellen-Kennung."""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT job_id FROM applications WHERE id = ?", (app_id,)
+            ).fetchone()
+            if row is None:
+                return ""
+            db.execute("DELETE FROM replies WHERE application_id = ?", (app_id,))
+            db.execute("DELETE FROM applications WHERE id = ?", (app_id,))
+        return str(row[0] or "")
+
     def application_by_tracking(self, tracking: str) -> dict[str, Any] | None:
         """Bewerbung anhand der in der Mail mitgereisten Kennung finden."""
         code = (tracking or "").strip()

@@ -708,11 +708,15 @@ class AiClient:
         system = (
             "Du korrigierst deutsche Texte: Rechtschreibung, Grammatik und "
             "Zeichensetzung. Inhalt, Anrede, Namen, Zahlen und der Aufbau mit "
-            "Zeilenumbrüchen bleiben unverändert. Antworte nur mit dem "
-            "korrigierten Text, ohne Kommentar und ohne Anführungszeichen."
+            "Zeilenumbrüchen bleiben unverändert. Schreibe nie «ß», sondern "
+            "immer «ss»: Es ändert sich nur diese Schreibweise, sonst nichts. "
+            "Antworte nur mit dem korrigierten Text, ohne Kommentar und ohne "
+            "Anführungszeichen."
         )
         corrected = self._chat(system, value, temperature=0.0).strip()
-        return corrected or text
+        # Sicherheitsnetz: auch wenn das Modell ein «ß» liefert, steht im Text
+        # ausschliesslich «ss».
+        return corrected.replace("ß", "ss") or text
 
     def write_application(
         self,
