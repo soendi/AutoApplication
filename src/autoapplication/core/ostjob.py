@@ -37,6 +37,8 @@ log = logging.getLogger(__name__)
 
 BASE = "https://api.ostjob.ch/frontend"
 SEARCH_PATH = "/vacancy/search"
+# Eine einzelne Anzeige; die Antwort schreibt die Felder snake_case.
+DETAIL_PATH = "/vacancy/{source_id}"
 WEB_BASE = "https://www.ostjob.ch"
 HEADERS = {
     "Accept": "application/json, text/plain, */*",
@@ -110,6 +112,16 @@ def web_url(source_id: str | int, title: str = "") -> str:
     return f"{WEB_BASE}/job/{source_id}"
 
 
+def _pick(item: dict[str, Any], *names: str) -> Any:
+    """Erster gesetzter Wert - die Suche schreibt camelCase, die Detailantwort
+    snake_case; beide Wege lesen dieselben Angaben."""
+    for name in names:
+        value = item.get(name)
+        if value is not None and value != "":
+            return value
+    return ""
+
+
 def _as_int(value: Any) -> int:
     try:
         return int(float(value))
@@ -132,8 +144,14 @@ def _first_coordinate(item: dict[str, Any]) -> tuple[float | None, float | None]
 
 def _street(company: dict[str, Any], item: dict[str, Any]) -> str:
     """Strasse samt Hausnummer der Firma, wie sie das Portal mitgibt."""
-    street = str(item.get("workplaceStreet") or company.get("street") or "").strip()
-    number = str(company.get("houseNumber") or "").strip()
+    street = str(
+        _pick(item, "workplaceStreet", "workplace_street")
+        or company.get("street")
+        or ""
+    ).strip()
+    number = str(
+        company.get("houseNumber") or company.get("house_number") or ""
+    ).strip()
     if street and number and number not in street.split():
         return f"{street} {number}"
     return street
@@ -153,60 +171,93 @@ def parse_vacancy(
         distance = haversine_km(home[0], home[1], lat, lng)
 
     parts = [
-        strip_html(item.get("aiSummary")),
-        strip_html(item.get("activity")),
-        strip_html(item.get("requirements")),
-        strip_html(item.get("offer")),
+        strip_html(_pick(item, "aiSummary", "ai_summary")),
+        strip_html(_pick(item, "activity")),
+        strip_html(_pick(item, "requirements")),
+        strip_html(_pick(item, "offer")),
     ]
     description = "\n\n".join(part for part in parts if part).strip()
     if not description:
-        description = strip_html(item.get("companyDescription"))
+        description = strip_html(
+            _pick(item, "companyDescription", "company_description")
+        )
 
-    cantons = item.get("cantons") or []
+    cantons = _pick(item, "cantons", "canton") or []
     canton = ", ".join(str(part) for part in cantons if part) if isinstance(cantons, list) else str(cantons)
-    contact_block = "\n".join(
-        strip_html(item.get(key))
-        for key in ("contact", "applicationContact", "companyDescription")
-        if item.get(key)
-    )
+    contact_parts: list[str] = []
+    for key in (
+        "contact",
+        "applicationContact",
+        "application_contact",
+        "companyDescription",
+        "company_description",
+    ):
+        value = _pick(item, key)
+        if value:
+            contact_parts.append(strip_html(value))
+    contact_block = "\n".join(contact_parts)
     contact_email = ""
     for candidate in emails(contact_block):
         contact_email = candidate
         break
 
-    published = (
-        item.get("dateFirstPublished")
-        or item.get("dateActualization")
-        or item.get("updatedAt")
-        or ""
+    published = _pick(
+        item,
+        "dateFirstPublished",
+        "date_first_published",
+        "dateActualization",
+        "date_actualization",
+        "updatedAt",
+        "updated_at",
     )
     parsed = parse_date(str(published))
     if parsed is None:
         parsed = date.today()
-    title = strip_html(item.get("title")) or "Ohne Titel"
+    title = strip_html(_pick(item, "title")) or "Ohne Titel"
+    keywords = split_terms(_pick(item, "keywords"))
+    if not keywords:
+        # Die Detailantwort nennt statt Stichworten die Kategorien.
+        categories = item.get("categories") or []
+        if isinstance(categories, list):
+            keywords = [
+                strip_html(entry.get("title"))
+                for entry in categories
+                if isinstance(entry, dict) and entry.get("title")
+            ]
 
     return Job(
         id=f"ostjob:{source_id}",
         source="ostjob",
         source_id=source_id,
         title=title,
-        company=str(company.get("name") or item.get("companyName") or "").strip(),
-        city=str(item.get("workplaceCity") or company.get("city") or "").strip(),
-        zip=str(item.get("workplaceZip") or company.get("zip") or "").strip(),
+        company=str(_pick(item, "companyName", "company_name") or company.get("name") or "").strip(),
+        city=str(_pick(item, "workplaceCity", "workplace_city") or company.get("city") or "").strip(),
+        zip=str(_pick(item, "workplaceZip", "workplace_zip") or company.get("zip") or "").strip(),
         street=_street(company, item),
         canton=canton,
-        workload=format_workload(item.get("typeValueMin"), item.get("typeValueMax")),
-        workload_min=_as_int(item.get("typeValueMin")),
-        workload_max=_as_int(item.get("typeValueMax")),
+        workload=format_workload(
+            _pick(item, "typeValueMin", "type_value_min"),
+            _pick(item, "typeValueMax", "type_value_max"),
+        ),
+        workload_min=_as_int(_pick(item, "typeValueMin", "type_value_min")),
+        workload_max=_as_int(_pick(item, "typeValueMax", "type_value_max")),
         url=web_url(source_id, title),
-        apply_url=str(item.get("urlApplication") or "").strip(),
+        apply_url=str(
+            _pick(
+                item,
+                "urlApplication",
+                "url_application",
+                "urlDescription",
+                "url_description",
+            )
+        ).strip(),
         contact_email=contact_email,
         contact_name=contact_person(contact_block) or contact_name(contact_block),
         published=parsed.isoformat(),
         description=description,
-        keywords=split_terms(item.get("keywords")),
+        keywords=keywords,
         distance_km=distance,
-        home_office=bool(item.get("homeOffice")),
+        home_office=bool(_pick(item, "homeOffice", "home_office")),
         raw=item,
     )
 
@@ -236,6 +287,30 @@ class OstjobClient:
             raise OstjobError("ostjob.ch lieferte keine verwertbare Antwort.") from exc
         if not isinstance(payload, dict):
             raise OstjobError("ostjob.ch lieferte ein unerwartetes Format.")
+        return payload
+
+    def vacancy(self, source_id: str | int) -> dict[str, Any]:
+        """Eine einzelne Anzeige samt Beschreibung und Kontaktblock holen."""
+        key = str(source_id or "").strip()
+        if not key.isdigit():
+            raise OstjobError("Diese Anzeige hat beim Portal keine Nummer.")
+        url = f"{BASE}{DETAIL_PATH.format(source_id=key)}"
+        try:
+            raw = self.fetch(url, self.timeout)
+        except urllib.error.HTTPError as exc:
+            if exc.code in (404, 410):
+                raise OstjobError(
+                    "Die Anzeige ist beim Portal nicht mehr vorhanden."
+                ) from exc
+            raise OstjobError(f"ostjob.ch antwortet mit Fehler {exc.code}.") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise OstjobError(f"ostjob.ch ist nicht erreichbar: {exc}") from exc
+        try:
+            payload = json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError as exc:
+            raise OstjobError("ostjob.ch lieferte keine verwertbare Antwort.") from exc
+        if not isinstance(payload, dict) or not payload.get("id"):
+            raise OstjobError("Die Anzeige liess sich nicht lesen.")
         return payload
 
     def vacancies(

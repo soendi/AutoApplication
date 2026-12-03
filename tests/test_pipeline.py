@@ -1545,3 +1545,57 @@ def test_startup_reclassifies_old_status_by_fit(tmp_path) -> None:
 
     # Kein Interesse in der Anzeige: die Zeile gilt nicht mehr als passend.
     assert store.get_job(job.id)["status"] == "allgemein"
+
+
+class DetailOstjob:
+    """Antwort auf den Einzelabruf einer Anzeige."""
+
+    def __init__(self, item: dict) -> None:
+        self.item = item
+        self.calls: list[str] = []
+
+    def vacancy(self, source_id: str) -> dict:
+        self.calls.append(str(source_id))
+        return self.item
+
+    def vacancies(self, query, home=None):
+        return [], 1
+
+
+def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = "alt@muster.ch"
+    old.contact_name = "Herr Alt"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    detail = {
+        "id": 7,
+        "title": "Neuer Titel",
+        "workplace_zip": "9000",
+        "workplace_city": "St. Gallen",
+        "company": {"name": "Neue Firma AG", "street": "Bahnhofstrasse", "house_number": "7"},
+        "activity": "<p>Neue Beschreibung mit Zoll</p>",
+        "contact": "Herr Neu<br />neu@firma.ch",
+        "type_value_min": 80,
+        "type_value_max": 100,
+        "date_first_published": "2026-12-01",
+    }
+    client = DetailOstjob(detail)
+    pipeline._ostjob = client
+
+    message = pipeline.refresh_job("ostjob:7")
+
+    assert client.calls == ["7"]
+    row = store.get_job("ostjob:7")
+    assert row["title"] == "Neuer Titel"
+    assert row["company"] == "Neue Firma AG"
+    assert row["city"] == "St. Gallen"
+    assert row["zip"] == "9000"
+    assert row["street"] == "Bahnhofstrasse 7"
+    assert row["workload"] == "80-100 %"
+    assert row["published"] == "2026-12-01"
+    assert "Neue Beschreibung mit Zoll" in row["description"]
+    assert row["contact_email"] == "neu@firma.ch"
+    assert row["contact_name"] == "Herr Neu"
+    assert row["status"] in {"passend", "allgemein", "ohne_passung"}
+    assert "Neuer Titel" in message

@@ -1,3 +1,25 @@
+## AutoApplication 1.0.47
+
+Eine einzelne Stelle lässt sich per Rechtsklick neu aus dem Internet holen.
+
+### Neu
+
+- **Daten einer Anzeige neu abrufen.** Ein **Rechtsklick** auf eine Zeile der
+  Stellenübersicht bietet **Daten neu aus dem Internet holen**. AutoApplication
+  liest die Anzeige noch einmal bei ostjob.ch und ersetzt Titel, Firma, Ort,
+  PLZ, Strasse, Kanton, Pensum, Datum, Beschreibung, Stichworte und Kontakt
+  durch die neuen Angaben – auch dann, wenn die neue Fassung kürzer ist. Was
+  die Antwort nicht enthält, bleibt stehen; der Arbeitsweg wird nur neu
+  berechnet, wenn die Koordinaten mitkommen. **Beworben**, **Zusage** und
+  **Ignoriert** bleiben erhalten, jeder andere Status wird aus der Passung neu
+  bestimmt; das Bewerbungsformular prüft der nächste Lauf erneut.
+
+### Geändert
+
+- **Eine Regel für «Passend».** Suchlauf und Neuabruf beurteilen eine Anzeige
+  mit derselben Funktion. Der Status fällt damit in beiden Fällen gleich aus,
+  und die Begründung nennt wie bisher Vorlage und Trefferquote.
+
 ## AutoApplication 1.0.46
 
 «Passend» folgt der Trefferquote, der Brief enthält denselben Text wie die

@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import re
 import urllib.error
@@ -35,7 +36,13 @@ from .documents import collect, missing_address_placeholders, write_cover_letter
 from .imap_mail import GmailImapClient, ImapError
 from .matching import personal_fit_detail
 from .models import Job
-from .ostjob import OstjobClient, OstjobError, search_jobs
+from .ostjob import (
+    OstjobClient,
+    OstjobError,
+    home_coordinates,
+    parse_vacancy,
+    search_jobs,
+)
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
 from .store import Store
 from .templates import (
@@ -1438,10 +1445,6 @@ class Pipeline:
 
         summary.found = len(jobs)
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
-        interests = self.settings.interests()
-        skills = self.settings.skills()
-        core_interests = self.settings.core_interests()
-        core_skills = self.settings.core_skills()
         min_percent = int(self.settings.number("matching.min_percent", 50))
         # Formularpruefung kostet je Stelle eine Seite; je Lauf begrenzt.
         # Beim vollen Lauf (Doppelklick auf «neu suchen») entfaellt die Grenze.
@@ -1502,42 +1505,18 @@ class Pipeline:
             if self.store.application_by_job(job.id) is not None:
                 continue
 
-            keywords = self._ai.keywords(job, terms)
-            template, score, matches = choose_template(
-                templates, job, keywords, min_score
+            status, detail, label = self._classify_job(
+                job, templates, terms, min_score, min_percent
             )
-            self.store.set_job_analysis(
-                job.id, score, template.id if template else "", keywords
-            )
-            if template is None:
+            if status == "ohne_passung":
                 summary.skipped += 1
                 if is_new:
                     self.store.update_job(job.id, status="ohne_passung")
                 continue
-
-            # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
-            # Faehigkeiten ab (Trefferquote). Die Briefvorlage bleibt davon
-            # unabhaengig - sie bestimmt nur den Text des Anschreibens.
-            fit = personal_fit_detail(
-                job.to_row(), interests, skills, core_interests, core_skills
-            )[0]
-            if fit is None:
-                # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.
-                passend = bool(matches)
-                measure = f"{score} Stichworte: {', '.join(matches[:4])}" if matches else "keine passenden Stichworte"
-            else:
-                passend = fit >= min_percent
-                measure = f"{fit} % Treffer"
-            if passend:
+            if status == "passend":
                 summary.matched += 1
-                status = "passend"
-                detail = f"{template.name}, {measure}"
-                label = "Passend"
             else:
                 summary.general += 1
-                status = "allgemein"
-                detail = f"{template.name}, {measure}"
-                label = "Allgemein"
             # Entwuerfe entstehen nur noch auf Klick in der Stellenliste,
             # damit zuerst die gefundenen Stellen geprueft werden koennen.
             self.store.update_job(job.id, status=status)
@@ -1547,7 +1526,7 @@ class Pipeline:
             )
             # Die Allgemeine Vorlage greift fast immer; dafuer nicht bei jeder
             # neuen Stelle melden, sonst wird der Hinweis wertlos.
-            if is_new and passend:
+            if is_new and status == "passend":
                 self.notify(
                     "Neue passende Stelle",
                     f"{job.company}: {job.title} – unter Stellen ansehen.",
@@ -1573,6 +1552,138 @@ class Pipeline:
         self.store.meta_set("letzter_lauf", stamp)
         self.store.log("lauf", f"Stellensuche: {summary.as_text()}")
         return summary
+
+    def _classify_job(
+        self,
+        job: Job,
+        templates: list[Template],
+        terms: list[str],
+        min_score: int,
+        min_percent: int,
+    ) -> tuple[str, str, str]:
+        """Status, Begruendung und Beschriftung einer Anzeige bestimmen.
+
+        Legt Stichworte, Punkte und Vorlage in der Ablage ab. Rueckgabe:
+        ``(status, detail, label)`` mit ``status`` aus «passend», «allgemein»
+        oder «ohne_passung» (dann ohne Begruendung).
+        """
+        keywords = self._ai.keywords(job, terms)
+        template, score, matches = choose_template(
+            templates, job, keywords, min_score
+        )
+        self.store.set_job_analysis(
+            job.id, score, template.id if template else "", keywords
+        )
+        if template is None:
+            return "ohne_passung", "", ""
+        # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
+        # Faehigkeiten ab (Trefferquote). Die Briefvorlage bleibt davon
+        # unabhaengig - sie bestimmt nur den Text des Anschreibens.
+        fit = personal_fit_detail(
+            job.to_row(),
+            self.settings.interests(),
+            self.settings.skills(),
+            self.settings.core_interests(),
+            self.settings.core_skills(),
+        )[0]
+        if fit is None:
+            # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.
+            passend = bool(matches)
+            measure = (
+                f"{score} Stichworte: {', '.join(matches[:4])}"
+                if matches
+                else "keine passenden Stichworte"
+            )
+        else:
+            passend = fit >= min_percent
+            measure = f"{fit} % Treffer"
+        detail = f"{template.name}, {measure}"
+        if passend:
+            return "passend", detail, "Passend"
+        return "allgemein", detail, "Allgemein"
+
+    def refresh_job(self, job_id: str) -> str:
+        """Eine gespeicherte Anzeige neu beim Portal holen und ersetzen.
+
+        Jede Angabe, die die Antwort mitbringt, ersetzt die gespeicherte -
+        auch eine kuerzere Beschreibung oder ein neuer Titel. Was die Antwort
+        nicht enthaelt, bleibt stehen; der Arbeitsweg wird nur ersetzt, wenn
+        sich die Koordinaten erneut berechnen lassen. Ein aus der Passung
+        abgeleiteter Status wird neu bestimmt, «beworben», «zugesagt» und
+        «ignoriert» bleiben.
+        """
+        row = self.store.get_job(job_id)
+        if row is None:
+            raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
+        job = Job.from_row(row)
+        if job.source != "ostjob":
+            raise ValueError("Diese Stelle stammt nicht von ostjob.ch.")
+        client = self._ostjob or OstjobClient()
+        item = client.vacancy(job.source_id)
+        fresh = parse_vacancy(item, home_coordinates(self.settings))
+
+        digest = self._digest(fresh)
+        fresh = replace(
+            fresh,
+            id=job.id,
+            title=digest.title or fresh.title,
+            description=digest.description or fresh.description,
+        )
+        # Nur was die Antwort hergibt, ueberschreibt den Datensatz.
+        updates: dict[str, Any] = {
+            key: value
+            for key, value in (
+                ("title", fresh.title),
+                ("company", fresh.company),
+                ("city", fresh.city),
+                ("zip", fresh.zip),
+                ("street", fresh.street),
+                ("canton", fresh.canton),
+                ("workload", fresh.workload),
+                ("url", fresh.url),
+                ("published", fresh.published),
+                ("description", fresh.description),
+                ("contact_email", digest.contact_email),
+                ("contact_name", digest.contact_name),
+            )
+            if value
+        }
+        if fresh.keywords:
+            updates["keywords"] = json.dumps(fresh.keywords, ensure_ascii=False)
+        if fresh.distance_km is not None:
+            updates["distance_km"] = fresh.distance_km
+        updates["raw"] = json.dumps(item, ensure_ascii=False)
+        # Neue Angaben koennen ein Formular bringen oder verschwinden lassen.
+        updates["form_checked"] = 0
+        updates["expiry_checked_at"] = ""
+        updates["expired_at"] = ""
+        self.store.update_job(job.id, **updates)
+
+        templates = self.templates()
+        terms = (
+            vocabulary(templates)
+            + self.settings.skills()
+            + self.settings.interests()
+        )
+        status, detail, _label = self._classify_job(
+            fresh,
+            templates,
+            terms,
+            int(self.settings.number("matching.min_score", 2) or 2),
+            int(self.settings.number("matching.min_percent", 50)),
+        )
+        if str(row.get("status") or "") in {
+            "neu",
+            "passend",
+            "allgemein",
+            "ohne_passung",
+        }:
+            self.store.update_job(job.id, status=status)
+        message = f"«{fresh.title}» bei {fresh.company} neu geladen"
+        if detail:
+            message += f" ({detail})"
+        self.store.log("stelle", message)
+        return message
 
     def draft_preview(self, job_id: str) -> dict[str, Any]:
         """Empfänger, Anrede, Betreff und Text für die Vorschau zusammenstellen.

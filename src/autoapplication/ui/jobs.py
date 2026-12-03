@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QMessageBox,
     QPushButton,
     QTableWidget,
@@ -304,6 +305,12 @@ class JobsPage(QWidget):
         self._view_timer.setInterval(400)
         self._view_timer.timeout.connect(self._save_view_state)
         self._restore_view_state()
+        self.table.setToolTip(
+            "Rechtsklick auf eine Zeile: Angaben der Stelle neu aus dem "
+            "Internet holen."
+        )
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self.show_context_menu)
         self.table.itemSelectionChanged.connect(self._update_buttons)
         self.table.itemChanged.connect(self._item_changed)
         self.table.cellDoubleClicked.connect(lambda *_: self.open_job())
@@ -711,6 +718,27 @@ class JobsPage(QWidget):
         self.ignore_button.setEnabled(checked or (job is not None and job.get("status") not in {"ignoriert", "beworben"}))
 
     # ------------------------------------------------------------------
+    def show_context_menu(self, position: Any) -> None:
+        """Rechtsklick auf eine Zeile: ihre Angaben neu holen."""
+        index = self.table.indexAt(position)
+        if not index.isValid():
+            return
+        self.table.setCurrentCell(index.row(), 2)
+        job = self._selected()
+        if job is None:
+            return
+        menu = QMenu(self)
+        fetch = menu.addAction("Daten neu aus dem Internet holen")
+        fetch.setToolTip(
+            "Die Anzeige erneut bei ostjob.ch abrufen und die gespeicherten "
+            "Angaben - Titel, Firma, Ort, Adresse, Pensum, Beschreibung, "
+            "Kontakt - durch die neuen ersetzen."
+        )
+        chosen = menu.exec(self.table.viewport().mapToGlobal(position))
+        if chosen is not fetch:
+            return
+        self.window.refresh_job(str(job.get("id") or ""))
+
     def prepare(self) -> None:
         job = self._selected()
         if job is None:

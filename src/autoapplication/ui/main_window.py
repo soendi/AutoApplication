@@ -480,6 +480,20 @@ class MainWindow(QMainWindow):
         )
         task.start()
 
+    def refresh_job(self, job_id: str) -> None:
+        """Angaben einer Stelle neu beim Portal holen und die Zeile ersetzen.
+
+        Der Lauf braucht Netz und geht im Hintergrund; die Tabelle wird danach
+        mit den neuen Angaben gefüllt.
+        """
+        if not job_id:
+            return
+        self.run_task(
+            lambda: self.pipeline.refresh_job(job_id),
+            done=lambda message: self.statusBar().showMessage(str(message), 15_000),
+            busy="Anzeige wird neu aus dem Internet geholt …",
+        )
+
     def check_expired(self, job_id: str) -> None:
         """Nach dem Oeffnen einer Stelle nachsehen, ob es sie noch gibt.
 

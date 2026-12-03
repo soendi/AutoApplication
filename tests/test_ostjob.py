@@ -1,10 +1,14 @@
 from __future__ import annotations
 
+import json
+import urllib.error
 from datetime import date, datetime, timezone
 
 from autoapplication.core.config import Settings
 from autoapplication.core.models import Job
 from autoapplication.core.ostjob import (
+    OstjobClient,
+    OstjobError,
     SearchQuery,
     build_url,
     job_matches,
@@ -192,3 +196,72 @@ def test_search_jobs_pages_and_dedupe(tmp_path) -> None:
     assert len(client.queries) == 4  # zwei Begriffe, je zwei Seiten
     assert client.queries[0].page == 1
     assert client.queries[1].page == 2
+
+
+DETAIL = {
+    "id": 1135850,
+    "title": "Chauffeur Kat. CE 100% (m/w/d)",
+    "workplace_zip": "9470",
+    "workplace_city": "Buchs SG",
+    "company": {
+        "id": 38608,
+        "name": "Universal-Job AG",
+        "street": "Bahnhofstrasse",
+        "house_number": "7",
+    },
+    "activity": "<ul><li><p>Baustellen beliefern</p></li></ul>",
+    "requirements": "<p>Führerausweis CE</p>",
+    "contact": (
+        "Herr Luca Biedermann<br />\n"
+        '<a href="mailto:l.biedermann@universaljob.ch">'
+        "l.biedermann@universaljob.ch</a>"
+    ),
+    "url_application": "https://universaljob.ch/de/job-frame/VA-LL3-4HM",
+    "type_value_min": 100,
+    "type_value_max": 100,
+    "date_first_published": "2026-12-03 12:49:02.093173+0100",
+    "home_office": False,
+    "categories": [{"id": 48, "title": "Einkauf, Logistik, Transport, Verkehr"}],
+}
+
+
+def test_parse_vacancy_reads_single_vacancy_answer() -> None:
+    """Die Detailantwort schreibt snake_case - dieselben Angaben kommen an."""
+    job = parse_vacancy(DETAIL)
+    assert job.id == "ostjob:1135850"
+    assert job.title == "Chauffeur Kat. CE 100% (m/w/d)"
+    assert job.company == "Universal-Job AG"
+    assert job.city == "Buchs SG"
+    assert job.zip == "9470"
+    assert job.street == "Bahnhofstrasse 7"
+    assert job.workload_min == 100
+    assert "Baustellen beliefern" in job.description
+    assert "Führerausweis CE" in job.description
+    assert job.contact_email == "l.biedermann@universaljob.ch"
+    assert job.keywords == ["Einkauf, Logistik, Transport, Verkehr"]
+
+
+def test_client_reads_a_single_vacancy() -> None:
+    seen: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        seen.append(url)
+        return json.dumps(DETAIL).encode("utf-8")
+
+    client = OstjobClient(fetch=fetch)
+    item = client.vacancy("1135850")
+    assert item["title"] == DETAIL["title"]
+    assert seen == ["https://api.ostjob.ch/frontend/vacancy/1135850"]
+
+
+def test_client_reports_a_vacancy_that_is_gone() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+
+    client = OstjobClient(fetch=fetch)
+    try:
+        client.vacancy("1")
+    except OstjobError as exc:
+        assert "nicht mehr vorhanden" in str(exc)
+    else:  # pragma: no cover - Fehler waere ein Fehlschlag
+        raise AssertionError("OstjobError erwartet")

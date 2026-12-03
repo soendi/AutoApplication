@@ -40,6 +40,7 @@ JOB_FIELDS = {
     "expiry_checked_at",
     "expired_at",
     "last_seen",
+    "raw",
 }
 
 APPLICATION_FIELDS = {
