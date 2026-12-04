@@ -1699,9 +1699,17 @@ class Pipeline:
             extra={"anrede": anrede},
         )
         template_body = _ss(template_body)
-        # Die Vorlage geht gerendert mit: der kurze Text passt so in Ton und
-        # Anrede zu ihr, ohne Platzhalter wie {titel} oder {firma}.
-        style = f"Betreff: {template_subject}\n{template_body}"
+        # Fuer die KI bleibt der Auszug aus der Ausschreibung draussen: sie
+        # bekommt die Beschreibung ohnehin separat und soll den Satz nicht
+        # zusaetzlich wiederholen. Der Rueckfalltext oben behaelt ihn.
+        _, style_body = render_mail(
+            template,
+            profile,
+            job,
+            day=day,
+            extra={"anrede": anrede, "anforderungen": ""},
+        )
+        style = f"Betreff: {template_subject}\n{_ss(style_body)}"
         subject = ""
         body = ""
         method = getattr(self._ai, "write_application", None)

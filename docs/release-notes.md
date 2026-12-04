@@ -1,3 +1,29 @@
+## AutoApplication 1.0.70
+
+### Neu
+
+- **`{anforderungen}` für den Text ohne KI.** Der neue Platzhalter setzt einen
+  kurzen, sauberen Auszug aus der Stellenausschreibung in den Brief ein (max.
+  200 Zeichen, an Komma oder Satzende gekürzt, ohne Gendermarken und Job-IDs).
+  Alle Bewerbungsvorlagen nutzen ihn an derselben Stelle; ohne Beschreibung
+  entfällt der Satz. Die KI bekommt diesen Satz nicht zusätzlich als Stil
+  vorgelegt und wiederholt ihn deshalb nicht.
+
+### Geändert
+
+- **Bessere KI-Texte.** Ein Firmensatz in der Mail entsteht nur noch, wenn er
+  die Firma mit Stelle und Bewerber verbindet; reine Firmenporträts entfallen.
+  Das Anschreiben nennt Firma und Stelle ausdrücklich, geht auf zwei bis drei
+  konkrete Anforderungen ein und erzählt den Werdegang in fliessenden Sätzen.
+- **Werdegang ohne Stichwortreihen.** `{letzte_stelle}` heisst «Techniker bei
+  Muster AG» statt «Techniker, Muster AG». `{stationen}` erzählt die früheren
+  Stationen als Sätze mit Dauer («davor arbeitete ich drei Jahre bei …») und
+  wechselnden Formulierungen.
+- **Alle Vorlagen im gleichen Schema.** Jede Bewerbungsvorlage nennt die
+  aktuelle Stelle und die bisherigen Stationen im selben Satzpaar; die
+  Vorlagenfassung steigt auf 11 und wird beim nächsten Start automatisch
+  nachgezogen.
+
 ## AutoApplication 1.0.69
 
 ### Behoben

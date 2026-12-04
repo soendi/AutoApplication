@@ -93,6 +93,84 @@ def strip_html(value: str | None) -> str:
     return text.strip()
 
 
+_REQUIREMENT_STRONG = (
+    "anforderung",
+    "voraussetzung",
+    "ihr profil",
+    "das bringen sie mit",
+    "wir erwarten",
+    "qualifikation",
+)
+_REQUIREMENT_WEAK = ("kenntnisse", "erfahrung", "aufgaben")
+_GENDER_MARK = re.compile(r"\s*\((?:m/w/d|w/m/d|m/w|x|gn\*?)\)", re.IGNORECASE)
+
+
+def job_requirements(text: str | None, limit: int = 200) -> str:
+    """Kurzer, lesbarer Auszug der Anforderungen aus einer Ausschreibung.
+
+    Bevorzugt den Abschnitt mit den Anforderungen; gibt es keinen, dient der
+    erste Absatz. Aufzaehlungspunkte werden zu einer Reihe mit Kommas, damit
+    der Auszug in einen Satz der Briefvorlage passt. Gendermarken und
+    Stellen-IDs fallen weg, der Text endet ohne Satzzeichen.
+    """
+    plain = strip_html(text)
+    paragraphs = [
+        re.sub(r"\s+", " ", part).strip()
+        for part in re.split(r"\n\s*\n", plain)
+        if part.strip()
+    ]
+    if not paragraphs:
+        return ""
+
+    def has_any(paragraph: str, cues: tuple[str, ...]) -> bool:
+        folded = paragraph.casefold()
+        return any(cue in folded for cue in cues)
+
+    chosen = next(
+        (part for part in paragraphs if has_any(part, _REQUIREMENT_STRONG)),
+        None,
+    )
+    if chosen is None:
+        chosen = next(
+            (part for part in paragraphs if has_any(part, _REQUIREMENT_WEAK)),
+            paragraphs[0],
+        )
+    # «Anforderungen:», «Ihr Profil –» und aehnliche Einleitungen zaehlen nicht.
+    chosen = re.sub(
+        r"^(?:anforderungen|voraussetzungen|ihr profil|das bringen sie mit|"
+        r"wir erwarten|aufgaben(?:gebiet)?|qualifikationen?|"
+        r"was sie auszeichnet)\s*[:,\-–]\s*",
+        "",
+        chosen,
+        flags=re.IGNORECASE,
+    )
+    chosen = _GENDER_MARK.sub("", chosen)
+    chosen = re.sub(
+        r"(?:job[- ]?id|stellen[- ]?id)\s*[:#]?\s*[A-Za-z0-9-]+", "", chosen,
+        flags=re.IGNORECASE,
+    )
+    # Aufzaehlungen zu einer Reihe machen: «- A - B» wird «A, B».
+    chosen = re.sub(r"[•·]", ", ", chosen)
+    chosen = re.sub(r"(?:^|\s)[-–*]\s+", ", ", chosen)
+    chosen = re.sub(r"\s*[,;]\s*", ", ", chosen)
+    chosen = re.sub(r"(?:,\s*){2,}", ", ", chosen)
+    chosen = re.sub(r"\s+", " ", chosen).strip(" ,;:.")
+    if not chosen:
+        return ""
+    # Nur ganze Saetze, solange sie in die kurze Zeile passen.
+    first = re.match(r"^(.{1,%d}?[.!?])(?:\s|$)" % limit, chosen)
+    if first is not None:
+        chosen = first.group(1)
+    elif len(chosen) > limit:
+        cut = chosen[:limit]
+        # Lieber an einem Komma enden als mitten in einer Aufzaehlung
+        # («... oder die»).
+        comma = cut.rfind(", ")
+        chosen = cut[:comma] if comma >= limit // 2 else cut.rsplit(" ", 1)[0]
+    chosen = re.sub(r"\s+(?:oder|und|sowie|bzw\.?)$", "", chosen)
+    return chosen.strip(" ,;:.")
+
+
 def normalize(value: str | None) -> str:
     """Vergleichsform: klein geschrieben, einfache Leerzeichen."""
     if not value:
@@ -551,8 +629,16 @@ _STATION_DATE = re.compile(
 
 
 def _role_only(line: str) -> str:
-    """Funktion und Firma einer Station, ohne Zeitraum und Aufgaben."""
-    return _STATION_DATE.sub("", _station_in_sentence(line)).strip()
+    """Funktion und Firma einer Station, ohne Zeitraum und Aufgaben.
+
+    Die Funktion steht mit «bei» vor der Firma, damit «Heute arbeite ich als
+    {letzte_stelle}» ein ganzer Satz ergibt und nicht «Techniker, Firma AG».
+    """
+    value = _STATION_DATE.sub("", _station_in_sentence(line)).strip()
+    role, separator, company = value.partition(", ")
+    if separator and company:
+        return f"{role} bei {company}"
+    return value
 
 
 def _station_span(line: str) -> str:
@@ -561,13 +647,107 @@ def _station_span(line: str) -> str:
     return match.group(0).strip() if match else ""
 
 
+_NUMBER_WORDS = {
+    1: "ein",
+    2: "zwei",
+    3: "drei",
+    4: "vier",
+    5: "fünf",
+    6: "sechs",
+    7: "sieben",
+    8: "acht",
+    9: "neun",
+    10: "zehn",
+    11: "elf",
+    12: "zwölf",
+}
+
+
+def _years_label(years: int) -> str:
+    """Dauer als Text: «drei Jahre», «ein Jahr», sonst mit Ziffern."""
+    word = _NUMBER_WORDS.get(years, str(years))
+    return f"{word} Jahr" if years == 1 else f"{word} Jahre"
+
+
+def _duration_years(span: str) -> int | None:
+    """Dauer eines Zeitraums in Jahren - wie im Werdegang gezaehlt (inklusive).
+
+    «2012–2014» sind drei Jahre: 2012, 2013 und 2014. Laufende Angaben
+    («seit 2024») und einzelne Jahre ergeben keine Dauer.
+    """
+    match = re.search(r"(\d{4})(?:\s*[-–/]\s*(\d{2,4}))?", span or "")
+    if match is None or match.group(2) is None:
+        return None
+    start = int(match.group(1))
+    end = int(match.group(2))
+    if end < 100:
+        end += (start // 100) * 100
+        if end < start:
+            end += 100
+    years = end - start + 1
+    return years if 1 <= years <= 50 else None
+
+
+def _station_parts(line: str) -> tuple[str, str, str]:
+    """Zeitraum, Funktion und Firma einer Station."""
+    text = _station_in_sentence(line)
+    match = _STATION_DATE.match(text)
+    span = match.group(0).strip() if match else ""
+    rest = text[match.end():].strip() if match else text
+    role, separator, company = rest.partition(", ")
+    if separator and company:
+        return span, role.strip(), company.strip()
+    return span, rest.strip(), ""
+
+
+def _station_clause(line: str) -> str:
+    """Eine Station als Satzteil: «2014–2026 als Rolle bei Firma».
+
+    Ohne Zeitraum bleibt «als Rolle bei Firma». Die Kommareihe «Rolle, Firma»
+    aus dem Werdegang wird dabei zu «als … bei …».
+    """
+    span, role, company = _station_parts(line)
+    rest = f"{role} bei {company}" if role and company else role
+    if not rest:
+        return span
+    clause = f"als {rest}"
+    return f"{span} {clause}" if span else clause
+
+
+def _station_phrase(line: str, position: int) -> str:
+    """Eine Station als abwechslungsreicher Satzteil.
+
+    Die juengste Station steht mit Zeitraum vorn; die aelteren wechseln
+    zwischen «davor arbeitete ich drei Jahre bei Firma X als Rolle» und
+    «zuvor war ich drei Jahre als Rolle bei Firma X tätig». So liest sich
+    die Reihe wie erzaehlt und nicht wie eine Aufzaehlung.
+    """
+    span, role, company = _station_parts(line)
+    years = _duration_years(span)
+    if position == 1 and role:
+        if years and company:
+            return f"davor arbeitete ich {_years_label(years)} bei {company} als {role}"
+        if company:
+            return f"davor war ich als {role} bei {company} tätig"
+    if position >= 2 and role:
+        if years and company:
+            return (
+                f"zuvor war ich {_years_label(years)} als {role} bei "
+                f"{company} tätig"
+            )
+        if company:
+            return f"zuvor war ich als {role} bei {company} tätig"
+    return _station_clause(line)
+
+
 def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     """Platzhalter aus dem Werdegang.
 
     ``{werdegang}`` gibt alle Stationen untereinander. Für den Brief sind die
     Platzhalter kürzer: ``{letzte_stelle}`` nennt die aktuelle Stelle (Funktion
     und Firma, ohne Zeitraum), ``{stationen}`` die drei jüngsten Stationen davor
-    in einem Satz (mit «; » getrennt, ohne Aufgaben).
+    als fliessenden Text («2014–2026 als Rolle bei Firma, davor arbeitete ich
+    drei Jahre bei Firma X als Rolle», ohne Aufgaben).
 
     Gibt es keine frühere Station, nennt der Satz die aktuelle nicht noch
     einmal; er hält nur den Zeitraum fest („seit 07/2026 – davor keine weitere
@@ -579,7 +759,15 @@ def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
         if line.strip()
     ]
     if lines[1:]:
-        stationen = "; ".join(_station_in_sentence(line) for line in lines[1:4])
+        clauses = [
+            _station_phrase(line, position)
+            for position, line in enumerate(lines[1:4])
+        ]
+        stationen = clauses[0]
+        if len(clauses) == 2:
+            stationen += f", {clauses[1]}"
+        elif len(clauses) > 2:
+            stationen += f", {clauses[1]}, {clauses[2]}"
     elif lines:
         # Keine frühere Station: die aktuelle steht schon in {letzte_stelle}.
         span = _station_span(lines[0])

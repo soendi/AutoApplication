@@ -15,6 +15,7 @@ from .models import Job
 from .text import (
     format_date,
     has_term,
+    job_requirements,
     normalize,
     salutation,
     split_terms,
@@ -26,7 +27,7 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 9
+TEMPLATES_VERSION = 11
 
 
 def _ss(value: str) -> str:
@@ -367,6 +368,16 @@ def context_for(
                 "ansprechperson": job.contact_name,
             }
         )
+        # Ganzer Satz mit fuehrendem Leerzeichen, damit die Vorlage ihn direkt
+        # an den vorigen Satz haengen kann; ohne Beschreibung bleibt er leer.
+        requirements = job_requirements(job.description)
+        values["anforderungen"] = (
+            f" Dort heisst es unter anderem: {requirements}."
+            if requirements
+            else ""
+        )
+    else:
+        values["anforderungen"] = ""
     if extra:
         values.update({key: str(value) for key, value in extra.items()})
     return values
@@ -385,6 +396,8 @@ def render_mail(
     # Ohne Namen im Profil bleibt sonst ein Strich am Ende des Betreffs stehen.
     subject = re.sub(r"[\s\u2013-]+$", "", subject).strip()
     body = render(template.body, values).strip()
+    # Leere Platzhalter duerfen keinen Einzug am Absatzanfang hinterlassen.
+    body = re.sub(r"(?m)^[ \t]+", "", body)
     return subject, body
 
 

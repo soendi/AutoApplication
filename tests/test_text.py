@@ -4,6 +4,7 @@ from autoapplication.core.text import (
     clean_email,
     contact_name,
     follows_street,
+    job_requirements,
     name_near_email,
     contact_person,
     person_name,
@@ -104,8 +105,8 @@ def test_werdegang_values_for_templates() -> None:
         }
     )
     # Die aktuelle Stelle steht ohne Zeitraum, davor die früheren Stationen.
-    assert values["letzte_stelle"] == "Techniker, Muster AG"
-    assert values["stationen"] == "2014–2026 Shipping Officer, Beispiel AG"
+    assert values["letzte_stelle"] == "Techniker bei Muster AG"
+    assert values["stationen"] == "2014–2026 als Shipping Officer bei Beispiel AG"
     assert values["werdegang"].count("\n") == 1
     assert werdegang_values({}) == {
         "werdegang": "",
@@ -126,16 +127,18 @@ def test_werdegang_stationen_are_shortened_to_the_three_youngest() -> None:
             )
         }
     )
-    assert values["letzte_stelle"] == "Techniker, Muster AG"
-    stationen = values["stationen"].split("; ")
-    assert len(stationen) == 3
-    assert stationen[0].startswith("2014–2026")
+    assert values["letzte_stelle"] == "Techniker bei Muster AG"
+    assert values["stationen"].startswith(
+        "2014–2026 als Shipping Officer bei Beispiel AG, davor arbeitete ich "
+        "drei Jahre bei Alt AG als Sachbearbeiter, zuvor war ich sieben Jahre "
+        "als Export bei Alt2 AG tätig"
+    )
     assert "Alt3" not in values["stationen"]
     # Ohne frühere Stationen bleibt der Satz gefüllt, ohne die Stelle zu
     # wiederholen.
     single = werdegang_values({"werdegang": "seit 07/2026: Techniker, Muster AG"})
     assert single["stationen"] == "seit 07/2026 – davor keine weitere Station"
-    assert single["letzte_stelle"] == "Techniker, Muster AG"
+    assert single["letzte_stelle"] == "Techniker bei Muster AG"
     undated = werdegang_values({"werdegang": "Techniker, Muster AG"})
     assert undated["stationen"] == "davor keine weitere Station"
 
@@ -159,3 +162,65 @@ def test_clean_email_removes_encoded_spaces() -> None:
     assert emails("Bewerbung an %20dominik.kung@hexagon.com") == [
         "dominik.kung@hexagon.com"
     ]
+
+
+def test_older_station_uses_duration_in_years() -> None:
+    # «2012–2014» sind wie im Werdegang gezaehlt drei Jahre; die aeltere
+    # Station wird als Satz erzaehlt, nicht als Kommareihe.
+    values = werdegang_values(
+        {
+            "werdegang": (
+                "seit 2024: Techniker, Muster AG\n"
+                "2016–2020: Sachbearbeiter, Beispiel AG\n"
+                "2012–2014: Musiker, Firma XY"
+            )
+        }
+    )
+    assert values["stationen"] == (
+        "2016–2020 als Sachbearbeiter bei Beispiel AG, davor arbeitete ich "
+        "drei Jahre bei Firma XY als Musiker"
+    )
+
+
+def test_job_requirements_prefers_the_requirements_section() -> None:
+    text = (
+        "Ihre Aufgaben:\n- Disposition von Sendungen\n- Kundenbetreuung\n\n"
+        "Ihr Profil:\n- Erfahrung in der Logistik (m/w/d)\n- gute Deutschkenntnisse\n"
+    )
+    excerpt = job_requirements(text)
+    assert excerpt == "Erfahrung in der Logistik, gute Deutschkenntnisse"
+
+
+def test_job_requirements_removes_gender_marks_and_job_ids() -> None:
+    excerpt = job_requirements(
+        "Disposition und Zoll (gn*). Job-ID: 445566. Sie arbeiten selbstständig."
+    )
+    assert "(gn*)" not in excerpt
+    assert "445566" not in excerpt
+    assert "Disposition und Zoll" in excerpt
+
+
+def test_job_requirements_stays_empty_without_description() -> None:
+    assert job_requirements("") == ""
+    assert job_requirements(None) == ""
+
+
+def test_job_requirements_shortens_long_text_at_a_word_boundary() -> None:
+    excerpt = job_requirements("Erfahrung " * 40, limit=40)
+    assert len(excerpt) <= 40
+    assert excerpt.startswith("Erfahrung")
+    assert not excerpt.endswith(" ")
+
+
+def test_job_requirements_cuts_a_list_at_a_comma() -> None:
+    text = (
+        "Was Sie auszeichnet, Kaufmännische Grundausbildung oder Berufslehre "
+        "mit kaufmännischer Weiterbildung, Eidgenössischer Fachausweis als "
+        "HR-Fachfrau/-mann, Sozialversicherungs-Fachfrau/-mann oder die "
+        "Bereitschaft, sich laufend weiterzubilden"
+    )
+    excerpt = job_requirements(text, limit=200)
+    assert "Was Sie auszeichnet" not in excerpt
+    assert not excerpt.endswith("oder die")
+    assert not excerpt.endswith("oder")
+    assert len(excerpt) <= 200

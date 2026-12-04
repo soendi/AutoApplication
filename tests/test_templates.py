@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 9
+    assert payload["version"] == 11
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -300,9 +300,10 @@ def test_stations_come_from_the_werdegang() -> None:
         ),
     }
     _subject, body = render_mail(template, profile, _job())
-    assert "Heute arbeite ich als Lagerist, Muster AG." in body
+    assert "Heute arbeite ich als Lagerist bei Muster AG." in body
     assert (
-        "Meine bisherigen Stationen: 2018–2024 Sachbearbeiter, Beispiel GmbH."
+        "Meine bisherigen Stationen: 2018–2024 als Sachbearbeiter bei "
+        "Beispiel GmbH."
         in body
     )
 
@@ -314,8 +315,8 @@ def test_single_station_is_named_only_once() -> None:
         "werdegang": "seit 07/2026: Lagerist, Muster AG – Kommissionierung",
     }
     _subject, body = render_mail(template, profile, _job())
-    assert body.count("Lagerist, Muster AG") == 1
-    assert "Heute arbeite ich als Lagerist, Muster AG." in body
+    assert body.count("Lagerist bei Muster AG") == 1
+    assert "Heute arbeite ich als Lagerist bei Muster AG." in body
     assert (
         "Meine bisherigen Stationen: seit 07/2026 – davor keine weitere Station."
         in body
@@ -342,7 +343,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 9
+    assert loaded.revision == 11
 
 
 def test_templates_never_use_sharp_s() -> None:
@@ -375,3 +376,124 @@ def test_sharp_s_is_saved_as_ss(tmp_path) -> None:
     assert loaded.keywords == ["Strasse"]
     saved = path.read_text(encoding="utf-8")
     assert "ß" not in saved
+
+
+def test_all_application_templates_use_the_same_station_schema() -> None:
+    # Jede Bewerbungsvorlage nennt die aktuelle Stelle und die bisherigen
+    # Stationen im gleichen Satzpaar - nur die Nachfrage hat keinen Werdegang.
+    block = (
+        "Heute arbeite ich als {letzte_stelle}. "
+        "Meine bisherigen Stationen: {stationen}."
+    )
+    for template in load_defaults():
+        if template.follow_up:
+            continue
+        assert block in template.body, template.id
+
+
+def test_all_application_templates_render_cleanly() -> None:
+    profile = {
+        "vorname": "Lukas",
+        "nachname": "Sonderegger",
+        "erfahrung_jahre": "zwölf",
+        "werdegang": (
+            "seit 2024: Techniker, Keller & Dürr Kassensysteme AG – Installation\n"
+            "2016–2020: Shipping Officer, Beispiel AG – Versand"
+        ),
+    }
+    for template in load_defaults():
+        if template.follow_up:
+            continue
+        subject, body = render_mail(template, profile, _job())
+        assert "{" not in subject and "}" not in subject, template.id
+        assert "{" not in body and "}" not in body, template.id
+        assert (
+            "Heute arbeite ich als Techniker bei Keller & Dürr Kassensysteme AG."
+            in body
+        ), template.id
+        assert (
+            "Meine bisherigen Stationen: 2016–2020 als Shipping Officer bei "
+            "Beispiel AG."
+            in body
+        ), template.id
+
+
+def test_old_ausbildung_template_is_upgraded_to_the_schema(tmp_path) -> None:
+    # Bestehende Installationen tragen die Fassung 9; die Ausbildung wird beim
+    # naechsten Laden auf das gleiche Satzpaar nachgezogen.
+    path = tmp_path / "vorlagen.json"
+    payload = {
+        "version": 9,
+        "templates": [
+            {
+                "id": "ausbildung",
+                "name": "Ausbildung und Lehrstelle",
+                "keywords": ["Lehrstelle"],
+                "subject": "S",
+                "body": (
+                    "Erfahrung aus der Arbeitswelt habe ich als {letzte_stelle} "
+                    "gesammelt. Meine bisherigen Stationen: {stationen}."
+                ),
+                "revision": 9,
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    loaded = next(item for item in load_templates(path) if item.id == "ausbildung")
+    assert loaded.revision == 11
+    assert (
+        "Heute arbeite ich als {letzte_stelle}. "
+        "Meine bisherigen Stationen: {stationen}."
+    ) in loaded.body
+
+
+def _job_with_requirements() -> Job:
+    return _job(
+        description=(
+            "Ihre Aufgaben:\n- Disposition von Sendungen\n- Kundenbetreuung\n\n"
+            "Ihr Profil:\n- Erfahrung in der Logistik (m/w/d)\n"
+            "- gute Deutschkenntnisse"
+        )
+    )
+
+
+def test_anforderungen_placeholder_is_in_every_application_template() -> None:
+    for template in load_defaults():
+        if template.follow_up:
+            continue
+        assert template.body.count("{anforderungen}") == 1, template.id
+
+
+def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "vorname": "Lukas",
+        "nachname": "Sonderegger",
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 2024: Techniker, Muster AG",
+    }
+    _subject, body = render_mail(template, profile, _job_with_requirements())
+    assert (
+        "Dort heisst es unter anderem: Erfahrung in der Logistik, "
+        "gute Deutschkenntnisse. Heute arbeite ich als Techniker bei Muster AG."
+        in body
+    )
+    assert "(m/w/d)" not in body
+    # Der Einleitungssatz nennt «Ihre Ausschreibung» bereits einmal.
+    assert body.count("Ihre Ausschreibung") == 1
+
+
+def test_anforderungen_stays_empty_without_a_description() -> None:
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "vorname": "Lukas",
+        "nachname": "Sonderegger",
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 2024: Techniker, Muster AG",
+    }
+    _subject, body = render_mail(template, profile, Job(
+        id="ostjob:9", source="ostjob", source_id="9", title="Fachkraft",
+        company="Muster AG", city="Balgach",
+    ))
+    assert "heisst es unter anderem" not in body
+    assert not [line for line in body.splitlines() if line.startswith(" ")]

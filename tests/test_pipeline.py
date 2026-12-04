@@ -2240,3 +2240,55 @@ def test_unignore_jobs_leaves_other_statuses_alone(tmp_path) -> None:
 
     assert message == "Keine ignorierte Stelle ausgewählt."
     assert store.get_job("ostjob:1")["status"] == "passend"
+
+
+class CapturingWritingAI(FakeAI):
+    """Merkt sich, welche Vorlage der KI als Stil vorgelegt wird."""
+
+    def __init__(self) -> None:
+        self.styles: list[tuple[str, str]] = []
+
+    def write_application(
+        self,
+        template,
+        profile,
+        job,
+        digest=None,
+        attachments="",
+        company_info="",
+        template_text="",
+    ):
+        self.styles.append(("mail", template_text))
+        return None
+
+    def cover_letter(
+        self, profile, job, digest=None, company_info="", template_text=""
+    ):
+        self.styles.append(("brief", template_text))
+        return None
+
+
+def test_ai_style_leaves_out_the_requirements_excerpt(tmp_path) -> None:
+    # Der Auszug aus der Ausschreibung steht im Rueckfalltext, aber nicht noch
+    # einmal in der Vorlage, die der KI als Stil vorgelegt wird.
+    ai = CapturingWritingAI()
+    pipeline, _store, _outlook, _settings = _pipeline(tmp_path, ai=ai)
+    job = _job("7", "Speditionskaufmann", "Disposition und Zoll", ["Spedition"])
+    job.description = (
+        "Ihr Profil:\n- Erfahrung in der Logistik\n- gute Deutschkenntnisse"
+    )
+    template = pipeline.templates()[0]
+
+    _subject, _body, letter = pipeline._write_mail(
+        template, job, local_digest(job)
+    )
+
+    sentence = (
+        "Dort heisst es unter anderem: Erfahrung in der Logistik, "
+        "gute Deutschkenntnisse."
+    )
+    assert ai.styles, "Die KI wurde nicht gefragt"
+    assert all(sentence not in text for _kind, text in ai.styles)
+    assert any("Heute arbeite ich" in text for _kind, text in ai.styles)
+    # Der Brief ohne KI behaelt den Auszug.
+    assert sentence in letter

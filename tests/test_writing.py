@@ -319,3 +319,47 @@ def test_mail_prompt_gets_the_rendered_template(tmp_path) -> None:
     assert "{titel}" not in excerpt and "{firma}" not in excerpt
     assert "Sehr geehrte Damen und Herren" in excerpt
     assert "nahtlos in die Vorlage" in system["content"]
+
+
+def test_mail_company_sentence_needs_a_link_to_the_applicant(tmp_path) -> None:
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_transport(
+            {
+                "betreff": "Bewerbung als Speditionskaufmann",
+                "text": "Sehr geehrte Damen und Herren,\n\n" + "Ich disponiere. " * 8,
+            },
+            calls,
+        ),
+    )
+    client.write_application(
+        load_defaults()[0], PROFILE, _job(), None, company_info="Website: Zollware."
+    )
+    system = calls[0][1]["messages"][0]["content"]
+    # Ein Firmensatz ohne Bezug zum Bewerber ist ausdruecklich falsch.
+    assert "aussen vor laesst" in system
+    assert "allgemeine Lexikonsaetze" in system
+    assert "lass den Firmensatz ganz weg" in system
+    # Stationen nie als Stichwortreihe.
+    assert "als ... bei ..." in system
+
+
+def test_cover_letter_weaves_stations_and_requirements_into_sentences(tmp_path) -> None:
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_transport(
+            {"anschreiben": "Sehr geehrte Damen und Herren,\n\n" + "Absatz. " * 20},
+            calls,
+        ),
+    )
+    client.cover_letter(PROFILE, _job(), None, company_info="Website: Zollware.")
+    system = calls[0][1]["messages"][0]["content"]
+    # Firma und Anforderungen gehoeren ausdruecklich in den Brief.
+    assert "die Firma ausdruecklich" in system
+    assert "zwei bis drei konkrete" in system
+    # Der Werdegang wird erzaehlt, nicht aufgezaehlt.
+    assert "als <Funktion> bei <Firma>" in system
+    assert "Meine bisherigen Stationen" in system
+    assert "keine Semikolon" in system
