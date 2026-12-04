@@ -1,3 +1,24 @@
+## AutoApplication 1.0.54
+
+Die Übersicht zeigt jetzt auf einen Blick, wo etwas liegen bleibt, und
+Antworten kommen ohne Zutun herein.
+
+### Neu
+
+- **Eingefärbte Kacheln in der Übersicht.** Steht auf einer Kachel eine Zahl
+  über 0, färbt sie sich: «Entwürfe» hellgrau, «Wartet auf Antwort» hellgelb,
+  «Ungelesene Antworten» hellrot und pulsierend. Bei 0 bleibt sie neutral.
+
+### Geändert
+
+- **Antworten alle fünf Minuten.** Bisher wurde der Posteingang nur im
+  Tageslauf ausgewertet. Jetzt werden verschickte Entwürfe und Antworten im
+  selben Fünf-Minuten-Takt geprüft, solange AutoApplication läuft – neue
+  Antworten, Zähler und Kacheln ziehen ohne Zutun nach, die Statusleiste nennt
+  das Ergebnis kurz. Der Countdown zeigt den nächsten Abruf im Takt; die
+  Antwortprüfung lässt sich unter Einstellungen > KI & Automatisierung
+  weiterhin abschalten.
+
 ## AutoApplication 1.0.53
 
 Vier Korrekturen an der Kontakt- und Formularprüfung: saubere Adressen,

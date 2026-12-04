@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -28,11 +29,31 @@ CARDS = (
 )
 
 # Eingefärbte Kacheln, sobald etwas zu tun ist: Neues hellgrün, Passendes
-# hellblau. Der Text wird dunkel, damit er auf der hellen Fläche lesbar bleibt.
+# hellblau, Entwürfe hellgrau, Wartendes hellgelb, ungelesene Antworten
+# hellrot. Der Text wird dunkel, damit er auf der hellen Fläche lesbar bleibt.
 CARD_FILLS = {
     "neu": ("#c8e9d2", "#8dcfa4", "#10261a"),
     "passend": ("#cfdffb", "#93b9ec", "#0e2140"),
+    "entwurf": ("#e6e6e6", "#bfbfbf", "#1f1f1f"),
+    "wartet": ("#fbeec2", "#e8cf7d", "#3d3200"),
+    "antwort": ("#fadcdc", "#e9a8a8", "#4a1616"),
 }
+
+# Ungelesene Antworten atmen zwischen dem hellen Rot und einem kräftigeren Ton.
+PULSE_FILLS = {
+    "antwort": ("#f3bcbc", "#dd8a8a"),
+}
+
+
+def _blend(first: str, second: str, share: float) -> str:
+    """Zwei Farbtöne mischen: share 0 gibt den ersten, 1 den zweiten Ton."""
+    start, end = QColor(first), QColor(second)
+    share = min(1.0, max(0.0, share))
+    return QColor(
+        round(start.red() + (end.red() - start.red()) * share),
+        round(start.green() + (end.green() - start.green()) * share),
+        round(start.blue() + (end.blue() - start.blue()) * share),
+    ).name()
 
 
 class ClickableCard(QFrame):
@@ -45,11 +66,51 @@ class ClickableCard(QFrame):
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(f"Zur Ansicht „{title}“ wechseln")
+        self._fill: tuple[str, str, str] | None = None
+        self._pulse_fill: tuple[str, str] | None = None
+        self._pulse = 0.0
 
     def mouseReleaseEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
         if event.button() == Qt.MouseButton.LeftButton:
             self.clicked.emit()
         super().mouseReleaseEvent(event)
+
+    def set_fill(
+        self,
+        fill: tuple[str, str, str] | None,
+        pulse_fill: tuple[str, str] | None = None,
+    ) -> None:
+        """Kachel einfärben; pulse_fill lässt sie zwischen zwei Tönen atmen."""
+        self._fill = fill
+        self._pulse_fill = pulse_fill
+        self._pulse = 0.0
+        self._paint_fill()
+
+    def set_pulse(self, value: float) -> None:
+        self._pulse = min(1.0, max(0.0, value))
+        self._paint_fill()
+
+    # Eigenschaft fuer die Animation: 0 ist der ruhige, 1 der kräftige Ton.
+    def _get_pulse(self) -> float:
+        return self._pulse
+
+    pulse = Property(float, _get_pulse, set_pulse)
+
+    def _paint_fill(self) -> None:
+        if self._fill is None:
+            self.setStyleSheet("")
+            return
+        background, border, text = self._fill
+        if self._pulse_fill is not None and self._pulse > 0.0:
+            warm_background, warm_border = self._pulse_fill
+            background = _blend(background, warm_background, self._pulse)
+            border = _blend(border, warm_border, self._pulse)
+        self.setStyleSheet(
+            "QFrame#Card { background: %s; border: 1px solid %s;"
+            " border-radius: 10px; }"
+            " QLabel { background: transparent; color: %s; }"
+            % (background, border, text)
+        )
 
 
 class OverviewPage(QWidget):
@@ -68,7 +129,8 @@ class OverviewPage(QWidget):
 
         cards = QHBoxLayout()
         cards.setSpacing(10)
-        self.frames: dict[str, QFrame] = {}
+        self.frames: dict[str, ClickableCard] = {}
+        self._pulsing = False
         for key, label, page in CARDS:
             frame = ClickableCard(label)
             if key == "neu":
@@ -96,6 +158,15 @@ class OverviewPage(QWidget):
             cards.addWidget(frame, 1)
         layout.addLayout(cards)
 
+        # Solange ungelesene Antworten da sind, atmet die Kachel hellrot.
+        self.pulse = QPropertyAnimation(self.frames["antwort"], b"pulse", self)
+        self.pulse.setDuration(1600)
+        self.pulse.setLoopCount(-1)
+        self.pulse.setEasingCurve(QEasingCurve.Type.InOutSine)
+        self.pulse.setKeyValueAt(0.0, 0.0)
+        self.pulse.setKeyValueAt(0.5, 1.0)
+        self.pulse.setKeyValueAt(1.0, 0.0)
+
         self.next_label = QLabel("")
         self.next_label.setObjectName("Hint")
         layout.addWidget(self.next_label)
@@ -116,15 +187,9 @@ class OverviewPage(QWidget):
         if frame is None:
             return
         if count <= 0 or fill is None:
-            frame.setStyleSheet("")
+            frame.set_fill(None)
             return
-        background, border, text = fill
-        frame.setStyleSheet(
-            "QFrame#Card { background: %s; border: 1px solid %s;"
-            " border-radius: 10px; }"
-            " QLabel { background: transparent; color: %s; }"
-            % (background, border, text)
-        )
+        frame.set_fill(fill, PULSE_FILLS.get(key))
 
     # ------------------------------------------------------------------
     def refresh(self) -> None:
@@ -145,11 +210,20 @@ class OverviewPage(QWidget):
         passend = len(passende_jobs(store.list_jobs(), self.window.settings))
         self.values["neu"].setText(str(newest))
         self.values["passend"].setText(str(passend))
-        self._fill_card("neu", newest)
-        self._fill_card("passend", passend)
         self.values["entwurf"].setText(str(applications.get("entwurf", 0)))
         self.values["wartet"].setText(str(waiting))
         self.values["antwort"].setText(str(unread))
+        self._fill_card("neu", newest)
+        self._fill_card("passend", passend)
+        self._fill_card("entwurf", int(applications.get("entwurf", 0)))
+        self._fill_card("wartet", waiting)
+        self._fill_card("antwort", unread)
+        if unread > 0 and not self._pulsing:
+            self._pulsing = True
+            self.pulse.start()
+        elif unread <= 0 and self._pulsing:
+            self._pulsing = False
+            self.pulse.stop()
 
         daily = self.window.settings.text("automation.daily_time", "07:30")
         upcoming = next_run_at(daily)

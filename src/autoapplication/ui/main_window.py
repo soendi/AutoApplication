@@ -6,7 +6,7 @@ import logging
 import os
 import sys
 import tempfile
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, APP_TAGLINE, APP_VERSION
 from ..core import updater
 from ..core.config import Settings, database_path
-from ..core.pipeline import Pipeline, next_run_at
+from ..core.pipeline import Pipeline
 from ..core.store import Store
 from ..core.text import now_iso
 from .applications import ApplicationsPage
@@ -43,6 +43,10 @@ from .templates_page import TemplatesPage
 from .workers import Task
 
 log = logging.getLogger(__name__)
+
+
+# Abstand der stillen Postfach-Prüfung im Hintergrund.
+MAIL_CHECK_MINUTES = 5
 
 
 def mail_countdown_text(upcoming: datetime, now: datetime | None = None) -> str:
@@ -76,7 +80,7 @@ class MainWindow(QMainWindow):
         self._tasks: set[Task] = set()
         self._daily_running = False
         self._update_running = False
-        self._drafts_running = False
+        self._mail_running = False
         self._expiry_running = False
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
@@ -204,11 +208,11 @@ class MainWindow(QMainWindow):
         self.timer.timeout.connect(self._tick)
         self.timer.start(60_000)
 
-        # Alle fünf Minuten nachsehen, ob ein Entwurf verschickt wurde.
-        self.draft_timer = QTimer(self)
-        self.draft_timer.setInterval(5 * 60 * 1000)
-        self.draft_timer.timeout.connect(self.check_drafts)
-        self.draft_timer.start()
+        # Alle fünf Minuten Entwürfe und Antworten abgleichen.
+        self.mail_check_timer = QTimer(self)
+        self.mail_check_timer.setInterval(MAIL_CHECK_MINUTES * 60 * 1000)
+        self.mail_check_timer.timeout.connect(self.check_mail_background)
+        self.mail_check_timer.start()
 
         # Abgelaufene Anzeigen im Hintergrund prüfen: kurz nach dem Start und
         # danach stündlich. Geprüft wird, was seit 20 Stunden nicht dran war -
@@ -259,22 +263,22 @@ class MainWindow(QMainWindow):
         label = getattr(self, "mail_timer_label", None)
         if label is None:
             return
-        if not self.pipeline.mail_ready() or not self.settings.flag(
-            "automation.check_replies", True
-        ):
+        if not self.pipeline.mail_ready():
             label.hide()
             return
-        daily = self.settings.text("automation.daily_time", "07:30")
-        upcoming = next_run_at(daily)
-        if upcoming is None:
+        timer = getattr(self, "mail_check_timer", None)
+        remaining = timer.remainingTime() if timer is not None else -1
+        if remaining <= 0:
             label.hide()
             return
-        label.setText(mail_countdown_text(upcoming))
+        label.setText(
+            mail_countdown_text(datetime.now() + timedelta(milliseconds=remaining))
+        )
         label.setToolTip(
-            "Nächster automatischer Postfach-Abruf beim Tageslauf: "
-            f"{upcoming.strftime('%d.%m.%Y %H:%M')} Uhr,\n"
-            "solange AutoApplication läuft. Die Zeit steht unter "
-            "Einstellungen > KI & Automatisierung."
+            "Nächster Postfach-Abruf: Entwürfe und Antworten werden alle "
+            f"{MAIL_CHECK_MINUTES} Minuten geprüft,\n"
+            "solange AutoApplication läuft. Die Antwortprüfung lässt sich "
+            "unter Einstellungen > KI & Automatisierung ausschalten."
         )
         label.show()
         self._place_mail_timer()
@@ -461,24 +465,42 @@ class MainWindow(QMainWindow):
             passes_status=True,
         )
 
-    def check_drafts(self) -> None:
-        """Verschickte Entwürfe erkennen (alle fünf Minuten, still)."""
-        if self._drafts_running or not self.pipeline.mail_ready():
+    def check_mail_background(self) -> None:
+        """Entwürfe und Antworten abgleichen (alle fünf Minuten, still)."""
+        if self._mail_running or not self.pipeline.mail_ready():
             return
-        self._drafts_running = True
+        self._mail_running = True
 
-        def done(count: Any) -> None:
-            self._drafts_running = False
-            if count:
-                self.statusBar().showMessage(
-                    f"{count} verschickte Mail(s) erkannt.", 12_000
+        def work() -> tuple[int, int]:
+            sent = self.pipeline.check_drafts()
+            # «Posteingang regelmässig prüfen» lässt sich abschalten; die
+            # Versandkontrolle läuft unabhängig davon weiter.
+            replies = (
+                len(self.pipeline.check_replies())
+                if self.settings.flag("automation.check_replies", True)
+                else 0
+            )
+            return sent, replies
+
+        def done(result: tuple[int, int]) -> None:
+            self._mail_running = False
+            sent, replies = result
+            parts = []
+            if sent:
+                parts.append(f"{sent} verschickte Mail(s) erkannt")
+            if replies:
+                parts.append(
+                    f"{replies} neue Antwort{'en' if replies != 1 else ''} ausgewertet"
                 )
+            if parts:
+                self.statusBar().showMessage(" · ".join(parts), 12_000)
+                self.refresh_all()
 
         def failed(message: str) -> None:
-            self._drafts_running = False
-            log.warning("Entwurfsprüfung fehlgeschlagen: %s", message)
+            self._mail_running = False
+            log.warning("Postfach-Prüfung fehlgeschlagen: %s", message)
 
-        task = Task(self.pipeline.check_drafts, self)
+        task = Task(work, self)
         self._tasks.add(task)
         task.done.connect(lambda result: (done(result), self._tasks.discard(task)))
         task.failed.connect(
