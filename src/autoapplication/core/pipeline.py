@@ -32,6 +32,7 @@ from .ai import (
     classify_local,
     local_digest,
 )
+from .company import company_domain, company_profile, fetch_site, short_profile
 from .config import Settings, templates_path, token_path
 from .documents import (
     attachment_kind,
@@ -628,6 +629,7 @@ class Pipeline:
         notifier: Callable[[str, str], None] | None = None,
         templates_file: Path | None = None,
         page_fetcher: Callable[[str], str] | None = None,
+        company_fetcher: Callable[[str], str] | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -639,6 +641,10 @@ class Pipeline:
         self.templates_file = templates_file or templates_path()
         # Anzeigenseite nachlesen; im Test durch eine Attrappe ersetzbar.
         self._page_fetcher = page_fetcher or fetch_page
+        # Firmenwebsite fuer Anschreiben und Mail; ebenfalls ersetzbar.
+        self._company_fetcher = company_fetcher or fetch_site
+        # Je Domain nur einmal lesen - auch fuer weitere Stellen derselben Firma.
+        self._company_texts: dict[str, str] = {}
         # Einmal geholte Anzeigenseiten nicht erneut laden.
         self._page_texts: dict[str, str] = {}
         # Firmenadressen je Domain nur einmal im Netz suchen.
@@ -1683,6 +1689,8 @@ class Pipeline:
         labels = list(attachments or [])
         anrede = salutation(digest.contact_name or job.contact_name)
         profile = self.settings.profile()
+        # Was die Firma macht, von ihrer Website - nur wenn die KI schreibt.
+        company_info = self._company_research(job)
         template_subject, template_body = render_mail(
             template,
             profile,
@@ -1691,6 +1699,9 @@ class Pipeline:
             extra={"anrede": anrede},
         )
         template_body = _ss(template_body)
+        # Die Vorlage geht gerendert mit: der kurze Text passt so in Ton und
+        # Anrede zu ihr, ohne Platzhalter wie {titel} oder {firma}.
+        style = f"Betreff: {template_subject}\n{template_body}"
         subject = ""
         body = ""
         method = getattr(self._ai, "write_application", None)
@@ -1702,6 +1713,8 @@ class Pipeline:
                     job,
                     digest,
                     attachments=", ".join(labels),
+                    company_info=company_info,
+                    template_text=style,
                 )
             except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
                 log.warning("KI-Bewerbungstext fehlgeschlagen: %s", exc)
@@ -1713,7 +1726,10 @@ class Pipeline:
             subject = _ss(template_subject)
         if not body:
             body = self._short_mail(job, digest, anrede, labels)
-        return subject, body, self._letter_text(job, digest, template_body)
+        # Dieselbe gerenderte Vorlage setzt der Brief fort.
+        return subject, body, self._letter_text(
+            job, digest, template_body, company_info, style
+        )
 
     def _short_mail(
         self,
@@ -1757,13 +1773,58 @@ class Pipeline:
         lines.extend(["", "Freundliche Grüsse", "", name])
         return "\n".join(lines).strip()
 
-    def _letter_text(self, job: Job, digest: JobDigest, fallback: str) -> str:
-        """Das eigentliche Anschreiben - KI-Text, sonst der Vorlagentext."""
+    def _company_research(self, job: Job) -> str:
+        """Firmenwebsite lesen und als Auszug fuer die KI liefern.
+
+        Nur mit eingerichteter KI: ohne sie bleibt der Vorlagentext, dann waere
+        der Netzzugriff ohne Wirkung. Fehler ergeben einen leeren Auszug, der
+        Text entsteht dann ohne Aussagen ueber die Firma.
+        """
+        ready = getattr(self._ai, "available", None)
+        if not callable(ready) or not ready():
+            return ""
+        try:
+            text = company_profile(
+                job,
+                fetcher=self._company_fetcher,
+                cache=self._company_texts,
+            )
+        except Exception as exc:  # noqa: BLE001 - ohne Website geht es weiter
+            log.info("Firmenwebsite nicht ausgewertet (%s): %s", job.company, exc)
+            return ""
+        if text:
+            log.info(
+                "Firmenwebsite gelesen: %s (%s Zeichen)",
+                company_domain(job),
+                len(text),
+            )
+        return short_profile(text)
+
+    def _letter_text(
+        self,
+        job: Job,
+        digest: JobDigest,
+        fallback: str,
+        company_info: str = "",
+        template_text: str = "",
+    ) -> str:
+        """Das eigentliche Anschreiben - KI-Text, sonst der Vorlagentext.
+
+        Die gerenderte Briefvorlage geht als Stil mit, damit der Brief ihren
+        Aufbau, Ton und Schluss weiterfuehrt und der Firmenbezug sich nahtlos
+        in ihre Saetze fuegt - nicht als eigener Absatz danebensteht.
+        """
         anrede = salutation(digest.contact_name or job.contact_name)
         method = getattr(self._ai, "cover_letter", None)
         if callable(method):
             try:
-                written = method(self.settings.profile(), job, digest)
+                written = method(
+                    self.settings.profile(),
+                    job,
+                    digest,
+                    company_info=company_info,
+                    template_text=template_text,
+                )
             except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
                 log.warning("KI-Anschreiben fehlgeschlagen: %s", exc)
                 written = None

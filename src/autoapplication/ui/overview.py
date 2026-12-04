@@ -248,19 +248,54 @@ class OverviewPage(QWidget):
             if key == "neu":
                 # Die Zahl zeigt den jüngsten Zugang; der Klick öffnet genau
                 # diese Stellen ohne die beiden Ausblendungen.
-                frame.clicked.connect(self.window.show_new_jobs)
+                frame.clicked.connect(
+                    lambda: self._open_card(
+                        "neu",
+                        "jobs",
+                        self.window.show_new_jobs,
+                        self.window.jobs.clear_filters,
+                    )
+                )
             elif key == "passend":
                 # Gleiche Stelle, Filter «Passend», ohne die Ausblendungen.
-                frame.clicked.connect(self.window.show_passend_jobs)
+                frame.clicked.connect(
+                    lambda: self._open_card(
+                        "passend",
+                        "jobs",
+                        self.window.show_passend_jobs,
+                        self.window.jobs.clear_filters,
+                    )
+                )
             elif key == "nachfrage":
                 # Nur die fälligen Nachfragen: die Zahl der Kachel ist die Liste.
-                frame.clicked.connect(self.window.show_follow_ups)
+                frame.clicked.connect(
+                    lambda: self._open_card(
+                        "nachfrage",
+                        "applications",
+                        self.window.show_follow_ups,
+                        self.window.applications.clear_spotlight,
+                    )
+                )
             elif key == "entwurf":
                 # Nur die Entwürfe: die Zahl der Kachel ist die Liste.
-                frame.clicked.connect(self.window.show_draft_applications)
+                frame.clicked.connect(
+                    lambda: self._open_card(
+                        "entwurf",
+                        "applications",
+                        self.window.show_draft_applications,
+                        self.window.applications.clear_spotlight,
+                    )
+                )
             elif key == "wartet":
                 # Nur, was auf Antwort wartet - gleiche Stati wie die Zahl.
-                frame.clicked.connect(self.window.show_waiting_applications)
+                frame.clicked.connect(
+                    lambda: self._open_card(
+                        "wartet",
+                        "applications",
+                        self.window.show_waiting_applications,
+                        self.window.applications.clear_spotlight,
+                    )
+                )
             else:
                 frame.clicked.connect(
                     lambda target=page: self.window.show_page(target)
@@ -307,6 +342,19 @@ class OverviewPage(QWidget):
         layout.addWidget(self.events, 1)
 
     # ------------------------------------------------------------------
+    def _open_card(self, key: str, page: str, show: Any, clear: Any) -> None:
+        """Klick auf eine Kachel, deren Zahl einen Filter meint.
+
+        Steht auf der Kachel eine 0, gibt es nichts zu filtern: die Zielseite
+        öffnet sich ohne Filter und eine frühere Kachel-Auswahl fällt weg.
+        Erst ab 1 zeigt der Klick genau die Zeilen der Kachel.
+        """
+        if self.values[key].text().strip() in {"", "0"}:
+            clear()
+            self.window.show_page(page)
+            return
+        show()
+
     def _fill_card(self, key: str, count: int) -> None:
         """Kachel hervorheben, solange es etwas anzuzeigen gibt."""
         frame = self.frames.get(key)

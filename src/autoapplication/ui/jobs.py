@@ -861,6 +861,16 @@ class JobsPage(QWidget):
             self.status.setCurrentIndex(index)
         self.refresh()
 
+    def clear_filters(self) -> None:
+        """Alle Filter aus: die Stelle zeigt wieder alle gespeicherten Anzeigen."""
+        self.search.clear()
+        self.hide_forms.setChecked(False)
+        self.hide_brokers.setChecked(False)
+        index = self.status.findData("")
+        if index >= 0:
+            self.status.setCurrentIndex(index)
+        self.refresh()
+
     def show_passend_jobs(self) -> None:
         """Die passenden Stellen zeigen (aus der Übersicht)."""
         # Beide Ausblendungen aus, damit die Zahl der Übersicht aufgeht.

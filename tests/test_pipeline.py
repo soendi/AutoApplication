@@ -63,11 +63,20 @@ class FakeAI:
         return local_digest(job)
 
     def write_application(
-        self, template, profile, job, digest=None, attachments=""
+        self,
+        template,
+        profile,
+        job,
+        digest=None,
+        attachments="",
+        company_info="",
+        template_text="",
     ):
         return None
 
-    def cover_letter(self, profile, job, digest=None):
+    def cover_letter(
+        self, profile, job, digest=None, company_info="", template_text=""
+    ):
         return None
 
 
@@ -84,14 +93,23 @@ class WritingAI(FakeAI):
         )
 
     def write_application(
-        self, template, profile, job, digest=None, attachments=""
+        self,
+        template,
+        profile,
+        job,
+        digest=None,
+        attachments="",
+        company_info="",
+        template_text="",
     ):
         return (
             "Bewerbung als Speditionskaufmann",
             "Sehr geehrte Damen und Herren,\n\n" + "Ich disponiere gerne. " * 8,
         )
 
-    def cover_letter(self, profile, job, digest=None):
+    def cover_letter(
+        self, profile, job, digest=None, company_info="", template_text=""
+    ):
         return "Sehr geehrte Damen und Herren,\n\n" + "Anschreiben zur Stelle. " * 12
 
 
@@ -137,6 +155,7 @@ def _pipeline(
     imap=None,
     api_enabled=True,
     page_fetcher=None,
+    company_fetcher=None,
 ):
     settings = Settings(tmp_path / "einstellungen.json")
     settings.set("search.api_enabled", api_enabled)
@@ -155,6 +174,7 @@ def _pipeline(
         templates_file=tmp_path / "vorlagen.json",
         # Kein echter Netzzugriff in Tests: Seiten nur, wenn ausdruecklich geliefert.
         page_fetcher=page_fetcher or (lambda url: ""),
+        company_fetcher=company_fetcher or (lambda url: ""),
     )
     return pipeline, store, outlook, settings
 
@@ -371,7 +391,14 @@ def test_create_draft_without_chosen_files_attaches_only_the_letter(
 def test_eszett_becomes_ss_in_mail_and_letter(tmp_path) -> None:
     class EszettAI(WritingAI):
         def write_application(
-            self, template, profile, job, digest=None, attachments=""
+            self,
+            template,
+            profile,
+            job,
+            digest=None,
+            attachments="",
+            company_info="",
+            template_text="",
         ):
             return (
                 "Bewerbung als Speditionskaufmann",
@@ -379,7 +406,9 @@ def test_eszett_becomes_ss_in_mail_and_letter(tmp_path) -> None:
                 "Grüße aus Straßburg, ich grüße Sie herzlich. " * 3,
             )
 
-        def cover_letter(self, profile, job, digest=None):
+        def cover_letter(
+        self, profile, job, digest=None, company_info="", template_text=""
+    ):
             return (
                 "Sehr geehrte Damen und Herren,\n\n"
                 "Grüße aus Straßburg, ich grüße Sie herzlich. " * 5
@@ -1960,3 +1989,130 @@ def test_apply_contact_cleans_the_address(tmp_path) -> None:
     row = store.get_job("ostjob:7")
     assert row["contact_email"] == "personal@firma.ch"
     assert row["contact_name"] == ""
+
+
+def test_company_website_flows_into_mail_and_letter(tmp_path) -> None:
+    calls: dict[str, str] = {}
+
+    class ResearchAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+        def write_application(
+            self,
+            template,
+            profile,
+            job,
+            digest=None,
+            attachments="",
+            company_info="",
+            template_text="",
+        ):
+            calls["mail"] = company_info
+            calls["mail_template"] = template_text
+            return (
+                "Bewerbung als Speditionskaufmann",
+                "Sehr geehrte Damen und Herren,\n\n" + "Ich disponiere gerne. " * 8,
+            )
+
+        def cover_letter(
+        self, profile, job, digest=None, company_info="", template_text=""
+    ):
+            calls["letter"] = company_info
+            return "Sehr geehrte Damen und Herren,\n\n" + "Anschreiben zur Stelle. " * 12
+
+    pages = {
+        "https://muster-logistik.ch/": (
+            "<html><head><title>Muster Logistik AG</title></head><body>"
+            "Wir lagern Zollware und disponieren Transporte.</body></html>"
+        )
+    }
+    pipeline, store, outlook, _ = _pipeline(
+        tmp_path, ai=ResearchAI(), company_fetcher=lambda url: pages.get(url, "")
+    )
+    pipeline.run_search()
+    pipeline.prepare_application(MATCHING.id)
+
+    assert "Zollware" in calls["mail"]
+    assert "Zollware" in calls["letter"]
+    # Die Mail bekommt die Vorlage gerendert, nicht mit Platzhaltern.
+    assert "Ihre Ausschreibung als Speditionskaufmann" in calls["mail_template"]
+    assert "Muster Logistik AG" in calls["mail_template"]
+    assert "{titel}" not in calls["mail_template"]
+    assert "{firma}" not in calls["mail_template"]
+    assert outlook.drafts
+
+
+def test_company_website_is_read_once_for_the_same_firm(tmp_path) -> None:
+    seen: list[str] = []
+
+    class ResearchAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+    def fetcher(url: str) -> str:
+        seen.append(url)
+        return "<html><body>Wir lagern Zollware.</body></html>"
+
+    pipeline, _, _, _ = _pipeline(
+        tmp_path, ai=ResearchAI(), company_fetcher=fetcher
+    )
+    pipeline.run_search()
+    first = pipeline._company_research(MATCHING)
+    second = pipeline._company_research(UNRELATED)
+    assert "Zollware" in first and first == second
+    # Beide Stellen stammen von derselben Firma: eine Abfrage genuegt.
+    assert seen == ["https://muster-logistik.ch/"]
+
+
+def test_without_ai_the_company_site_is_not_read(tmp_path) -> None:
+    seen: list[str] = []
+
+    def fetcher(url: str) -> str:
+        seen.append(url)
+        return "<html><body>Wir lagern Zollware.</body></html>"
+
+    pipeline, _, _, _ = _pipeline(tmp_path, company_fetcher=fetcher)
+    pipeline.run_search()
+    assert pipeline._company_research(MATCHING) == ""
+    assert seen == []
+
+
+def test_letter_ai_gets_the_rendered_template(tmp_path) -> None:
+    captured: dict[str, str] = {}
+
+    class TemplateAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+        def write_application(
+            self,
+            template,
+            profile,
+            job,
+            digest=None,
+            attachments="",
+            company_info="",
+            template_text="",
+        ):
+            return None
+
+        def cover_letter(
+            self,
+            profile,
+            job,
+            digest=None,
+            company_info="",
+            template_text="",
+        ):
+            captured["template"] = template_text
+            return "Sehr geehrte Damen und Herren,\n\n" + "Absatz zur Stelle. " * 12
+
+    pipeline, _, outlook, _ = _pipeline(tmp_path, ai=TemplateAI())
+    pipeline.run_search()
+    pipeline.prepare_application(MATCHING.id)
+
+    assert "Ihre Ausschreibung als Speditionskaufmann" in captured["template"]
+    assert "Muster Logistik AG" in captured["template"]
+    assert "Betreff:" in captured["template"]
+    assert outlook.drafts

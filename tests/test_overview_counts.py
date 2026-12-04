@@ -356,3 +356,60 @@ def test_passend_card_shows_exactly_its_rows(app, tmp_path) -> None:
     assert window.jobs is not None
     assert len(window.jobs._rows) == int(overview.values["passend"].text())
     assert len(window.jobs._rows) == 4
+
+
+def test_zero_follow_up_card_opens_without_a_filter(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    overview.refresh()
+    assert overview.values["nachfrage"].text() == "0"
+    # Vorher eine Kachel-Auswahl setzen, damit ein alter Filter auffiele.
+    overview.frames["entwurf"].clicked.emit()
+    assert _shown_statuses(window) == {"entwurf": 1}
+
+    overview.frames["nachfrage"].clicked.emit()
+
+    assert window.calls[-1] == "applications"
+    assert window.applications is not None
+    assert window.applications.chip.isHidden()
+    assert sum(_shown_statuses(window).values()) == 6
+
+
+def test_zero_new_card_clears_the_job_filter(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    assert window.jobs is not None
+    store = window.store
+    jobs = window.jobs
+    # Von Hand filtern: nur «Beworben», ohne Formulare, mit Suchtext.
+    jobs.status.setCurrentIndex(jobs.status.findData("beworben"))
+    jobs.search.setText("Disponent")
+    jobs.hide_forms.setChecked(True)
+    jobs.refresh()
+    # Alles Neueste erledigt: die Kachel steht auf 0.
+    for job in store.list_jobs():
+        store.update_job(str(job["id"]), status="archiviert")
+    overview.refresh()
+    assert overview.values["neu"].text() == "0"
+
+    overview.frames["neu"].clicked.emit()
+
+    assert window.calls[-1] == "jobs"
+    assert jobs.status.currentData() == ""
+    assert jobs.search.text() == ""
+    assert not jobs.hide_forms.isChecked() and not jobs.hide_brokers.isChecked()
+    assert len(jobs._rows) == 6
+
+
+def test_clear_filters_shows_every_stored_job(app, tmp_path) -> None:
+    window, _ = _window(tmp_path)
+    assert window.jobs is not None
+    jobs = window.jobs
+    jobs.status.setCurrentIndex(jobs.status.findData("beworben"))
+    jobs.search.setText("Schlosser")
+    jobs.refresh()
+    assert not jobs._rows
+
+    jobs.clear_filters()
+
+    assert jobs.status.currentData() == ""
+    assert jobs.search.text() == ""
+    assert len(jobs._rows) == 6

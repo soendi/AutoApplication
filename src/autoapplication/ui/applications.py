@@ -330,10 +330,12 @@ class ApplicationsPage(QWidget):
         chip_row.setSpacing(6)
         self.chip = QPushButton("")
         self.chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        # Helle Fläche, darum dunkle Schrift: die Farbe des dunklen Themes
+        # waere hier weiss auf weiss.
         self.chip.setStyleSheet(
             "QPushButton { border: 1px solid #b9c2cf; border-radius: 10px;"
-            " padding: 3px 10px; background: #eef2f8; }"
-            "QPushButton:hover { background: #e2e9f4; }"
+            " padding: 3px 10px; background: #eef2f8; color: #1f2937; }"
+            "QPushButton:hover { background: #e2e9f4; color: #111827; }"
         )
         self.chip.setToolTip(
             "Kachel-Auswahl aufheben; danach gelten wieder die Häkchen."

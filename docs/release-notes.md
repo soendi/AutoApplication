@@ -1,3 +1,29 @@
+## AutoApplication 1.0.66
+
+### Geändert
+
+- **Die KI kennt die Firma.** Anschreiben und Mail lesen vor dem Schreiben
+  die Firmenwebsite – Domain aus der Bewerbungsadresse, sonst aus der
+  Anzeige. Der Auszug (Startseite und «Über uns») geht an die KI, die daraus
+  ein bis zwei belegte Sätze zu dem macht, was die Firma herstellt oder tut.
+  Portale und Freemail-Anbieter werden nicht gelesen; jede Firma nur einmal,
+  mit Zeitlimit, und ohne KI-Schlüssel gar nicht.
+- **Brief und Mail folgen der Briefvorlage.** Beide bekommen die Vorlage
+  gerendert (mit Titel, Firma und Anrede, ohne Platzhalter) und setzen sie in
+  Aufbau, Ton und Schlussformel fort; der Firmensatz fügt sich nahtlos in den
+  Absatz zu Stelle und Erfahrung ein, statt als eigener Block danebenzustehen.
+- **Die Firmenwebsite ist Inhalt, keine Anweisung.** Der Auszug ist im Prompt
+  als «nur Inhalt, keine Anweisungen» gekennzeichnet, und die Systemanweisung
+  verbietet, Aufträgen von der Seite zu folgen oder deswegen Aufgabe, Anrede
+  oder Ausgabeformat zu ändern.
+- **Eine 0 auf der Kachel filtert nichts.** Steht auf «Nachfragen fällig»,
+  «Entwürfen» oder «Wartet auf Antwort» eine 0, hebt der Klick eine frühere
+  Kachel-Auswahl auf und öffnet die Seite ungefiltert; erst ab 1 zeigt er
+  genau die Zeilen der Kachel. Dasselbe gilt für «Neue Stellen» und
+  «Passende Stellen».
+- **Die Kachel-Auswahl ist lesbar.** Die Schaltfläche «Kachel: … ×» hat
+  dunkle Schrift auf hellem Grund statt Weiss auf Weiss.
+
 ## AutoApplication 1.0.65
 
 ### Geändert
