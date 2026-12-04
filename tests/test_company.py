@@ -9,6 +9,7 @@ from autoapplication.core.company import (
     page_summary,
     readable,
     short_profile,
+    without_lists,
 )
 from autoapplication.core.models import Job
 
@@ -140,3 +141,60 @@ def test_unreachable_site_gives_no_profile() -> None:
 
 def test_short_profile_cuts_the_text() -> None:
     assert short_profile("x" * 5000) == "x" * 4000
+
+
+def test_contact_link_beats_the_generic_homepage() -> None:
+    # Der Kontaktblock nennt die zustaendige Stelle (awa.sg.ch), die
+    # allgemeine Homepage (sg.ch) sagt weniger ueber sie.
+    job = _job(
+        contact_email="",
+        raw={
+            "company": {"homepage": "https://www.sg.ch"},
+            "contact": 'Fragen: <a href="https://www.awa.sg.ch">AWA</a>',
+        },
+    )
+    assert company_domain(job) == "awa.sg.ch"
+
+
+def test_profile_follows_the_unit_page_named_in_the_title() -> None:
+    pages = {
+        "https://muster-logistik.ch/": (
+            "<html><body><p>Wir lagern Zollware und disponieren Transporte.</p>"
+            '<a href="/gemeinde/heerbrugg.html">Heerbrugg</a>'
+            '<a href="/rav/anmeldung.html">RAV Onlineanmeldung</a>'
+            '<a href="/rav/standorte.html">RAV Heerbrugg Standorte</a>'
+            "</body></html>"
+        ),
+        "https://muster-logistik.ch/gemeinde/heerbrugg.html": (
+            "<html><body><p>Heerbrugg ist ein Ort in der Gemeinde und "
+            "gehoert zum Kanton.</p></body></html>"
+        ),
+        "https://muster-logistik.ch/rav/standorte.html": (
+            "<html><body><p>Die RAV unterstuetzen Stellensuchende bei der "
+            "Stellensuche und beraten sie persoenlich.</p>"
+            "<p>Gemeinde<br />Abtwil<br />RAV St.Gallen<br />Altstaetten<br />"
+            "RAV Heerbrugg<br />Amden<br />RAV Rapperswil-Jona</p>"
+            "</body></html>"
+        ),
+    }
+    # «RAV» und «Heerbrugg» zusammen schlagen die blosse Ortsseite.
+    job = _job(title="Personalberater RAV Heerbrugg")
+    text = company_profile(job, fetcher=lambda url: pages.get(url, ""))
+    assert "RAV unterstuetzen" in text
+    assert "gehoert zum Kanton" not in text
+    # Die Standortliste gehoert nicht in den Auszug.
+    assert "Abtwil" not in text
+    assert "RAV St.Gallen" not in text
+
+
+def test_without_lists_drops_location_tables() -> None:
+    text = (
+        "Die RAV beraten stellensuchende Personen persoenlich.\n"
+        "Vorlesen\nGemeinde\nRAV-Standort\nAbtwil\nRAV St.Gallen\n"
+        "Alt St. Johann\nRAV Wattwil\n"
+        "Die Anmeldung ist online moeglich."
+    )
+    cleaned = without_lists(text)
+    assert "Die RAV beraten stellensuchende Personen persoenlich." in cleaned
+    assert "Die Anmeldung ist online moeglich." in cleaned
+    assert "Abtwil" not in cleaned and "RAV St.Gallen" not in cleaned

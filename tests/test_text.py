@@ -224,3 +224,22 @@ def test_job_requirements_cuts_a_list_at_a_comma() -> None:
     assert not excerpt.endswith("oder die")
     assert not excerpt.endswith("oder")
     assert len(excerpt) <= 200
+
+
+def test_job_requirements_ignores_location_metadata() -> None:
+    # «Ort: Heerbrugg» ist eine Angabe zur Stelle, keine Anforderung.
+    text = (
+        "Ort: Heerbrugg\nPensum: 80-100 %\n\n"
+        "Ihr Profil:\n- Erfahrung in der Logistik\n- gute Deutschkenntnisse"
+    )
+    excerpt = job_requirements(text)
+    assert excerpt == "Erfahrung in der Logistik, gute Deutschkenntnisse"
+    assert "Heerbrugg" not in excerpt
+
+
+def test_job_requirements_is_empty_when_only_metadata_is_left() -> None:
+    assert job_requirements("Ort: Heerbrugg\nPensum: 80 %\nKontakt: Frau Meier") == ""
+
+
+def test_job_requirements_skips_benefits() -> None:
+    assert job_requirements("Unsere Benefits:\n- Firmenabo\n- moderne Büros") == ""

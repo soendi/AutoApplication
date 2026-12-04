@@ -1,3 +1,30 @@
+## AutoApplication 1.0.71
+
+### Neu
+
+- **Arbeitgeber aus der offiziellen Website.** Die App sucht die passende
+  Unterseite, indem sie den Stellentitel mit der Firmenwebsite kombiniert:
+  Kürzel wie «RAV» zählen mehr, Orts- und Sachbegriffe ergänzen sie. So findet
+  sie beim Kanton St.Gallen die RAV-Seite statt der allgemeinen Startseite.
+  Weiterleitungen werden über die kanonische Adresse aufgelöst.
+- **Ein Satz zum Auftrag des Arbeitgebers.** Das Anschreiben beschreibt zuerst,
+  was der Arbeitgeber laut Website für seine Kunden oder die Gesellschaft tut,
+  und verbindet das direkt mit den eigenen Fähigkeiten («Ich möchte meinen Teil
+  dazu beitragen – ich bringe X und Y mit, um dies zu erreichen.»). Die
+  Beschreibung stammt nie aus der Stellenbeschreibung.
+
+### Geändert
+
+- **Mail ohne Werdegang.** Die KI bekommt für die Mail eine Vorlagenfassung
+  ohne Stationen; sie begründet die Bewerbung mit einer konkreten Anforderung,
+  die der Bewerber erfüllt, statt mit dem Lebenslauf. Das Anschreiben behält
+  den vollen Werdegang.
+- **Auszug aus der Ausschreibung ohne Angaben zur Stelle.** Zeilen wie «Ort:»,
+  «Pensum:» oder «Kontakt:» und reine Benefits-Abschnitte zählen nicht mehr als
+  Anforderung; bleibt nichts übrig, entfällt der Satz.
+- **Firmen-Auszug ohne Listen.** Gemeinde-, Standort- und Menülisten fallen aus
+  dem Text an die KI; nur der beschreibende Absatz bleibt.
+
 ## AutoApplication 1.0.70
 
 ### Neu

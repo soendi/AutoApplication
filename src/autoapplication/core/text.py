@@ -100,8 +100,24 @@ _REQUIREMENT_STRONG = (
     "das bringen sie mit",
     "wir erwarten",
     "qualifikation",
+    "was sie auszeichnet",
 )
 _REQUIREMENT_WEAK = ("kenntnisse", "erfahrung", "aufgaben")
+# Zeilen wie «Ort: Heerbrugg» oder «Pensum: 80 %» sind Angaben zur Stelle,
+# keine Anforderung - sie gehoeren nicht in den Auszug.
+_METADATA_LINE = re.compile(
+    r"^(?:ort|arbeitsort|standort|pensum|anstellungsart|stellenantritt|"
+    r"eintritt|start|kontakt|telefon|e-?mail|adresse|firma|abteilung|"
+    r"branche|job[- ]?id|stellen[- ]?id)\s*:",
+    re.IGNORECASE,
+)
+_SKIP_SECTIONS = (
+    "unsere benefits",
+    "wir bieten",
+    "unser angebot",
+    "das bieten wir",
+    "benefits",
+)
 _GENDER_MARK = re.compile(r"\s*\((?:m/w/d|w/m/d|m/w|x|gn\*?)\)", re.IGNORECASE)
 
 
@@ -114,10 +130,18 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
     Stellen-IDs fallen weg, der Text endet ohne Satzzeichen.
     """
     plain = strip_html(text)
+    paragraphs: list[str] = []
+    for part in re.split(r"\n\s*\n", plain):
+        lines = [line.strip() for line in part.splitlines() if line.strip()]
+        kept = [line for line in lines if not _METADATA_LINE.match(line)]
+        if not kept:
+            continue
+        paragraphs.append(re.sub(r"\s+", " ", " ".join(kept)).strip())
+    # Nur Leistungen der Firma - keine Anforderungen, also kein Auszug.
     paragraphs = [
-        re.sub(r"\s+", " ", part).strip()
-        for part in re.split(r"\n\s*\n", plain)
-        if part.strip()
+        part
+        for part in paragraphs
+        if not part.casefold().startswith(_SKIP_SECTIONS)
     ]
     if not paragraphs:
         return ""
@@ -139,7 +163,8 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
     chosen = re.sub(
         r"^(?:anforderungen|voraussetzungen|ihr profil|das bringen sie mit|"
         r"wir erwarten|aufgaben(?:gebiet)?|qualifikationen?|"
-        r"was sie auszeichnet)\s*[:,\-–]\s*",
+        r"was sie auszeichnet|was sie erwartet|unsere benefits|wir bieten|"
+        r"unser angebot|das bieten wir)\s*[:,\-–]\s*",
         "",
         chosen,
         flags=re.IGNORECASE,

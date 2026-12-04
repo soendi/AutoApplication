@@ -87,6 +87,13 @@ from .tracking import find_code, new_code
 
 log = logging.getLogger(__name__)
 
+# Der Werdegang-Satz der Briefvorlagen. Die Mail bekommt ihn nicht als Stil,
+# weil sie mit einer Anforderung begruendet wird, nicht mit den Stationen.
+_STATION_BLOCK = re.compile(
+    r"(?:\s*\{anforderungen\})?\s*Heute arbeite ich als \{letzte_stelle\}\.\s*"
+    r"Meine bisherigen Stationen: \{stationen\}\."
+)
+
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
 FIT_RULE_VERSION = "3"
@@ -1709,7 +1716,20 @@ class Pipeline:
             day=day,
             extra={"anrede": anrede, "anforderungen": ""},
         )
-        style = f"Betreff: {template_subject}\n{_ss(style_body)}"
+        letter_style = f"Betreff: {template_subject}\n{_ss(style_body)}"
+        # Die Mail begruendet mit der Anforderung, nicht mit dem Lebenslauf:
+        # ihre Stilvorlage laesst den Werdegang weg. Der Brief behaelt ihn.
+        mail_template = replace(
+            template, body=_STATION_BLOCK.sub("", template.body, count=1)
+        )
+        _, mail_style_body = render_mail(
+            mail_template,
+            profile,
+            job,
+            day=day,
+            extra={"anrede": anrede, "anforderungen": ""},
+        )
+        mail_style = f"Betreff: {template_subject}\n{_ss(mail_style_body)}"
         subject = ""
         body = ""
         method = getattr(self._ai, "write_application", None)
@@ -1722,7 +1742,7 @@ class Pipeline:
                     digest,
                     attachments=", ".join(labels),
                     company_info=company_info,
-                    template_text=style,
+                    template_text=mail_style,
                 )
             except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
                 log.warning("KI-Bewerbungstext fehlgeschlagen: %s", exc)
@@ -1736,7 +1756,7 @@ class Pipeline:
             body = self._short_mail(job, digest, anrede, labels)
         # Dieselbe gerenderte Vorlage setzt der Brief fort.
         return subject, body, self._letter_text(
-            job, digest, template_body, company_info, style
+            job, digest, template_body, company_info, letter_style
         )
 
     def _short_mail(

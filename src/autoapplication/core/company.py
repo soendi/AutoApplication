@@ -26,6 +26,9 @@ PAGE_BYTES = 400_000
 TEXT_LIMIT = 1800
 ABOUT_LIMIT = 1200
 PROFILE_LIMIT = 4000
+# Die Seite der Einheit beschreibt ihren Auftrag; die Standortliste danach
+# braucht die KI nicht.
+UNIT_LIMIT = 400
 
 USER_AGENT = f"AutoApplication/{APP_VERSION}"
 
@@ -69,6 +72,59 @@ _PARAGRAPH_RE = re.compile(r"(?is)<p\b[^>]*>(.*?)</p\s*>")
 _ANCHOR_RE = re.compile(
     r"(?is)<a\b[^>]*href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a\s*>"
 )
+_LINK_RE = re.compile(r"https?://[^\s\"'<>]+")
+# Anmelde- und Formularseiten beschreiben die Organisation nicht.
+_UNIT_SKIP = (
+    "anmeldung",
+    "login",
+    "formular",
+    "bewerbung",
+    "kontakt",
+    "stellenangebot",
+    "offene stellen",
+)
+# Rollenbezeichnungen sagen nichts ueber die Organisationseinheit.
+_ROLE_WORDS = {
+    "personalberater",
+    "personalberaterin",
+    "sachbearbeiter",
+    "sachbearbeiterin",
+    "berater",
+    "beraterin",
+    "leiter",
+    "leiterin",
+    "mitarbeiter",
+    "mitarbeiterin",
+    "assistent",
+    "assistentin",
+    "fachmann",
+    "fachfrau",
+    "ingenieur",
+    "techniker",
+    "technikerin",
+    "kaufmann",
+    "kauffrau",
+    "praktikant",
+    "praktikantin",
+    "lehrling",
+    "lernende",
+    "lernender",
+    "verkaeufer",
+    "verkaeuferin",
+}
+
+
+def title_terms(title: str) -> dict[str, int]:
+    """Suchbegriffe aus dem Stellentitel - Kuerzel zaehlen mehr."""
+    terms: dict[str, int] = {}
+    for part in re.split(r"[^\wÄÖÜäöüß]+", title or ""):
+        word = part.casefold()
+        if len(word) < 3 or word in _ROLE_WORDS or word.isdigit():
+            continue
+        weight = 3 if part.isupper() else 1
+        terms[word] = max(terms.get(word, 0), weight)
+    return terms
+
 # Seiten, auf denen eine Firma sich selbst beschreibt.
 _ABOUT_WORDS = (
     "ueber-uns",
@@ -88,6 +144,18 @@ def _blocked(domain: str) -> bool:
     return any(domain == item or domain.endswith("." + item) for item in _NO_RESEARCH)
 
 
+def _contact_domains(job: Job) -> list[str]:
+    """Domains aus dem Kontaktblock der Anzeige - oft die zustaendige Stelle."""
+    raw = job.raw if isinstance(job.raw, dict) else {}
+    text = " ".join(str(raw.get(key) or "") for key in ("contact",))
+    result: list[str] = []
+    for url in _LINK_RE.findall(text):
+        domain = domain_of(url)
+        if domain and not _blocked(domain) and domain not in result:
+            result.append(domain)
+    return result
+
+
 def company_domain(job: Job) -> str:
     """Domain der Firma: zuerst aus der Bewerbungsadresse, sonst aus der Anzeige."""
     candidates: list[str] = []
@@ -95,6 +163,7 @@ def company_domain(job: Job) -> str:
         domain = domain_of(value)
         if domain:
             candidates.append(domain)
+    candidates.extend(_contact_domains(job))
     candidates.extend(job.domained())
     for domain in candidates:
         if domain and not _blocked(domain):
@@ -152,6 +221,39 @@ def readable(html: str) -> str:
     return _tidy(strip_html(text))
 
 
+def without_lists(text: str, min_run: int = 3) -> str:
+    """Ohne Aufzaehlungen und Tabellenzeilen - nur der beschreibende Text.
+
+    Standort-, Gemeinde- und Menuelisten bestehen aus kurzen Zeilen ohne
+    Satzzeichen. Ab drei solchen Zeilen in Folge fallen sie weg; einzelne
+    kurze Saetze bleiben.
+    """
+    kept: list[str] = []
+    run: list[str] = []
+
+    def flush() -> None:
+        if len(run) < min_run:
+            kept.extend(run)
+        run.clear()
+
+    for line in (text or "").splitlines():
+        item = line.strip()
+        if not item:
+            flush()
+            continue
+        # Einzelne Zeichen sind Menue- oder Tabellenreste.
+        if len(item) <= 2:
+            continue
+        if len(item) <= 45 and not item.endswith((".", "!", "?", ":", ";")):
+            run.append(item)
+            continue
+        flush()
+        kept.append(item)
+    flush()
+    result = "\n".join(kept)
+    return re.sub(r"\n{3,}", "\n\n", result).strip()
+
+
 def page_summary(html: str) -> str:
     """Titel und Beschreibung aus dem Seitenkopf - oft das Firmenprofil."""
     if not html:
@@ -166,6 +268,18 @@ def page_summary(html: str) -> str:
         description = " ".join(readable(match.group(1)).split())
     parts = [part for part in (title, description) if part]
     return " - ".join(parts)
+
+
+def canonical_url(html: str, base: str) -> str:
+    """Die offizielle Adresse der Seite - Links werden davon aus aufgeloest."""
+    match = re.search(
+        r"(?is)<link[^>]+rel\s*=\s*[\"']canonical[\"'][^>]*"
+        r"href\s*=\s*[\"']([^\"']+)",
+        html or "",
+    )
+    if not match:
+        return ""
+    return urljoin(base, match.group(1).strip())
 
 
 def about_link(html: str, base: str) -> str:
@@ -186,6 +300,40 @@ def about_link(html: str, base: str) -> str:
     return ""
 
 
+def unit_link(html: str, base: str, title: str) -> str:
+    """Beste Seite zur Einheit aus dem Titel, etwa «RAV Heerbrugg».
+
+    Der Titel wird mit der Firmenwebsite kombiniert: Ein Verweis, der mehrere
+    Titelbegriffe traegt («RAV» und «Heerbrugg»), beschreibt die Stelle
+    genauer als die allgemeine Startseite oder eine Ortsseite.
+    """
+    terms = title_terms(title)
+    if not terms:
+        return ""
+    domain = domain_of(base)
+    best = ""
+    best_score = 0
+    for href, label in _ANCHOR_RE.findall(html or ""):
+        target = href.strip()
+        if not target or target.startswith(("#", "mailto:", "tel:", "javascript:")):
+            continue
+        hay = f"{target} {strip_html(label)}".casefold()
+        if any(skip in hay for skip in _UNIT_SKIP):
+            continue
+        score = sum(
+            weight
+            for term, weight in terms.items()
+            if re.search(r"\b%s\b" % re.escape(term), hay)
+        )
+        if score <= best_score:
+            continue
+        url = urljoin(base, target)
+        if domain_of(url) != domain:
+            continue
+        best, best_score = url, score
+    return best
+
+
 def company_profile(
     job: Job,
     fetcher: Callable[[str], str] = fetch_site,
@@ -204,18 +352,36 @@ def company_profile(
         base = f"http://{domain}"
     parts: list[str] = []
     if html:
+        # Nach einer Weiterleitung gilt die offizielle Adresse: sonst zeigen
+        # relative Verweise auf die alte Domain und laufen ins Leere.
+        canonical = canonical_url(html, base)
+        if canonical:
+            base = canonical
         head = page_summary(html)
         if head:
             parts.append(head)
-        text = readable(html)
-        if text:
+        # Die Einheit aus dem Titel (RAV, HR, IT) hat oft ihre eigene Seite und
+        # beschreibt sich dort genauer als die allgemeine Homepage.
+        unit = unit_link(html, base, job.title)
+        unit_text = ""
+        if unit:
+            page = fetcher(unit)
+            unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
+            if unit_text:
+                parts.append(unit_text)
+        # Mit eigener Seite der Einheit braucht die KI die allgemeinen
+        # Neuigkeiten der Startseite nicht.
+        text = without_lists(readable(html))
+        if text and not unit_text:
             parts.append(text[:TEXT_LIMIT])
-        about = about_link(html, base)
-        if about:
-            page = fetcher(about)
-            about_text = readable(page)[:ABOUT_LIMIT] if page else ""
-            if about_text and about_text not in text:
-                parts.append(about_text)
+        # Ohne eigene Seite der Einheit ist «Über uns» die beste Beschreibung.
+        if not unit_text:
+            about = about_link(html, base)
+            if about:
+                page = fetcher(about)
+                about_text = without_lists(readable(page))[:ABOUT_LIMIT] if page else ""
+                if about_text and about_text not in text:
+                    parts.append(about_text)
     result = f"Website {domain}:\n" + "\n".join(parts) if parts else ""
     result = result.strip()
     if cache is not None:

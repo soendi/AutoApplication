@@ -2289,6 +2289,12 @@ def test_ai_style_leaves_out_the_requirements_excerpt(tmp_path) -> None:
     )
     assert ai.styles, "Die KI wurde nicht gefragt"
     assert all(sentence not in text for _kind, text in ai.styles)
-    assert any("Heute arbeite ich" in text for _kind, text in ai.styles)
+    mail_style = next(text for kind, text in ai.styles if kind == "mail")
+    letter_style = next(text for kind, text in ai.styles if kind == "brief")
+    # Die Mail bekommt keine Stationen als Stil, der Brief schon.
+    assert "Heute arbeite ich" not in mail_style
+    assert "Meine bisherigen Stationen" not in mail_style
+    assert "Heute arbeite ich" in letter_style
+    assert "Meine bisherigen Stationen" in letter_style
     # Der Brief ohne KI behaelt den Auszug.
     assert sentence in letter

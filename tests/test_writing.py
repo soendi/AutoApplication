@@ -341,8 +341,9 @@ def test_mail_company_sentence_needs_a_link_to_the_applicant(tmp_path) -> None:
     assert "aussen vor laesst" in system
     assert "allgemeine Lexikonsaetze" in system
     assert "lass den Firmensatz ganz weg" in system
-    # Stationen nie als Stichwortreihe.
-    assert "als ... bei ..." in system
+    # Die Mail begruendet mit einer Anforderung, nicht mit dem Werdegang.
+    assert "Anforderung aus der Ausschreibung" in system
+    assert "keine Stationen aus dem Werdegang" in system
 
 
 def test_cover_letter_weaves_stations_and_requirements_into_sentences(tmp_path) -> None:
@@ -363,3 +364,7 @@ def test_cover_letter_weaves_stations_and_requirements_into_sentences(tmp_path) 
     assert "als <Funktion> bei <Firma>" in system
     assert "Meine bisherigen Stationen" in system
     assert "keine Semikolon" in system
+    # Erst was der Arbeitgeber tut (Website), dann der eigene Beitrag.
+    assert "Das RAV bietet arbeitslosen Personen" in system
+    assert "Ich moechte meinen Teil dazu beitragen" in system
+    assert "nie aus der Stellenbeschreibung" in system
