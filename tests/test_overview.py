@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from autoapplication.ui.overview import CARD_FILLS, OverviewPage
+from autoapplication.ui.overview import CARD_FILLS, CARD_MIN_WIDTH, OverviewPage
 
 
 class _Settings:
@@ -212,6 +212,41 @@ def test_follow_up_card_counts_due_applications(app) -> None:
     page.refresh()
     assert page.values["nachfrage"].text() == "0"
     assert page.frames["nachfrage"].styleSheet() == ""
+
+
+def _show_at(page: OverviewPage, width: int, height: int = 720) -> None:
+    page.resize(width, height)
+    page.show()
+    QApplication.processEvents()
+
+
+def test_eight_cards_wrap_instead_of_squeezing(app) -> None:
+    # Bei 1280 und 1024 px stehen die acht Kacheln in zwei Reihen zu vier; keine
+    # ist schmaler als die Mindestbreite, keine Beschriftung wird abgeschnitten.
+    page = OverviewPage(_Window({}, 0))
+    for width in (1280, 1024):
+        _show_at(page, width)
+        frames = list(page.frames.values())
+        tops = {frame.geometry().top() for frame in frames}
+        assert len(tops) == 2, (width, tops)
+        for key, frame in page.frames.items():
+            assert frame.width() >= CARD_MIN_WIDTH, (width, key, frame.width())
+            # 14 px Innenabstand links und rechts je Kachel.
+            caption = page.captions[key]
+            assert caption.sizeHint().width() <= frame.width() - 28, (
+                width,
+                key,
+                caption.sizeHint().width(),
+                frame.width(),
+            )
+    page.close()
+
+
+def test_cards_use_one_row_only_when_wide(app) -> None:
+    page = OverviewPage(_Window({}, 0))
+    _show_at(page, 1600)
+    assert len({frame.geometry().top() for frame in page.frames.values()}) == 1
+    page.close()
 
 
 def test_pulse_stops_when_unread_are_read(app) -> None:

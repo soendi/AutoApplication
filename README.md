@@ -1,4 +1,4 @@
-# AutoApplication 1.0.64
+# AutoApplication 1.0.65
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -103,7 +103,10 @@ stillen Updates.
 Unter den Kacheln nennt die Übersicht das Ergebnis des letzten Laufs
 (gefunden, neu, passend, nicht passend, Fehler) mit Datum und Uhrzeit. Die
 Zahlen stammen aus dem Lauf selbst, nicht aus dem letzten Fund: findet ein
-Lauf nichts, steht die Kachel **Neue Stellen** bei 0.
+Lauf nichts, steht die Kachel **Neue Stellen** bei 0. Bei schmalem Fenster
+stehen die acht Kacheln in zwei Reihen (bei 1024 und 1280 px je vier); erst
+bei viel Platz stehen alle in einer Reihe. Keine Kachel wird dabei schmaler
+als ihre Beschriftung.
 
 ## Stellenliste
 
@@ -215,7 +218,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.64-Setup.exe` von der
+`AutoApplication-1.0.65-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

@@ -8,7 +8,7 @@ from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, Qt, Signa
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
-    QHBoxLayout,
+    QGridLayout,
     QLabel,
     QListWidget,
     QVBoxLayout,
@@ -18,6 +18,10 @@ from PySide6.QtWidgets import (
 from ..core.pipeline import next_run_at
 from ..core.text import format_date
 from .jobs import passende_jobs
+
+# Ab dieser Breite bleibt eine Kachel lesbar; darunter bricht die Reihe um.
+CARD_MIN_WIDTH = 150
+CARD_SPACING = 10
 
 # Kennzahl, Beschriftung und Zielansicht
 CARDS = (
@@ -154,11 +158,79 @@ class ClickableCard(QFrame):
         )
 
 
+class CardGrid(QWidget):
+    """Kacheln der Uebersicht, die bei wenig Platz umbrechen.
+
+    Eine Reihe bei viel Platz, sonst vier, zwei oder eine Kachel je Reihe -
+    immer so viele Spalten, dass jede Kachel ``CARD_MIN_WIDTH`` behaelt und
+    keine Beschriftung abgeschnitten wird.
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._frames: list[QWidget] = []
+        self._columns = 0
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setSpacing(CARD_SPACING)
+
+    def add_card(self, frame: QWidget) -> None:
+        if frame.minimumWidth() < CARD_MIN_WIDTH:
+            frame.setMinimumWidth(CARD_MIN_WIDTH)
+        self._frames.append(frame)
+        index = len(self._frames) - 1
+        if self._columns <= 0 or self.columns_for(self.width()) != self._columns:
+            self._reflow(self.width())
+        else:
+            # Gleiche Spaltenzahl wie zuvor: die neue Kachel direkt einsetzen.
+            self.grid.addWidget(
+                frame, index // self._columns, index % self._columns
+            )
+
+    def resizeEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
+        super().resizeEvent(event)
+        self._reflow(event.size().width())
+
+    def min_card_width(self) -> int:
+        """Breite, die auch die breiteste Beschriftung braucht."""
+        return max(
+            [CARD_MIN_WIDTH] + [frame.minimumWidth() for frame in self._frames]
+        )
+
+    def columns_for(self, width: int) -> int:
+        """Spaltenzahl fuer diese Breite - nie unter der Mindestbreite."""
+        count = len(self._frames)
+        if count <= 1:
+            return 1
+        minimum = self.min_card_width()
+        fit = max(
+            1,
+            (max(width, 0) + CARD_SPACING) // (minimum + CARD_SPACING),
+        )
+        for candidate in (count, 4, 2, 1):
+            if candidate <= fit:
+                return candidate
+        return 1
+
+    def _reflow(self, width: int) -> None:
+        columns = self.columns_for(width)
+        if columns == self._columns:
+            return
+        self._columns = columns
+        for frame in self._frames:
+            self.grid.removeWidget(frame)
+        for index, frame in enumerate(self._frames):
+            self.grid.addWidget(frame, index // columns, index % columns)
+        for column in range(len(self._frames)):
+            self.grid.setColumnStretch(column, 1 if column < columns else 0)
+
+
 class OverviewPage(QWidget):
     def __init__(self, window: Any) -> None:
         super().__init__()
         self.window = window
         self.values: dict[str, QLabel] = {}
+        self.captions: dict[str, QLabel] = {}
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
@@ -168,8 +240,7 @@ class OverviewPage(QWidget):
         title.setObjectName("CardTitle")
         layout.addWidget(title)
 
-        cards = QHBoxLayout()
-        cards.setSpacing(10)
+        self.card_grid = CardGrid()
         self.frames: dict[str, ClickableCard] = {}
         self._pulsing = False
         for key, label, page in CARDS:
@@ -202,11 +273,17 @@ class OverviewPage(QWidget):
             number.setObjectName("CardNumber")
             caption = QLabel(label)
             caption.setObjectName("Hint")
+            # Keine Kachel schmaler als ihre eigene Beschriftung, damit nichts
+            # abgeschnitten wird - 28 px fuer den Innenabstand links und rechts.
+            frame.setMinimumWidth(
+                max(CARD_MIN_WIDTH, caption.sizeHint().width() + 28)
+            )
             inner.addWidget(number)
             inner.addWidget(caption)
             self.values[key] = number
-            cards.addWidget(frame, 1)
-        layout.addLayout(cards)
+            self.captions[key] = caption
+            self.card_grid.add_card(frame)
+        layout.addWidget(self.card_grid)
 
         # Solange ungelesene Antworten da sind, atmet die Kachel hellrot.
         self.pulse = QPropertyAnimation(self.frames["antwort"], b"pulse", self)

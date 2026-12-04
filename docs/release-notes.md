@@ -1,3 +1,12 @@
+## AutoApplication 1.0.65
+
+### Geändert
+
+- **Die acht Kacheln brechen bei schmalem Fenster um.** Bei 1024 und 1280 px
+  stehen sie in zwei Reihen zu vier, bei viel Platz in einer Reihe; darunter
+  werden es zwei Spalten und zuletzt eine. Keine Kachel wird schmaler als
+  150 px oder als ihre eigene Beschriftung, damit nichts abgeschnitten wird.
+
 ## AutoApplication 1.0.64
 
 ### Geändert
