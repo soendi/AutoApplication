@@ -131,10 +131,13 @@ def test_werdegang_stationen_are_shortened_to_the_three_youngest() -> None:
     assert len(stationen) == 3
     assert stationen[0].startswith("2014–2026")
     assert "Alt3" not in values["stationen"]
-    # Ohne frühere Stationen bleibt der Satz trotzdem gefüllt.
+    # Ohne frühere Stationen bleibt der Satz gefüllt, ohne die Stelle zu
+    # wiederholen.
     single = werdegang_values({"werdegang": "seit 07/2026: Techniker, Muster AG"})
-    assert single["stationen"] == "seit 07/2026 Techniker, Muster AG"
+    assert single["stationen"] == "seit 07/2026 – davor keine weitere Station"
     assert single["letzte_stelle"] == "Techniker, Muster AG"
+    undated = werdegang_values({"werdegang": "Techniker, Muster AG"})
+    assert undated["stationen"] == "davor keine weitere Station"
 
 
 def test_clean_email_removes_encoded_spaces() -> None:

@@ -555,24 +555,42 @@ def _role_only(line: str) -> str:
     return _STATION_DATE.sub("", _station_in_sentence(line)).strip()
 
 
+def _station_span(line: str) -> str:
+    """Nur der Zeitraum einer Station («seit 07/2026», «2014–2026»)."""
+    match = _STATION_DATE.match(_station_in_sentence(line))
+    return match.group(0).strip() if match else ""
+
+
 def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     """Platzhalter aus dem Werdegang.
 
     ``{werdegang}`` gibt alle Stationen untereinander. Für den Brief sind die
     Platzhalter kürzer: ``{letzte_stelle}`` nennt die aktuelle Stelle (Funktion
     und Firma, ohne Zeitraum), ``{stationen}`` die drei jüngsten Stationen davor
-    in einem Satz (mit «; » getrennt, ohne Aufgaben). Ohne frühere Stationen
-    steht dort die aktuelle - so bleibt der Satz lesbar.
+    in einem Satz (mit «; » getrennt, ohne Aufgaben).
+
+    Gibt es keine frühere Station, nennt der Satz die aktuelle nicht noch
+    einmal; er hält nur den Zeitraum fest („seit 07/2026 – davor keine weitere
+    Station“).
     """
     lines = [
         " ".join(line.split())
         for line in str(profile.get("werdegang") or "").splitlines()
         if line.strip()
     ]
-    earlier = lines[1:4] or lines[:3]
+    if lines[1:]:
+        stationen = "; ".join(_station_in_sentence(line) for line in lines[1:4])
+    elif lines:
+        # Keine frühere Station: die aktuelle steht schon in {letzte_stelle}.
+        span = _station_span(lines[0])
+        stationen = f"{span} – davor keine weitere Station" if span else (
+            "davor keine weitere Station"
+        )
+    else:
+        stationen = ""
     return {
         "werdegang": "\n".join(lines),
-        "stationen": "; ".join(_station_in_sentence(line) for line in earlier),
+        "stationen": stationen,
         "letzte_stelle": _role_only(lines[0]) if lines else "",
     }
 

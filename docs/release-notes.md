@@ -1,3 +1,13 @@
+## AutoApplication 1.0.60
+
+### Geändert
+
+- **Ein-Stationen-Fall im Stationen-Satz.** Bei nur einer Station im
+  Werdegang stand im Brief zweimal dasselbe («Heute arbeite ich als X. Meine
+  bisherigen Stationen: seit … X.»). Jetzt nennt der Satz die Stelle nur noch
+  einmal und hält den Zeitraum fest: «Meine bisherigen Stationen: seit 07/2026
+  – davor keine weitere Station.» Die Platzhalter der Vorlagen bleiben gleich.
+
 ## AutoApplication 1.0.59
 
 ### Geändert

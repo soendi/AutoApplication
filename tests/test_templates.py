@@ -307,6 +307,21 @@ def test_stations_come_from_the_werdegang() -> None:
     )
 
 
+def test_single_station_is_named_only_once() -> None:
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 07/2026: Lagerist, Muster AG – Kommissionierung",
+    }
+    _subject, body = render_mail(template, profile, _job())
+    assert body.count("Lagerist, Muster AG") == 1
+    assert "Heute arbeite ich als Lagerist, Muster AG." in body
+    assert (
+        "Meine bisherigen Stationen: seit 07/2026 – davor keine weitere Station."
+        in body
+    )
+
+
 def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     path = tmp_path / "vorlagen.json"
     payload = {
