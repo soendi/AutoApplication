@@ -1,3 +1,13 @@
+## AutoApplication 1.0.55
+
+### Behoben
+
+- **Kachel «Neue Stellen» zählte mehr als die Liste.** Stand auf der Kachel
+  zum Beispiel 2, zeigte die Liste unter «Neu» nur 1 Anzeige: Beworbene und
+  ignorierte Stellen zählten auf der Kachel mit, obwohl sie in der Liste
+  fehlen. Die Kachel folgt jetzt derselben Auswahl – Zahl und Liste stimmen
+  überein.
+
 ## AutoApplication 1.0.54
 
 Die Übersicht zeigt jetzt auf einen Blick, wo etwas liegen bleibt, und

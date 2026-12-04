@@ -463,3 +463,18 @@ def test_newest_job_count_counts_the_last_batch(tmp_path) -> None:
     # Nur der jüngste Zugang, und ohne die abgelaufene Anzeige.
     assert store.newest_job_count() == 1
     assert Store(tmp_path / "leer.db").newest_job_count() == 0
+
+
+def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
+    # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: beworbene und
+    # ignorierte Anzeigen fehlen in beiden.
+    store = Store(tmp_path / "daten.db")
+    for number in ("1", "2", "3"):
+        store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")
+    assert store.newest_job_count() == 3
+
+    store.update_job("ostjob:1", status="beworben")
+    assert store.newest_job_count() == 2
+
+    store.update_job("ostjob:2", status="ignoriert")
+    assert store.newest_job_count() == 1

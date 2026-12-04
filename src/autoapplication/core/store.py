@@ -15,6 +15,12 @@ from typing import Any, Iterator
 from .models import Job
 from .text import application_email, clean_email, parse_date
 
+# Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle»,
+# eine ignorierte nur noch unter «Alle». Die Liste unter «Neu» und deren
+# Kennzahl in der Übersicht lassen beide weg.
+APPLIED_STATUSES = {"beworben", "zusage"}
+IGNORED_STATUSES = {"ignoriert"}
+
 JOB_FIELDS = {
     "title",
     "company",
@@ -482,15 +488,21 @@ class Store:
         return str((row["stamp"] if row else "") or "")
 
     def newest_job_count(self) -> int:
-        """Wie viele Stellen der jüngste Zugang (letzter Suchlauf) umfasst."""
+        """Wie viele offene Stellen der jüngste Zugang (letzter Suchlauf) hat.
+
+        Dieselbe Auswahl wie die Liste unter «Neu»: beworbene und ignorierte
+        Anzeigen fehlen dort ebenfalls, damit Kachel und Liste übereinstimmen.
+        """
         stamp = self.newest_job_stamp()
         if not stamp:
             return 0
+        hidden = sorted(APPLIED_STATUSES | IGNORED_STATUSES)
         with self._db() as db:
             row = db.execute(
                 "SELECT COUNT(*) AS anzahl FROM jobs "
-                "WHERE first_seen = ? AND expired_at = ''",
-                (stamp,),
+                "WHERE first_seen = ? AND expired_at = '' "
+                "AND status NOT IN (%s)" % ", ".join("?" * len(hidden)),
+                (stamp, *hidden),
             ).fetchone()
         return int((row["anzahl"] if row else 0) or 0)
 

@@ -30,6 +30,7 @@ from ..core.matching import (
     priority_key,
 )
 from ..core.models import Job
+from ..core.store import APPLIED_STATUSES, IGNORED_STATUSES
 from ..core.templates import choose_template, load_templates
 from ..core.text import format_date, normalize
 from .theme import FIT_LABELS, fit_level
@@ -45,10 +46,6 @@ STATUS_LABELS = {
     "zusage": "Zusage (Stelle)",
 }
 
-# Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle».
-APPLIED_STATUSES = {"beworben", "zusage"}
-
-
 def is_applied(status: str) -> bool:
     """Ist die Stelle schon beworben (oder zugesagt)?"""
     return str(status or "") in APPLIED_STATUSES
@@ -56,7 +53,7 @@ def is_applied(status: str) -> bool:
 
 def is_ignored(status: str) -> bool:
     """Ist die Stelle ignoriert? Sie steht dann nur noch unter «Alle»."""
-    return str(status or "") == "ignoriert"
+    return str(status or "") in IGNORED_STATUSES
 
 
 def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
