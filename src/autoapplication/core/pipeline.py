@@ -2132,17 +2132,19 @@ class Pipeline:
         """Eine gespeicherte Anzeige neu beim Portal holen und ersetzen.
 
         Jede Angabe, die die Antwort mitbringt, ersetzt die gespeicherte -
-        auch eine kuerzere Beschreibung oder ein neuer Titel. Was die Antwort
-        nicht enthaelt, bleibt stehen; der Arbeitsweg wird nur ersetzt, wenn
-        sich die Koordinaten erneut berechnen lassen. Ein aus der Passung
-        abgeleiteter Status wird neu bestimmt, «beworben», «zugesagt» und
-        «ignoriert» bleiben.
+        auch eine kuerzere Beschreibung oder ein neuer Titel. Fehlt eine
+        Angabe in der Antwort, wird auch sie geleert: der Neuabruf ist die
+        neue Wahrheit und laesst keine alten Werte stehen. Der Arbeitsweg wird
+        nur ersetzt, wenn sich die Koordinaten erneut berechnen lassen. Ein aus
+        der Passung abgeleiteter Status wird neu bestimmt, «beworben»,
+        «zugesagt» und «ignoriert» bleiben.
 
         Name und E-Mail werden nicht nur aus der Antwort uebernommen, sondern
         auf Anzeigetext, Stellenseite, eingebetteter Seite und PDF-Beilage
-        gesucht. Gibt es mehrere verschiedene Funde, bleibt der gespeicherte
-        Kontakt stehen und das Ergebnis nennt die Moeglichkeiten - die
-        Oberflaeche laesst dann auswaehlen.
+        gesucht. Die beiden Felder werden getrennt behandelt: mehrere Namen
+        blockieren die eindeutige E-Mail nicht. Gibt es fuer ein Feld mehrere
+        verschiedene Funde, bleibt nur dieses Feld stehen und das Ergebnis
+        nennt die Moeglichkeiten - die Oberflaeche laesst dann auswaehlen.
         """
         row = self.store.get_job(job_id)
         if row is None:
@@ -2162,29 +2164,30 @@ class Pipeline:
             description=digest.description or fresh.description,
         )
         choice = self.contact_choice(fresh, digest)
-        # Bei mehreren Funden entscheidet der Benutzer; bis dahin bleiben die
-        # gespeicherten Angaben stehen.
-        contact_email = "" if choice.unsure else (digest.contact_email or choice.email)
-        contact_name = "" if choice.unsure else (digest.contact_name or choice.name)
-        # Nur was die Antwort hergibt, ueberschreibt den Datensatz.
+        # Name und E-Mail getrennt behandeln: mehrere Namen duerfen nicht auch
+        # die eindeutige Adresse blockieren. Nur das mehrdeutige Feld bleibt
+        # bis zur Wahl im Fenster stehen.
+        email_unsure = len(choice.emails) > 1
+        name_unsure = len(choice.names) > 1
+        # Jede Angabe der Antwort ersetzt die gespeicherte, auch durch eine
+        # leere: der Neuabruf ist die neue Wahrheit und laesst keine alten
+        # Werte stehen.
         updates: dict[str, Any] = {
-            key: value
-            for key, value in (
-                ("title", fresh.title),
-                ("company", fresh.company),
-                ("city", fresh.city),
-                ("zip", fresh.zip),
-                ("street", fresh.street),
-                ("canton", fresh.canton),
-                ("workload", fresh.workload),
-                ("url", fresh.url),
-                ("published", fresh.published),
-                ("description", fresh.description),
-                ("contact_email", contact_email),
-                ("contact_name", contact_name),
-            )
-            if value
+            "title": fresh.title,
+            "company": fresh.company,
+            "city": fresh.city,
+            "zip": fresh.zip,
+            "street": fresh.street,
+            "canton": fresh.canton,
+            "workload": fresh.workload,
+            "url": fresh.url,
+            "published": fresh.published,
+            "description": fresh.description,
         }
+        if not email_unsure:
+            updates["contact_email"] = digest.contact_email or choice.email
+        if not name_unsure:
+            updates["contact_name"] = digest.contact_name or choice.name
         if fresh.keywords:
             updates["keywords"] = json.dumps(fresh.keywords, ensure_ascii=False)
         if fresh.distance_km is not None:

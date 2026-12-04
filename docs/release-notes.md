@@ -1,3 +1,19 @@
+## AutoApplication 1.0.67
+
+### Geändert
+
+- **«Daten neu aus dem Internet holen» ersetzt alle Angaben.** Titel, Firma,
+  Ort, PLZ, Strasse, Kanton, Pensum, URL, Datum, Beschreibung und Kontakt
+  folgen jetzt der frischen Antwort; fehlt eine Angabe dort, wird das Feld
+  geleert, statt einen alten Wert stehen zu lassen.
+- **E-Mail und Ansprechperson werden getrennt behandelt.** Mehrere Namen
+  blockieren eine eindeutige Adresse nicht mehr: Die neue Adresse wird
+  geschrieben, der Name bleibt bis zur Auswahl im Kontaktfenster stehen.
+- **Keine Adresse gefunden heisst: gespeicherte Adresse löschen.** Steht in
+  den neuen Daten keine Bewerbungsadresse, wird eine bisher gespeicherte
+  entfernt – sonst bewirbt man sich an eine tote Adresse. Mehrere verschiedene
+  Adressen bleiben bis zur Wahl im Fenster erhalten.
+
 ## AutoApplication 1.0.66
 
 ### Geändert

@@ -2116,3 +2116,88 @@ def test_letter_ai_gets_the_rendered_template(tmp_path) -> None:
     assert "Muster Logistik AG" in captured["template"]
     assert "Betreff:" in captured["template"]
     assert outlook.drafts
+
+
+def test_refresh_job_clears_contact_when_the_page_has_none(tmp_path) -> None:
+    # Die neue Antwort nennt weder Name noch Adresse: die alten Angaben
+    # duerfen nicht stehen bleiben, sonst bewirbt man sich an eine tote Adresse.
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: "")
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = "alt@muster.ch"
+    old.contact_name = "Herr Alt"
+    old.street = "Alte Strasse 1"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == ""
+    assert row["contact_name"] == ""
+    # Auch die uebrigen Angaben folgen der neuen Antwort.
+    assert row["street"] == ""
+    assert row["title"] == "Neuer Titel"
+    assert not result.contact.unsure
+
+
+def test_refresh_job_updates_the_email_despite_several_names(tmp_path) -> None:
+    # Zwei Ansprechpersonen, aber nur eine Adresse: die Adresse wird neu
+    # gefuellt, der Name bleibt bis zur Wahl im Fenster stehen.
+    page = "<p>Für Fragen zur Stelle: Frau Meier, neu@firma.ch</p>"
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = "alt@muster.ch"
+    old.contact_name = "Herr Alt"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+            "contact": "Herr Neu<br />neu@firma.ch",
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == "neu@firma.ch"
+    assert row["contact_name"] == "Herr Alt"
+    assert result.contact.unsure
+    assert {item.value for item in result.contact.names} >= {"Herr Neu", "Frau Meier"}
+
+
+def test_refresh_job_deletes_the_stored_email_when_none_is_found(tmp_path) -> None:
+    # Zwei Namen, aber keine Adresse in den neuen Daten: die gespeicherte
+    # Adresse muss weg, der Name bleibt bis zur Wahl im Fenster stehen.
+    page = "<p>Für Fragen zur Stelle: Frau Meier</p>"
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.contact_email = "alt@muster.ch"
+    old.contact_name = "Herr Alt"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "activity": "<p>Neue Beschreibung</p>",
+            "contact": "Herr Neu",
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_email"] == ""
+    assert row["contact_name"] == "Herr Alt"
+    assert result.contact.unsure
+    assert {item.value for item in result.contact.names} >= {"Herr Neu", "Frau Meier"}
