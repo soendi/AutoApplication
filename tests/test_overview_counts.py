@@ -239,22 +239,22 @@ def test_new_card_shrinks_after_a_job_is_handled(app, tmp_path) -> None:
             now=stamp,
         )
     overview.refresh()
-    before = int(overview.values["neu"].text())
-    assert before == 3
+    assert int(overview.values["neu"].text()) == 3
 
-    # Nach dem Lauf bearbeitet: beworben, ignoriert und archiviert fallen aus
-    # der Zahl.
+    # Beworben, ignoriert und archiviert verlassen die Zahl; die Kachel
+    # entspricht der Liste unter «Neu».
     store.update_job("ostjob:71", status="beworben")
     overview.refresh()
-    assert int(overview.values["neu"].text()) == before - 1
+    assert int(overview.values["neu"].text()) == 2
 
     store.update_job("ostjob:72", status="ignoriert")
     overview.refresh()
-    assert int(overview.values["neu"].text()) == before - 2
+    assert int(overview.values["neu"].text()) == 1
 
     store.update_job("ostjob:73", status="archiviert")
     overview.refresh()
     assert int(overview.values["neu"].text()) == 0
+    assert overview.values["neu"].text() == str(store.newest_job_count())
 
 
 def _checked_statuses(window: _Window) -> dict[str, bool]:

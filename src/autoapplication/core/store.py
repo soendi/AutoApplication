@@ -491,9 +491,10 @@ class Store:
     def newest_job_count(self) -> int:
         """Wie viele offene Stellen der jüngste Zugang (letzter Suchlauf) hat.
 
-        Dieselbe Auswahl wie die Liste unter «Neu»: beworbene, ignorierte und
-        abgelaufene Anzeigen fehlen in beiden - die Kachel schrumpft also mit,
-        sobald eine dieser Stellen bearbeitet wurde.
+        Gezählt wird alles, was dieser Lauf neu eingetragen hat - egal ob
+        «passend» oder «ohne Passung». Sobald eine dieser Stellen beworben,
+        ignoriert oder archiviert wird, verlässt sie die Zahl; sie steht dann
+        nur noch unter «Alle» und in ihrer eigenen Ansicht.
         """
         stamp = self.newest_job_stamp()
         if not stamp:
@@ -503,9 +504,7 @@ class Store:
             row = db.execute(
                 "SELECT COUNT(*) AS anzahl FROM jobs "
                 "WHERE first_seen = ? AND expired_at = '' "
-                "AND status NOT IN (%s) " % ", ".join("?" * len(hidden))
-                + "AND id NOT IN ("
-                "SELECT job_id FROM applications WHERE job_id != '')",
+                "AND status NOT IN (%s)" % ", ".join("?" * len(hidden)),
                 (stamp, *hidden),
             ).fetchone()
         return int((row["anzahl"] if row else 0) or 0)

@@ -465,22 +465,24 @@ def test_newest_job_count_counts_the_last_batch(tmp_path) -> None:
     assert Store(tmp_path / "leer.db").newest_job_count() == 0
 
 
-def test_job_with_application_is_no_longer_new(tmp_path) -> None:
+def test_newest_job_count_drops_handled_jobs(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     for number in ("1", "2", "3"):
         store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")
+    # Alle drei Funde zählen mit, auch die ohne Passung.
+    store.update_job("ostjob:3", status="ohne_passung")
     assert store.newest_job_count() == 3
 
-    # Eine Bewerbung macht die Stelle auch dann nicht mehr neu, wenn ihr
-    # Status noch nicht auf «beworben» steht.
-    store.add_application("ostjob:2", "spedition", "Betreff", "Text")
+    # Bearbeitet: die Stelle verlässt die Zahl.
+    store.update_job("ostjob:1", status="beworben")
     assert store.newest_job_count() == 2
-    assert store.job_ids_with_applications() == {"ostjob:2"}
+    store.update_job("ostjob:2", status="ignoriert")
+    assert store.newest_job_count() == 1
 
 
 def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
-    # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: beworbene und
-    # ignorierte Anzeigen fehlen in beiden.
+    # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: offene Funde
+    # des Laufs, ohne die bereits bearbeiteten Anzeigen.
     store = Store(tmp_path / "daten.db")
     for number in ("1", "2", "3"):
         store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")

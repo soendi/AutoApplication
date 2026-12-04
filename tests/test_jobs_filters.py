@@ -144,6 +144,26 @@ def test_passend_count_matches_the_list(app, tmp_path) -> None:
     assert len(page._rows) == len(passende_jobs(jobs, window.settings)) == 3
 
 
+def test_applied_job_leaves_new_and_passend(app, tmp_path) -> None:
+    jobs = [_job("passend", "passend"), _job("neu", "neu")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+
+    # Nach der Bewerbung trägt die Stelle den Status «beworben».
+    window.store.jobs[0]["status"] = "beworben"
+    page.status.setCurrentIndex(page.status.findData("passend"))
+    page.refresh()
+    assert [row["id"] for row in page._rows] == ["neu"]
+
+    page.status.setCurrentIndex(page.status.findData("neu"))
+    page.refresh()
+    assert [row["id"] for row in page._rows] == ["neu"]
+
+    page.status.setCurrentIndex(page.status.findData("alle"))
+    page.refresh()
+    assert {row["id"] for row in page._rows} == {"passend", "neu"}
+
+
 def test_classified_new_job_shows_in_new_and_in_its_category(app, tmp_path) -> None:
     jobs = [
         # «passend» abgelegt, obwohl die Stichworte des Profils nicht greifen.
@@ -169,15 +189,21 @@ def test_classified_new_job_shows_in_new_and_in_its_category(app, tmp_path) -> N
     assert "ohne" in {row["id"] for row in page._rows}
 
 
-def test_job_with_application_leaves_the_new_list(app, tmp_path) -> None:
-    jobs = [_job("offen", "neu"), _job("mit_bewerbung", "neu")]
+def test_new_list_shows_the_open_jobs_of_the_last_run(app, tmp_path) -> None:
+    jobs = [
+        _job("offen", "neu"),
+        _job("beworben", "beworben"),
+        _job("ignoriert", "ignoriert"),
+        _job("archiviert", "archiviert"),
+        _job("ohne_passung", "ohne_passung"),
+    ]
     window = _Window(jobs, tmp_path / "vorlagen.json")
-    # Status noch «neu», aber es gibt bereits eine Bewerbung dazu.
-    window.store.applications = {"mit_bewerbung"}
     page = JobsPage(window)
     page.status.setCurrentIndex(page.status.findData("neu"))
     page.refresh()
-    assert [row["id"] for row in page._rows] == ["offen"]
+    # Offene Funde bleiben, bearbeitete Stellen stehen nur noch unter «Alle»
+    # und in ihrer eigenen Ansicht.
+    assert {row["id"] for row in page._rows} == {"offen", "ohne_passung"}
 
 
 def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:

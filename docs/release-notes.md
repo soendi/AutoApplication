@@ -1,3 +1,16 @@
+## AutoApplication 1.0.63
+
+### Geändert
+
+- **«Neu» folgt jetzt genau der Liste.** Die Kachel zählt die offenen Funde
+  des letzten Laufs – passende wie solche ohne Passung. Wird eine dieser
+  Stellen beworben, ignoriert oder archiviert, verlässt sie «Neu» und
+  «Passend»/«Nicht passend» und erscheint nur noch unter «Alle» und in ihrer
+  eigenen Ansicht; die Kachel sinkt entsprechend und nennt dieselbe Zahl wie
+  die Liste unter «Neu».
+- Massgeblich ist dabei der Status der Anzeige: eine Stelle mit vorhandener
+  Bewerbung, deren Status noch nicht auf «beworben» steht, bleibt sichtbar.
+
 ## AutoApplication 1.0.62
 
 ### Geändert

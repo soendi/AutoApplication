@@ -553,24 +553,15 @@ class JobsPage(QWidget):
         if status in {"neu", "passend", "nicht_passend"}:
             # Eine beworbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
-            # Eine ignorierte Stelle steht nur noch unter «Ignoriert» und «Alle».
-            # Die Kachel der Übersicht zählt genauso.
-            applied = set()
-            if status == "neu":
-                # Eine Stelle, für die es schon eine Bewerbung gibt, ist nicht
-                # mehr neu - auch wenn ihr Status noch nicht nachgezogen ist.
-                lookup = getattr(
-                    self.window.store, "job_ids_with_applications", None
-                )
-                if lookup is not None:
-                    applied = set(lookup())
+            # Eine ignorierte oder archivierte Stelle steht nur noch unter
+            # «Ignoriert» bzw. «Archiviert» und unter «Alle». Damit verlässt sie
+            # auch «Neu»; die Kachel der Übersicht zählt genauso.
             jobs = [
                 job
                 for job in jobs
                 if not is_applied(job.get("status"))
                 and not is_ignored(job.get("status"))
                 and not is_archived(job.get("status"))
-                and str(job.get("id")) not in applied
             ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
