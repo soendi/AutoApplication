@@ -5,7 +5,12 @@ from __future__ import annotations
 import pytest
 from PySide6.QtWidgets import QApplication
 
-from autoapplication.ui.overview import CARD_FILLS, CARD_MIN_WIDTH, OverviewPage
+from autoapplication.ui.overview import (
+    CARD_FILLS,
+    CARD_MIN_WIDTH,
+    CARD_SPACING,
+    OverviewPage,
+)
 
 
 class _Settings:
@@ -243,8 +248,15 @@ def test_eight_cards_wrap_instead_of_squeezing(app) -> None:
 
 
 def test_cards_use_one_row_only_when_wide(app) -> None:
+    # Eine Reihe erst, wenn alle Kacheln nebeneinander ihre Mindestbreite
+    # behalten. Die Mindestbreite haengt von der Schrift ab, darum wird sie
+    # gemessen statt eine feste Fensterbreite anzunehmen.
     page = OverviewPage(_Window({}, 0))
-    _show_at(page, 1600)
+    grid = page.card_grid
+    needed = grid.min_card_width() * len(page.frames)
+    needed += CARD_SPACING * (len(page.frames) - 1)
+    # 36 px sind die Seitenraender der Uebersicht (je 18 px).
+    _show_at(page, needed + 36)
     assert len({frame.geometry().top() for frame in page.frames.values()}) == 1
     page.close()
 
