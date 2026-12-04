@@ -2222,13 +2222,16 @@ class Pipeline:
         if detail:
             message += f" ({detail})"
         self.store.log("stelle", message)
+        # Was jetzt gespeichert ist, darf das Auswahlfenster anbieten - nicht
+        # der alte Stand: eine geloeschte Adresse kommt so nicht zurueck.
+        stored = self.store.get_job(job.id) or row
         return RefreshResult(
             job_id=job.id,
             message=message,
             contact=choice,
             label=" – ".join(part for part in (fresh.company, fresh.title) if part),
-            stored_email=str(row.get("contact_email") or ""),
-            stored_name=str(row.get("contact_name") or ""),
+            stored_email=str(stored.get("contact_email") or ""),
+            stored_name=str(stored.get("contact_name") or ""),
         )
 
     def unignore_jobs(self, job_ids: list[str]) -> str:

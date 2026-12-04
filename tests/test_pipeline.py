@@ -2145,6 +2145,8 @@ def test_refresh_job_clears_contact_when_the_page_has_none(tmp_path) -> None:
     assert row["street"] == ""
     assert row["title"] == "Neuer Titel"
     assert not result.contact.unsure
+    # Das Auswahlfenster darf die geloeschte Adresse nicht mehr anbieten.
+    assert result.stored_email == ""
 
 
 def test_refresh_job_updates_the_email_despite_several_names(tmp_path) -> None:

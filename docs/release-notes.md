@@ -1,3 +1,17 @@
+## AutoApplication 1.0.69
+
+### Behoben
+
+- **Die alte Adresse kommt nicht mehr zurück.** Nach «Daten neu aus dem
+  Internet holen» ohne gefundene Adresse bietet das Kontakt-Auswahlfenster nur
+  noch «keine Angabe» an – die gelöschte Adresse stand dort vorher als
+  «(gespeichert)» und kehrte beim Übernehmen in die Stelle zurück.
+- Das Fenster richtet sich nach dem Stand **nach** dem Neuabruf: eine Adresse
+  oder ein Name, die dort noch gespeichert sind, können weiterhin gewählt
+  werden.
+- **Neuer Test** für das Auswahlfenster: ohne gefundene Adresse bleibt es bei
+  «keine Angabe»; ist die Adresse noch gespeichert, steht sie zur Wahl.
+
 ## AutoApplication 1.0.68
 
 ### Neu
