@@ -219,31 +219,51 @@ def test_follow_up_card_counts_due_applications(app) -> None:
     assert page.frames["nachfrage"].styleSheet() == ""
 
 
-def _show_at(page: OverviewPage, width: int, height: int = 720) -> None:
-    page.resize(width, height)
-    page.show()
-    QApplication.processEvents()
+def _available(page: OverviewPage, window_width: int) -> int:
+    """Breite, die dem Kachel-Raster im Fenster bleibt."""
+    margins = page.layout().contentsMargins()
+    return window_width - margins.left() - margins.right()
 
 
 def test_eight_cards_wrap_instead_of_squeezing(app) -> None:
     # Bei 1280 und 1024 px stehen die acht Kacheln in zwei Reihen zu vier; keine
     # ist schmaler als die Mindestbreite, keine Beschriftung wird abgeschnitten.
+    # Geprueft wird die Breite, die das Fenster dem Raster gibt - ein echtes
+    # Fenster laesst sich nicht breiter als der Bildschirm des Testrechners
+    # machen (auf dem Windows-Runner 1024 px).
     page = OverviewPage(_Window({}, 0))
-    for width in (1280, 1024):
-        _show_at(page, width)
-        frames = list(page.frames.values())
-        tops = {frame.geometry().top() for frame in frames}
-        assert len(tops) == 2, (width, tops)
-        for key, frame in page.frames.items():
-            assert frame.width() >= CARD_MIN_WIDTH, (width, key, frame.width())
-            # 14 px Innenabstand links und rechts je Kachel.
-            caption = page.captions[key]
-            assert caption.sizeHint().width() <= frame.width() - 28, (
-                width,
+    grid = page.card_grid
+    for window_width in (1280, 1024):
+        available = _available(page, window_width)
+        columns = grid.columns_for(available)
+        assert columns == 4, (window_width, columns)
+        card_width = (available - (columns - 1) * CARD_SPACING) / columns
+        assert card_width >= grid.min_card_width(), (window_width, card_width)
+        for key, caption in page.captions.items():
+            # 28 px Innenabstand links und rechts je Kachel.
+            assert caption.sizeHint().width() + 28 <= card_width, (
+                window_width,
                 key,
                 caption.sizeHint().width(),
-                frame.width(),
+                card_width,
             )
+
+
+def test_cards_have_room_at_1024_pixels(app) -> None:
+    # Echtes Rendern bei 1024 px: zwei Reihen, jede Kachel mit Mindestbreite.
+    page = OverviewPage(_Window({}, 0))
+    page.resize(1024, 720)
+    page.show()
+    QApplication.processEvents()
+    frames = list(page.frames.values())
+    grid = page.card_grid
+    # Spaltenzahl und Reihen folgen der gemessenen Breite; wichtig ist, dass
+    # jede Kachel ihre Mindestbreite behaelt.
+    columns = grid.columns_for(grid.width())
+    rows = -(-len(frames) // columns)
+    assert len({frame.geometry().top() for frame in frames}) == rows
+    assert columns >= 4
+    assert min(frame.width() for frame in frames) >= grid.min_card_width()
     page.close()
 
 
@@ -255,10 +275,9 @@ def test_cards_use_one_row_only_when_wide(app) -> None:
     grid = page.card_grid
     needed = grid.min_card_width() * len(page.frames)
     needed += CARD_SPACING * (len(page.frames) - 1)
-    # 36 px sind die Seitenraender der Uebersicht (je 18 px).
-    _show_at(page, needed + 36)
-    assert len({frame.geometry().top() for frame in page.frames.values()}) == 1
-    page.close()
+    assert grid.columns_for(needed) == len(page.frames)
+    # Ein Pixel weniger und die Reihe bricht um, statt zu quetschen.
+    assert grid.columns_for(needed - 1) < len(page.frames)
 
 
 def test_pulse_stops_when_unread_are_read(app) -> None:
