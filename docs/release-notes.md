@@ -1,3 +1,28 @@
+## AutoApplication 1.0.72
+
+### Neu
+
+- **Sichtbare Firmen-Seite.** Im Vorschaufenster steht unter der Stelle
+  «Firmen-Website gelesen: …» mit der vollständigen Adresse; im Protokoll
+  erscheint dieselbe Seite statt nur der Domain. Falsche Treffer fallen damit
+  vor dem Entwurf auf.
+- **Rückfall bei fast leeren Startseiten.** Liefert eine Seite kaum Text und
+  leitet sie per Meta-Refresh weiter, folgt die App einmal diesem Ziel und
+  nutzt dessen Beschreibung. Bleibt auch dort alles leer, entstehen keine
+  Aussagen über die Firma.
+
+### Geändert
+
+- **Titelbegriffe ohne Ballast.** Füllwörter («mit», «für», «bei» …) und
+  gross geschriebene Rollenwörter («KOCH», «KÖCHIN») zählen nicht mehr als
+  Suchbegriff; nur kurze Kürzel wie «RAV» oder «HR» wiegen mehr.
+- **Saubere Verweise.** Reine Sprungmarken und Fragmente (`#karriere`) sowie
+  Stellenanzeigen unter `/jobs/…`, `/stellen…` werden übersprungen.
+- **«Über uns» hat Vorrang.** Eine gefundene Über-uns-Seite schlägt eine nur
+  schwach belegte Einheitenseite; erst deutlich stärkere Treffer überstimmen
+  sie. Dadurch landet etwa bei der Klinik Aadorf das Portrait statt einer
+  Behandlungsseite im Auszug.
+
 ## AutoApplication 1.0.71
 
 ### Neu

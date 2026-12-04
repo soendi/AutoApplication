@@ -55,3 +55,22 @@ def test_dialog_offers_the_saved_address_while_it_is_still_stored(app) -> None:
     texts = [button.text() for button, _value in dialog._emails]
     assert _values(dialog._emails) == ["alt@muster.ch"]
     assert texts == ["alt@muster.ch   (gespeichert)"]
+
+
+def test_draft_preview_shows_the_company_page(app) -> None:
+    from PySide6.QtWidgets import QLabel
+
+    from autoapplication.ui.dialogs import DraftPreviewDialog
+
+    dialog = DraftPreviewDialog(
+        None,
+        subject="Bewerbung",
+        body="Sehr geehrte Damen und Herren",
+        letter="Sehr geehrte Damen und Herren\n\nText.",
+        title="Personalberater",
+        company="Kanton St.Gallen",
+        company_source="https://www.sg.ch/wirtschaft-arbeit/arbeitslos-arbeit-finden/rav.html",
+    )
+    texts = [label.text() for label in dialog.findChildren(QLabel)]
+    assert any("Firmen-Website gelesen:" in text for text in texts)
+    assert any("arbeitslos-arbeit-finden/rav.html" in text for text in texts)

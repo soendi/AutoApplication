@@ -11,7 +11,7 @@ import logging
 import re
 import urllib.request
 from typing import Callable
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlparse
 
 from .. import APP_VERSION
 from .models import Job
@@ -83,6 +83,49 @@ _UNIT_SKIP = (
     "stellenangebot",
     "offene stellen",
 )
+# Fuellwoerter tragen nichts zur Unterscheidung bei.
+_STOP_WORDS = {
+    "mit",
+    "fuer",
+    "und",
+    "oder",
+    "der",
+    "die",
+    "das",
+    "den",
+    "dem",
+    "des",
+    "im",
+    "in",
+    "am",
+    "an",
+    "auf",
+    "bei",
+    "von",
+    "vom",
+    "zu",
+    "zur",
+    "zum",
+    "als",
+    "pro",
+    "plus",
+    "sowie",
+    "the",
+    "and",
+    "for",
+    "of",
+}
+# Pfade von Stellenanzeigen beschreiben die Firma nicht.
+_JOB_PATHS = (
+    "/jobs/",
+    "/jobs",
+    "/job/",
+    "/stellen",
+    "/offene-stellen",
+    "/stellenangebot",
+    "/bewerbung",
+)
+
 # Rollenbezeichnungen sagen nichts ueber die Organisationseinheit.
 _ROLE_WORDS = {
     "personalberater",
@@ -111,6 +154,18 @@ _ROLE_WORDS = {
     "lernender",
     "verkaeufer",
     "verkaeuferin",
+    "verkäufer",
+    "verkäuferin",
+    "koch",
+    "köchin",
+    "pflegefachfrau",
+    "pflegefachmann",
+    "pflegefachperson",
+    "fachperson",
+    "fachspezialist",
+    "fachspezialistin",
+    "recruiter",
+    "recruiterin",
 }
 
 
@@ -119,9 +174,15 @@ def title_terms(title: str) -> dict[str, int]:
     terms: dict[str, int] = {}
     for part in re.split(r"[^\wÄÖÜäöüß]+", title or ""):
         word = part.casefold()
-        if len(word) < 3 or word in _ROLE_WORDS or word.isdigit():
+        if (
+            len(word) < 3
+            or word in _ROLE_WORDS
+            or word in _STOP_WORDS
+            or word.isdigit()
+        ):
             continue
-        weight = 3 if part.isupper() else 1
+        # Nur kurze Kuerzel wie RAV oder HR wiegen mehr; «KOCH» ist eine Rolle.
+        weight = 3 if part.isupper() and len(part) <= 5 else 1
         terms[word] = max(terms.get(word, 0), weight)
     return terms
 
@@ -282,6 +343,49 @@ def canonical_url(html: str, base: str) -> str:
     return urljoin(base, match.group(1).strip())
 
 
+def _link_url(target: str, base: str) -> str:
+    """Absolute Adresse ohne Sprungmarke; leer bei fremden oder leeren Zielen."""
+    url = urljoin(base, target).split("#", 1)[0].strip()
+    if not url.lower().startswith(("http://", "https://")):
+        return ""
+    return url
+
+
+def _job_ad(url: str) -> bool:
+    """Stellenanzeigen beschreiben die Firma nicht."""
+    path = urlparse(url).path.casefold()
+    return any(part in path for part in _JOB_PATHS)
+
+
+def refresh_url(html: str, base: str) -> str:
+    """Ziel eines Meta-Refresh - viele Seiten leiten so ohne JavaScript um."""
+    for tag in re.findall(r"(?is)<meta[^>]+>", html or ""):
+        if "refresh" not in tag.casefold():
+            continue
+        content = re.search(r"(?i)content\s*=\s*[\"']([^\"']+)", tag)
+        if not content:
+            continue
+        target = re.search(r"(?i)url\s*=\s*([^;\"']+)", content.group(1))
+        if not target:
+            continue
+        url = urljoin(base, target.group(1).strip().strip("'\""))
+        if not url.lower().startswith(("http://", "https://")):
+            return ""
+        if _same_page(url, base):
+            return ""
+        return url
+    return ""
+
+
+def _same_page(url: str, base: str) -> bool:
+    """Reine Sprungmarken zeigen auf dieselbe Seite."""
+    left, right = urlparse(url), urlparse(base)
+    return (left.netloc, left.path.rstrip("/")) == (
+        right.netloc,
+        right.path.rstrip("/"),
+    )
+
+
 def about_link(html: str, base: str) -> str:
     """Erster Verweis auf eine Seite ueber die Firma, auf derselben Domain."""
     domain = domain_of(base)
@@ -293,15 +397,17 @@ def about_link(html: str, base: str) -> str:
         hint = target.lower()
         if not any(word in hint or word in words for word in _ABOUT_WORDS):
             continue
-        url = urljoin(base, target)
+        url = _link_url(target, base)
+        if not url or _same_page(url, base) or _job_ad(url):
+            continue
         if domain_of(url) != domain:
             continue
         return url
     return ""
 
 
-def unit_link(html: str, base: str, title: str) -> str:
-    """Beste Seite zur Einheit aus dem Titel, etwa «RAV Heerbrugg».
+def unit_candidate(html: str, base: str, title: str) -> tuple[str, int]:
+    """Beste Seite zur Einheit aus dem Titel und ihr Trefferstand.
 
     Der Titel wird mit der Firmenwebsite kombiniert: Ein Verweis, der mehrere
     Titelbegriffe traegt («RAV» und «Heerbrugg»), beschreibt die Stelle
@@ -309,7 +415,7 @@ def unit_link(html: str, base: str, title: str) -> str:
     """
     terms = title_terms(title)
     if not terms:
-        return ""
+        return "", 0
     domain = domain_of(base)
     best = ""
     best_score = 0
@@ -327,22 +433,49 @@ def unit_link(html: str, base: str, title: str) -> str:
         )
         if score <= best_score:
             continue
-        url = urljoin(base, target)
+        url = _link_url(target, base)
+        if not url or _same_page(url, base) or _job_ad(url):
+            continue
         if domain_of(url) != domain:
             continue
         best, best_score = url, score
-    return best
+    return best, best_score
+
+
+def unit_link(html: str, base: str, title: str) -> str:
+    """Beste Seite zur Einheit aus dem Titel, etwa «RAV Heerbrugg»."""
+    return unit_candidate(html, base, title)[0]
+
+
+ProfileCache = dict[str, tuple[str, str]]
 
 
 def company_profile(
     job: Job,
     fetcher: Callable[[str], str] = fetch_site,
-    cache: dict[str, str] | None = None,
+    cache: ProfileCache | None = None,
 ) -> str:
     """Was die Firma macht, als Text fuer die KI (leer, wenn nichts zu lesen ist)."""
+    return company_profile_with_source(job, fetcher, cache)[0]
+
+
+def company_profile_with_source(
+    job: Job,
+    fetcher: Callable[[str], str] = fetch_site,
+    cache: ProfileCache | None = None,
+) -> tuple[str, str]:
+    """Firmen-Auszug und die Seite, von der er stammt."""
+    return _read_company(job, fetcher, cache)
+
+
+def _read_company(
+    job: Job,
+    fetcher: Callable[[str], str],
+    cache: ProfileCache | None,
+) -> tuple[str, str]:
     domain = company_domain(job)
     if not domain:
-        return ""
+        return "", ""
     if cache is not None and domain in cache:
         return cache[domain]
     html = fetcher(f"https://{domain}/")
@@ -351,7 +484,17 @@ def company_profile(
         html = fetcher(f"http://{domain}/")
         base = f"http://{domain}"
     parts: list[str] = []
+    chosen = ""
     if html:
+        # Manche Seiten liefern fast leer aus und leiten per Meta-Refresh
+        # weiter. Dem folgen wir einmal, statt den Auszug leer zu lassen.
+        target = refresh_url(html, base)
+        if target and len(readable(html)) < 200:
+            page = fetcher(target)
+            if page and len(readable(page)) >= 40:
+                html = page
+                base = target
+                chosen = target
         # Nach einer Weiterleitung gilt die offizielle Adresse: sonst zeigen
         # relative Verweise auf die alte Domain und laufen ins Leere.
         canonical = canonical_url(html, base)
@@ -361,14 +504,22 @@ def company_profile(
         if head:
             parts.append(head)
         # Die Einheit aus dem Titel (RAV, HR, IT) hat oft ihre eigene Seite und
-        # beschreibt sich dort genauer als die allgemeine Homepage.
-        unit = unit_link(html, base, job.title)
+        # beschreibt sich dort genauer als die allgemeine Homepage. Eine
+        # gefundene «Über uns»-Seite schlaegt sie aber, solange die Einheit nur
+        # schwach belegt ist (etwa ein einzelnes Wort aus dem Titel).
+        unit, unit_score = unit_candidate(html, base, job.title)
+        about = about_link(html, base)
+        if about and unit_score < 6:
+            unit = ""
+        elif unit:
+            about = ""
         unit_text = ""
         if unit:
             page = fetcher(unit)
             unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
             if unit_text:
                 parts.append(unit_text)
+                chosen = unit
         # Mit eigener Seite der Einheit braucht die KI die allgemeinen
         # Neuigkeiten der Startseite nicht.
         text = without_lists(readable(html))
@@ -382,11 +533,13 @@ def company_profile(
                 about_text = without_lists(readable(page))[:ABOUT_LIMIT] if page else ""
                 if about_text and about_text not in text:
                     parts.append(about_text)
+                    chosen = about
     result = f"Website {domain}:\n" + "\n".join(parts) if parts else ""
     result = result.strip()
+    source = chosen or (f"https://{domain}/" if result else "")
     if cache is not None:
-        cache[domain] = result
-    return result
+        cache[domain] = (result, source)
+    return result, source
 
 
 def short_profile(profile: str, limit: int = PROFILE_LIMIT) -> str:

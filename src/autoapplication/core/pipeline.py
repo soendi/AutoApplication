@@ -32,7 +32,13 @@ from .ai import (
     classify_local,
     local_digest,
 )
-from .company import company_domain, company_profile, fetch_site, short_profile
+from .company import (
+    company_domain,
+    company_profile,
+    company_profile_with_source,
+    fetch_site,
+    short_profile,
+)
 from .config import Settings, templates_path, token_path
 from .documents import (
     attachment_kind,
@@ -651,7 +657,9 @@ class Pipeline:
         # Firmenwebsite fuer Anschreiben und Mail; ebenfalls ersetzbar.
         self._company_fetcher = company_fetcher or fetch_site
         # Je Domain nur einmal lesen - auch fuer weitere Stellen derselben Firma.
-        self._company_texts: dict[str, str] = {}
+        self._company_texts: dict[str, tuple[str, str]] = {}
+        # Welche Website-Seite fuer den Auszug gelesen wurde, je Stelle.
+        self._company_sources: dict[str, str] = {}
         # Einmal geholte Anzeigenseiten nicht erneut laden.
         self._page_texts: dict[str, str] = {}
         # Firmenadressen je Domain nur einmal im Netz suchen.
@@ -1812,18 +1820,20 @@ class Pipeline:
         if not callable(ready) or not ready():
             return ""
         try:
-            text = company_profile(
+            text, source = company_profile_with_source(
                 job,
                 fetcher=self._company_fetcher,
                 cache=self._company_texts,
             )
+            if source:
+                self._company_sources[job.id] = source
         except Exception as exc:  # noqa: BLE001 - ohne Website geht es weiter
             log.info("Firmenwebsite nicht ausgewertet (%s): %s", job.company, exc)
             return ""
         if text:
             log.info(
                 "Firmenwebsite gelesen: %s (%s Zeichen)",
-                company_domain(job),
+                source or company_domain(job),
                 len(text),
             )
         return short_profile(text)
@@ -2409,6 +2419,7 @@ class Pipeline:
             "subject": subject,
             "body": body,
             "letter": letter,
+            "company_source": self._company_sources.get(job.id, ""),
             "attachments": attachments,
             # Dateien aus dem Unterlagenordner mit ihrer Art: im Fenster
             # lassen sie sich einzeln abwählen, dazu kommen eigene Dateien.

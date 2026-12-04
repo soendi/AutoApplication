@@ -2041,6 +2041,10 @@ def test_company_website_flows_into_mail_and_letter(tmp_path) -> None:
     assert "{titel}" not in calls["mail_template"]
     assert "{firma}" not in calls["mail_template"]
     assert outlook.drafts
+    # Die gelesene Seite ist sichtbar (Vorschau) und steht im Protokoll.
+    assert pipeline._company_sources[MATCHING.id] == "https://muster-logistik.ch/"
+    preview = pipeline.draft_preview(MATCHING.id)
+    assert preview["company_source"] == "https://muster-logistik.ch/"
 
 
 def test_company_website_is_read_once_for_the_same_firm(tmp_path) -> None:

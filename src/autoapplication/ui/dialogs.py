@@ -381,6 +381,7 @@ class DraftPreviewDialog(QDialog):
         letter_pdf: bool = True,
         title: str = "",
         company: str = "",
+        company_source: str = "",
         heading: str = "Bewerbung prüfen",
         intro: str = "",
     ) -> None:
@@ -437,6 +438,16 @@ class DraftPreviewDialog(QDialog):
             job = QLabel(" – ".join(part for part in (title, company) if part))
             job.setWordWrap(True)
             layout.addWidget(job)
+
+        if company_source:
+            # Sichtbar machen, welche Seite den Firmen-Auszug liefert: so
+            # fallen falsche Treffer vor dem Entwurf auf.
+            source = QLabel(f"Firmen-Website gelesen: {company_source}")
+            source.setObjectName("Hint")
+            source.setWordWrap(True)
+            source.setTextInteractionFlags(Qt.TextSelectableByMouse)
+            source.setToolTip("Aus dieser Seite stammt der Firmen-Auszug.")
+            layout.addWidget(source)
 
         if not self._has_letter:
             # Nachfrage ohne Brief: Hinweise stehen über der einen Spalte.

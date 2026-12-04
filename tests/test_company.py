@@ -6,9 +6,12 @@ from autoapplication.core.company import (
     about_link,
     company_domain,
     company_profile,
+    company_profile_with_source,
     page_summary,
     readable,
     short_profile,
+    title_terms,
+    unit_link,
     without_lists,
 )
 from autoapplication.core.models import Job
@@ -136,7 +139,7 @@ def test_unreachable_site_gives_no_profile() -> None:
     profile = company_profile(_job(), fetcher=lambda url: "", cache=cache)
     assert profile == ""
     # Auch das Nichts wird gemerkt: kein zweiter Versuch fuer dieselbe Firma.
-    assert cache == {"muster-logistik.ch": ""}
+    assert cache == {"muster-logistik.ch": ("", "")}
 
 
 def test_short_profile_cuts_the_text() -> None:
@@ -187,6 +190,69 @@ def test_profile_follows_the_unit_page_named_in_the_title() -> None:
     assert "RAV St.Gallen" not in text
 
 
+def test_source_reports_the_unit_page() -> None:
+    pages = {
+        "https://muster-logistik.ch/": (
+            "<html><body><p>Wir lagern Zollware und disponieren Transporte.</p>"
+            '<a href="/rav/standorte.html">RAV Heerbrugg Standorte</a>'
+            "</body></html>"
+        ),
+        "https://muster-logistik.ch/rav/standorte.html": (
+            "<html><body><p>Die RAV unterstuetzen Stellensuchende bei der "
+            "Stellensuche.</p></body></html>"
+        ),
+    }
+    job = _job(title="Personalberater RAV Heerbrugg")
+    text, source = company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    )
+    assert "RAV unterstuetzen" in text
+    assert source == "https://muster-logistik.ch/rav/standorte.html"
+
+
+def test_title_terms_ignore_roles_and_filler_words() -> None:
+    terms = title_terms("KÖCHIN / KOCH (W/M/D) 100% mit Schwäche für Süssspeisen")
+    assert "mit" not in terms
+    assert "fuer" not in terms
+    assert "koch" not in terms and "köchin" not in terms
+    assert terms["süssspeisen"] == 1
+
+
+def test_about_link_drops_the_fragment() -> None:
+    html = '<a href="https://rea.swiss/rea-ueber-uns/#karriere">Portrait</a>'
+    assert (
+        about_link(html, "https://rea.swiss/")
+        == "https://rea.swiss/rea-ueber-uns/"
+    )
+
+
+def test_unit_link_skips_job_ads() -> None:
+    html = '<a href="/jobs/logistiker-efz-truebbach">Logistiker EFZ</a>'
+    assert unit_link(html, "https://hpjob.ch/", "Logistiker EFZ") == ""
+
+
+def test_about_page_beats_a_weak_unit_match() -> None:
+    pages = {
+        "https://klinik.ch/": (
+            "<html><body><p>Willkommen in der Klinik Aadorf.</p>"
+            '<a href="/klinik/portrait">Portrait</a>'
+            '<a href="/klinik/angebot">Klinik Angebot</a></body></html>'
+        ),
+        "https://klinik.ch/klinik/portrait": (
+            "<html><body><p>Die Klinik behandelt Menschen mit "
+            "Essstoerungen und bietet Therapien an.</p></body></html>"
+        ),
+        "https://klinik.ch/klinik/angebot": (
+            "<html><body><p>Unser Angebot umfasst viele Behandlungen.</p>"
+            "</body></html>"
+        ),
+    }
+    job = _job(title="Klinik Koch", contact_email="info@klinik.ch")
+    text = company_profile(job, fetcher=lambda url: pages.get(url, ""))
+    assert "Die Klinik behandelt" in text
+    assert "Unser Angebot" not in text
+
+
 def test_without_lists_drops_location_tables() -> None:
     text = (
         "Die RAV beraten stellensuchende Personen persoenlich.\n"
@@ -198,3 +264,23 @@ def test_without_lists_drops_location_tables() -> None:
     assert "Die RAV beraten stellensuchende Personen persoenlich." in cleaned
     assert "Die Anmeldung ist online moeglich." in cleaned
     assert "Abtwil" not in cleaned and "RAV St.Gallen" not in cleaned
+
+
+def test_meta_refresh_is_followed_without_javascript() -> None:
+    pages = {
+        "https://alt.ch/": (
+            '<html><head><meta http-equiv="refresh" '
+            'content="0; URL=https://alt.ch/2018/index.php"></head>'
+            "<body></body></html>"
+        ),
+        "https://alt.ch/2018/index.php": (
+            "<html><body><p>Im Raphael koennen Sie Ihr Leben gemäss Ihren "
+            "Moeglichkeiten mitgestalten.</p></body></html>"
+        ),
+    }
+    job = _job(company="Alt AG", contact_email="info@alt.ch")
+    text, source = company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    )
+    assert "mitgestalten" in text
+    assert source == "https://alt.ch/2018/index.php"
