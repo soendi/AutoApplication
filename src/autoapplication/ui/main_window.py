@@ -31,7 +31,7 @@ from ..core import updater
 from ..core.config import Settings, database_path
 from ..core.pipeline import Pipeline
 from ..core.store import Store
-from ..core.text import now_iso
+from ..core.text import format_date, now_iso
 from .applications import ApplicationsPage
 from .branding import app_icon, logo_pixmap
 from .dialogs import ContactChoiceDialog, ContactDialog, DraftPreviewDialog
@@ -342,14 +342,21 @@ class MainWindow(QMainWindow):
         self.jobs.show_passend_jobs()
         self.show_page("jobs")
 
+    def show_follow_ups(self) -> None:
+        """Aus der Übersicht zu den fälligen Nachfragen wechseln."""
+        self.applications.show_follow_ups()
+        self.show_page("applications")
+
     def show_draft_applications(self) -> None:
         """Aus der Übersicht zu den Entwürfen wechseln."""
-        self.applications.show_statuses({"entwurf"})
+        self.applications.show_statuses({"entwurf"}, title="Entwürfe")
         self.show_page("applications")
 
     def show_waiting_applications(self) -> None:
         """Aus der Übersicht zu den Bewerbungen mit offener Antwort wechseln."""
-        self.applications.show_statuses({"gesendet", "nachgefasst", "info"})
+        self.applications.show_statuses(
+            {"gesendet", "nachgefasst", "info"}, title="Wartet auf Antwort"
+        )
         self.show_page("applications")
 
     def reload_settings(self) -> None:
@@ -642,6 +649,26 @@ class MainWindow(QMainWindow):
         )
 
     def _prepare_with_contact(self, job_id: str, gaps: list[str]) -> None:
+        self._duplicate_ok = ""
+        # Dieselbe Stelle steht oft als Portal-Anzeige und auf der Firmenseite.
+        # Vor dem zweiten Anschreiben nachfragen statt still zu doppeln.
+        duplicate = self.pipeline.duplicate_application(job_id)
+        if duplicate is not None:
+            row = self.store.get_job(job_id) or {}
+            answer = QMessageBox.question(
+                self,
+                "Bewerbung schon vorhanden",
+                f"Für «{row.get('title') or ''}» bei {row.get('company') or ''} "
+                "gibt es bereits eine Bewerbung "
+                f"(angelegt am {format_date(str(duplicate.get('created_at') or ''))})\n\n"
+                "Trotzdem eine zweite vorbereiten?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                self.statusBar().showMessage("Bewerbung nicht vorbereitet.", 8000)
+                return
+            self._duplicate_ok = job_id
         if gaps:
             row = self.store.get_job(job_id) or {}
             dialog = ContactDialog(
@@ -699,6 +726,9 @@ class MainWindow(QMainWindow):
         email_value, _anrede, subject_value, body_value, letter_value, files = (
             dialog.values()
         )
+        # Nur die im Hinweis bestätigte Doppelbewerbung geht durch.
+        allow_duplicate = getattr(self, "_duplicate_ok", "") == job_id
+        self._duplicate_ok = ""
         self.run_task(
             lambda: self.pipeline.create_draft(
                 job_id,
@@ -707,9 +737,20 @@ class MainWindow(QMainWindow):
                 body=body_value,
                 letter=letter_value,
                 files=files,
+                allow_duplicate=allow_duplicate,
             ),
             done=lambda _result: self.statusBar().showMessage(
                 "Bewerbung als Entwurf vorbereitet.", 12_000
+            ),
+            busy="Entwurf wird angelegt …",
+        )
+
+    def retry_draft(self, application_id: int) -> None:
+        """Entwurf im Mailkonto nachholen - die Bewerbung steht schon."""
+        self.run_task(
+            lambda: self.pipeline.retry_draft(application_id),
+            done=lambda _result: self.statusBar().showMessage(
+                "Entwurf angelegt.", 12_000
             ),
             busy="Entwurf wird angelegt …",
         )

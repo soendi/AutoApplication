@@ -42,7 +42,7 @@ from .documents import (
     write_cover_letter,
 )
 from .imap_mail import GmailImapClient, ImapError
-from .matching import personal_fit_detail
+from .matching import fit_status as fit_status_for, personal_fit_detail
 from .models import Job
 from .ostjob import (
     OstjobClient,
@@ -56,7 +56,6 @@ from .store import Store
 from .templates import (
     Template,
     choose_template,
-    fallback_template,
     follow_up_template,
     load_templates,
     render_mail,
@@ -89,7 +88,15 @@ log = logging.getLogger(__name__)
 
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
-FIT_RULE_VERSION = "2"
+FIT_RULE_VERSION = "3"
+
+class DuplicateApplicationError(ValueError):
+    """Fuer dieselbe Stelle gibt es bereits eine Bewerbung."""
+
+
+class DraftFailedError(ValueError):
+    """Die Bewerbung steht in der Ablage, der Entwurf im Mailkonto fehlt."""
+
 
 STATUS_ENTWURF = "entwurf"
 STATUS_GESENDET = "gesendet"
@@ -152,9 +159,11 @@ class RunSummary:
     found: int = 0
     new: int = 0
     matched: int = 0
-    general: int = 0
     drafts: int = 0
     skipped: int = 0
+    # Nur die Anzeigen unter der Trefferquote-Schwelle; «skipped» zaehlt
+    # zusaetzlich abgelaufene, ignorierte und bereits beworbene Stellen.
+    not_matching: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_text(self) -> str:
@@ -163,10 +172,8 @@ class RunSummary:
             f"{self.new} neu",
             f"{self.matched} passend",
         ]
-        if self.general:
-            parts.append(f"{self.general} allgemein")
         if self.skipped:
-            parts.append(f"{self.skipped} ohne Passung")
+            parts.append(f"{self.skipped} nicht passend")
         text = ", ".join(parts)
         if self.errors:
             text += " – " + "; ".join(self.errors[:3])
@@ -648,11 +655,6 @@ class Pipeline:
         self._previews: dict[str, dict[str, Any]] = {}
         # Dasselbe fuer Nachfragen, damit die Vorlage nicht doppelt laeuft.
         self._follow_up_previews: dict[int, dict[str, Any]] = {}
-        # Frueher als «passend» abgelegte Stellen der Allgemeinen Vorlage
-        # bekommen den eigenen Status «allgemein» - einmal beim Start.
-        general = fallback_template(load_templates(self.templates_file))
-        if general is not None:
-            store.reclassify_general_jobs(general.id)
         # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
         # Faehigkeiten ab. Nach einer Aenderung von Profil, Schwelle oder
         # Regel wird einmal nachgezogen.
@@ -673,11 +675,13 @@ class Pipeline:
         return hashlib.sha1(payload.encode("utf-8")).hexdigest()
 
     def _reclassify_fit_jobs(self) -> int:
-        """Status «Passend»/«Allgemein» nach der Trefferquote nachziehen.
+        """Status «Passend»/«Nicht passend» nach der Trefferquote nachziehen.
 
         Laeuft einmal, wenn sich Profil, Schwelle oder Regel geaendert haben;
-        die Kennung steht danach in der Ablage. Ohne Stichworte im Profil
-        bleibt die Vorlagenpassung das Mass.
+        die Kennung steht danach in der Ablage. Geprueft werden beide
+        Einteilungen - eine Zeile «Nicht passend» wird also wieder «passend»,
+        sobald ihre Trefferquote die Schwelle erreicht. Ohne Stichworte im
+        Profil bleibt die Vorlagenpassung das Mass.
         """
         key = self._fit_rule_key()
         if self.store.meta_get("fit_rule", "") == key:
@@ -693,14 +697,14 @@ class Pipeline:
         changed = 0
         for row in self.store.list_jobs(limit=100_000):
             status = str(row.get("status") or "")
-            if status not in {"passend", "allgemein"}:
+            if status not in {"passend", "ohne_passung"}:
                 continue
             fit = personal_fit_detail(
                 row, interests, skills, core_interests, core_skills
             )[0]
             if fit is None:
                 continue
-            new_status = "passend" if fit >= min_percent else "allgemein"
+            new_status = fit_status_for(fit, min_percent)
             if new_status != status:
                 self.store.update_job(str(row.get("id") or ""), status=new_status)
                 changed += 1
@@ -721,7 +725,7 @@ class Pipeline:
         if fit is None:
             return "neu"
         threshold = int(self.settings.number("matching.min_percent", 50))
-        return "passend" if fit >= threshold else "allgemein"
+        return fit_status_for(fit, threshold)
 
     def delete_application(self, application_id: int) -> None:
         """Bewerbung loeschen; die Stelle steht danach wieder in der Liste.
@@ -1887,6 +1891,7 @@ class Pipeline:
                         "stelle",
                         f"{gone} abgelaufene Anzeige(n) aus der Liste entfernt.",
                     )
+            self._save_run_report(summary, full=full)
             return summary
 
         summary.found = len(jobs)
@@ -1953,13 +1958,11 @@ class Pipeline:
             )
             if status == "ohne_passung":
                 summary.skipped += 1
+                summary.not_matching += 1
                 if is_new:
                     self.store.update_job(job.id, status="ohne_passung")
                 continue
-            if status == "passend":
-                summary.matched += 1
-            else:
-                summary.general += 1
+            summary.matched += 1
             # Entwuerfe entstehen nur noch auf Klick in der Stellenliste,
             # damit zuerst die gefundenen Stellen geprueft werden koennen.
             self.store.update_job(job.id, status=status)
@@ -1996,7 +1999,24 @@ class Pipeline:
 
         self.store.meta_set("letzter_lauf", stamp)
         self.store.log("lauf", f"Stellensuche: {summary.as_text()}")
+        self._save_run_report(summary, full=full)
         return summary
+
+    def _save_run_report(self, summary: RunSummary, *, full: bool = False) -> None:
+        """Ergebnis des Laufs fuer die Uebersicht ablegen."""
+        report = {
+            "at": now_iso(),
+            "full": bool(full),
+            "found": int(summary.found),
+            "new": int(summary.new),
+            "matched": int(summary.matched),
+            "skipped": int(summary.skipped),
+            "not_matching": int(summary.not_matching),
+            "errors": list(summary.errors),
+        }
+        self.store.meta_set(
+            "letzter_lauf_bericht", json.dumps(report, ensure_ascii=False)
+        )
 
     def _classify_job(
         self,
@@ -2009,8 +2029,8 @@ class Pipeline:
         """Status, Begruendung und Beschriftung einer Anzeige bestimmen.
 
         Legt Stichworte, Punkte und Vorlage in der Ablage ab. Rueckgabe:
-        ``(status, detail, label)`` mit ``status`` aus «passend», «allgemein»
-        oder «ohne_passung» (dann ohne Begruendung).
+        ``(status, detail, label)`` mit ``status`` aus «passend» oder
+        «ohne_passung» (dann ohne Begruendung).
         """
         keywords = self._ai.keywords(job, terms)
         template, score, matches = choose_template(
@@ -2040,12 +2060,12 @@ class Pipeline:
                 else "keine passenden Stichworte"
             )
         else:
-            passend = fit >= min_percent
+            passend = fit_status_for(fit, min_percent) == "passend"
             measure = f"{fit} % Treffer"
         detail = f"{template.name}, {measure}"
         if passend:
             return "passend", detail, "Passend"
-        return "allgemein", detail, "Allgemein"
+        return "ohne_passung", detail, "Nicht passend"
 
     def refresh_job(self, job_id: str) -> RefreshResult:
         """Eine gespeicherte Anzeige neu beim Portal holen und ersetzen.
@@ -2131,7 +2151,6 @@ class Pipeline:
         if str(row.get("status") or "") in {
             "neu",
             "passend",
-            "allgemein",
             "ohne_passung",
         }:
             self.store.update_job(job.id, status=status)
@@ -2284,6 +2303,30 @@ class Pipeline:
         # Im geprüften Text steht nie ein «ß», sondern immer «ss».
         return str(corrected or "").replace("ß", "ss").strip() or text
 
+    def duplicate_application(self, job_id: str) -> dict[str, Any] | None:
+        """Bewerbung auf dieselbe Stelle - auch ueber eine andere Anzeige.
+
+        Dieselbe Stelle steht oft als Portal-Anzeige und auf der Firmenseite,
+        mit anderer Kennung. Verglichen werden Firma und Titel, unabhaengig
+        von der Schreibweise.
+        """
+        row = self.store.get_job(job_id)
+        if row is None:
+            return None
+        company = normalize(str(row.get("company") or ""))
+        title = normalize(str(row.get("title") or ""))
+        if not company or not title:
+            return None
+        for application in self.store.list_applications():
+            if str(application.get("job_id") or "") == job_id:
+                continue
+            if (
+                normalize(str(application.get("company") or "")) == company
+                and normalize(str(application.get("title") or "")) == title
+            ):
+                return application
+        return None
+
     def create_draft(
         self,
         job_id: str,
@@ -2293,6 +2336,7 @@ class Pipeline:
         body: str = "",
         letter: str = "",
         files: list[str] | None = None,
+        allow_duplicate: bool = False,
     ) -> int:
         """Entwurf anlegen - mit den Angaben aus der Vorschau, falls geändert."""
         preview = self._previews.get(job_id)
@@ -2310,36 +2354,53 @@ class Pipeline:
         # Der Brief ist nicht die Mail: im Anhang steht das ganze Schreiben.
         letter = _ss((letter or preview.get("letter") or body).strip())
         address = (email or "").strip() or job.contact_address()
+        duplicate = self.duplicate_application(job.id)
+        if duplicate is not None and not allow_duplicate:
+            raise DuplicateApplicationError(
+                f"Für «{job.title}» bei {job.company} gibt es bereits eine "
+                f"Bewerbung (angelegt am {format_date(duplicate.get('created_at'))})."
+            )
         attachments = self._attachments(job, digest, letter, files=files)
         tracking = self._tracking_code()
-        draft_id = ""
-        conversation_id = ""
-        web_link = ""
-        if self.outlook_ready():
-            draft = self.outlook().create_draft(
-                subject, body, address, attachments, tracking=tracking
-            )
-            draft_id = str(draft.get("id") or "")
-            conversation_id = str(draft.get("conversationId") or "")
-            web_link = str(draft.get("webLink") or "")
+        score = int(preview.get("score") or 0)
+        keywords = list(preview.get("keywords") or [])
+        matches = list(preview.get("matches") or [])
+        # Die Bewerbung steht zuerst in der Ablage. Scheitert danach der Entwurf
+        # im Mailkonto, bleibt sie auffindbar und laesst sich unter
+        # «Bewerbungen» erneut anlegen - statt still zu verschwinden.
         application_id = self.store.add_application(
             job.id,
             template.id,
             subject,
             body,
-            draft_id=draft_id,
-            conversation_id=conversation_id,
-            web_link=web_link,
             status=STATUS_ENTWURF,
             created_at=now_iso(),
             tracking=tracking,
             letter=letter,
         )
-        score = int(preview.get("score") or 0)
-        keywords = list(preview.get("keywords") or [])
-        matches = list(preview.get("matches") or [])
         self.store.set_job_analysis(job.id, score, template.id, keywords)
         self.store.update_job(job.id, status="beworben")
+        try:
+            if self.outlook_ready():
+                draft = self.outlook().create_draft(
+                    subject, body, address, attachments, tracking=tracking
+                )
+                self.store.update_application(
+                    application_id,
+                    draft_id=str(draft.get("id") or ""),
+                    conversation_id=str(draft.get("conversationId") or ""),
+                    web_link=str(draft.get("webLink") or ""),
+                )
+        except Exception as exc:  # noqa: BLE001 - Entwurf laesst sich nachholen
+            self.store.log(
+                "fehler",
+                f"Entwurf für {job.title} bei {job.company} fehlt: {exc}",
+            )
+            raise DraftFailedError(
+                f"Die Bewerbung für «{job.title}» ist angelegt, der Entwurf im "
+                f"Mailkonto aber nicht: {exc}. Unter «Bewerbungen» lässt er "
+                "sich erneut anlegen."
+            ) from exc
         self.store.log(
             "bewerbung",
             f"Entwurf für {job.title} bei {job.company} ({template.name}, "
@@ -2351,6 +2412,46 @@ class Pipeline:
         )
         self._previews.pop(job.id, None)
         return application_id
+
+    def retry_draft(self, application_id: int) -> bool:
+        """Entwurf im Mailkonto erneut anlegen, ohne die Bewerbung zu doppeln."""
+        application = self.store.get_application(application_id)
+        if application is None:
+            raise ValueError("Bewerbung nicht gefunden.")
+        if str(application.get("draft_id") or ""):
+            # Der Entwurf steht schon im Mailkonto; nichts zu tun.
+            return True
+        if not self.outlook_ready():
+            raise ValueError(
+                "Kein Mailkonto eingerichtet – der Entwurf lässt sich nicht anlegen."
+            )
+        row = self.store.get_job(str(application.get("job_id") or ""))
+        if row is None:
+            raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
+        job = Job.from_row(row)
+        subject = _ss(str(application.get("subject") or ""))
+        body = _ss(str(application.get("body") or ""))
+        letter = _ss(str(application.get("letter") or body))
+        address = job.contact_address()
+        if not address:
+            raise ValueError("Zur Stelle fehlt die E-Mail-Adresse.")
+        attachments = self._attachments(job, self._digest(job), letter)
+        tracking = str(application.get("tracking") or "") or self._tracking_code()
+        draft = self.outlook().create_draft(
+            subject, body, address, attachments, tracking=tracking
+        )
+        self.store.update_application(
+            application_id,
+            draft_id=str(draft.get("id") or ""),
+            conversation_id=str(draft.get("conversationId") or ""),
+            web_link=str(draft.get("webLink") or ""),
+            tracking=tracking,
+        )
+        self.store.log(
+            "bewerbung", f"Entwurf erneut angelegt: {job.company} ({job.title})"
+        )
+        self.notify("Entwurf angelegt", f"{job.company}: {job.title}")
+        return True
 
     def prepare_application(self, job_id: str) -> int:
         """Bewerbung ohne Vorschau anlegen (Aufruf ohne Oberfläche)."""

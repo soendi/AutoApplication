@@ -7,7 +7,12 @@ import pytest
 try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
     from PySide6.QtWidgets import QApplication
 
-    from autoapplication.ui.jobs import JobsPage, passende_jobs
+    from autoapplication.ui.jobs import (
+        COLUMNS,
+        STATUS_LABELS,
+        JobsPage,
+        passende_jobs,
+    )
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
@@ -119,7 +124,7 @@ def test_ignored_and_applied_jobs_are_not_counted_as_passend(app) -> None:
         _job("neu", "neu"),
         _job("ignoriert", "ignoriert"),
         _job("beworben", "beworben"),
-        _job("ohne_treffer", "allgemein", text="Buchhaltung"),
+        _job("ohne_treffer", "ohne_passung", text="Buchhaltung"),
     ]
     settings = _Settings()
     namen = [job["id"] for job in passende_jobs(jobs, settings)]
@@ -135,7 +140,7 @@ def test_passend_count_matches_the_list(app, tmp_path) -> None:
         _job("ohne_passung", "ohne_passung"),
         _job("ignoriert", "ignoriert"),
         _job("beworben", "beworben"),
-        _job("ohne_treffer", "allgemein", text="Buchhaltung"),
+        _job("ohne_treffer", "ohne_passung", text="Buchhaltung"),
     ]
     window = _Window(jobs, tmp_path / "vorlagen.json")
     page = JobsPage(window)
@@ -204,6 +209,21 @@ def test_new_list_shows_the_open_jobs_of_the_last_run(app, tmp_path) -> None:
     # Offene Funde bleiben, bearbeitete Stellen stehen nur noch unter «Alle»
     # und in ihrer eigenen Ansicht.
     assert {row["id"] for row in page._rows} == {"offen", "ohne_passung"}
+
+
+def test_ohne_passung_is_labelled_nicht_passend(app, tmp_path) -> None:
+    # Eine Stelle ist nur noch passend oder nicht passend; der gespeicherte
+    # Status heisst darum ueberall «Nicht passend».
+    assert STATUS_LABELS["ohne_passung"] == "Nicht passend"
+    window = _Window([_job("ohne", "ohne_passung")], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.refresh()
+    labels = [page.status.itemText(i) for i in range(page.status.count())]
+    assert not [text for text in labels if text.startswith("Ohne Passung")]
+    assert [text for text in labels if text.startswith("Nicht passend")]
+    # Auch der Tooltip der Briefvorlage nennt den Status so.
+    cell = page.table.item(0, COLUMNS.index("Briefvorlage"))
+    assert cell is not None and "Status: Nicht passend" in cell.toolTip()
 
 
 def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:

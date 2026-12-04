@@ -8,7 +8,13 @@ import pytest
 from autoapplication.core.ai import JobDigest, local_digest
 from autoapplication.core.config import Settings
 from autoapplication.core.models import Job
-from autoapplication.core.pipeline import Pipeline, due_label, follow_up_due
+from autoapplication.core.pipeline import (
+    DraftFailedError,
+    DuplicateApplicationError,
+    Pipeline,
+    due_label,
+    follow_up_due,
+)
 from autoapplication.core.store import Store
 
 
@@ -170,17 +176,17 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert summary.found == 2
     assert summary.new == 2
     # Auch die Stelle ohne passende Stichworte bekommt die Allgemeine Vorlage,
-    # aber einen eigenen Status - «passend» bleibt echten Treffern vorbehalten.
+    # gilt aber als «ohne Passung» - «passend» bleibt echten Treffern vorbehalten.
     assert summary.matched == 1
-    assert summary.general == 1
+    assert summary.skipped == 1
     assert summary.drafts == 0
     assert outlook.drafts == []
     assert store.list_applications() == []
     assert store.get_job("ostjob:1")["status"] == "passend"
-    assert store.get_job("ostjob:2")["status"] == "allgemein"
+    assert store.get_job("ostjob:2")["status"] == "ohne_passung"
     assert store.get_job("ostjob:1")["template_id"] == "spedition"
     assert store.get_job("ostjob:2")["template_id"] == "allgemein"
-    # Die Kachel «Neue Stellen» zählt beide - auch die allgemeine.
+    # Die Kachel «Neue Stellen» zählt beide - auch die ohne Passung.
     assert store.newest_job_count() == 2
 
     application_id = pipeline.prepare_application(MATCHING.id)
@@ -196,7 +202,7 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert store.get_job("ostjob:1")["status"] == "beworben"
 
 
-def test_general_jobs_are_reclassified_on_start(tmp_path) -> None:
+def test_old_general_status_becomes_ohne_passung(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     job = Job(
         id="ostjob:3",
@@ -207,16 +213,13 @@ def test_general_jobs_are_reclassified_on_start(tmp_path) -> None:
         description="Brillen und Sehtests",
     )
     store.upsert_job(job, now="2026-11-18T08:00:00")
-    # So lag die Stelle in der Fassung davor: allgemein, aber als «passend».
-    store.update_job(job.id, status="passend", template_id="allgemein")
+    # So lag die Stelle in der Ablage der Fassung davor: «allgemein».
+    store.update_job(job.id, status="allgemein", template_id="allgemein")
 
-    Pipeline(
-        Settings(tmp_path / "einstellungen.json"),
-        store,
-        ai_client=FakeAI(),
-        templates_file=tmp_path / "vorlagen.json",
-    )
-    assert store.get_job(job.id)["status"] == "allgemein"
+    # Beim nächsten Start räumt die Ablage die alte Einteilung auf.
+    store = Store(tmp_path / "daten.db")
+    # Die Einteilung «Allgemein» gibt es nicht mehr.
+    assert store.get_job(job.id)["status"] == "ohne_passung"
 
 
 def test_run_search_fills_address_from_company_website(tmp_path) -> None:
@@ -774,7 +777,7 @@ def test_deleted_application_puts_the_job_back(tmp_path) -> None:
     assert store.get_application(application_id) is None
     assert store.list_applications() == []
     # Die Stelle ist wieder frei und laesst sich erneut vorbereiten.
-    assert store.get_job(MATCHING.id)["status"] in {"passend", "allgemein", "neu"}
+    assert store.get_job(MATCHING.id)["status"] in {"passend", "ohne_passung", "neu"}
     preview = pipeline.draft_preview(MATCHING.id)
     assert preview["subject"] and preview["body"]
 
@@ -1666,12 +1669,11 @@ def test_passend_follows_personal_fit(tmp_path) -> None:
     summary = pipeline.run_search()
 
     assert summary.matched == 1
-    assert summary.general == 1
     assert store.get_job("ostjob:1")["status"] == "passend"
-    assert store.get_job("ostjob:2")["status"] == "allgemein"
+    assert store.get_job("ostjob:2")["status"] == "ohne_passung"
 
 
-def test_fit_threshold_decides_between_passend_and_allgemein(tmp_path) -> None:
+def test_fit_threshold_decides_between_passend_and_ohne_passung(tmp_path) -> None:
     pipeline, store, settings = _fit_pipeline(
         tmp_path,
         profile__interessen=["Spedition", "Pflege"],
@@ -1680,7 +1682,7 @@ def test_fit_threshold_decides_between_passend_and_allgemein(tmp_path) -> None:
     )
     # Trefferquote der Stelle: 50 % (Spedition im Titel, Zoll in der Anzeige).
     pipeline.run_search()
-    assert store.get_job("ostjob:1")["status"] == "allgemein"
+    assert store.get_job("ostjob:1")["status"] == "ohne_passung"
 
     settings.set("matching.min_percent", 50)
     pipeline.run_search()
@@ -1712,7 +1714,89 @@ def test_startup_reclassifies_old_status_by_fit(tmp_path) -> None:
     )
 
     # Kein Interesse in der Anzeige: die Zeile gilt nicht mehr als passend.
-    assert store.get_job(job.id)["status"] == "allgemein"
+    assert store.get_job(job.id)["status"] == "ohne_passung"
+
+
+def test_startup_promotes_ohne_passung_when_threshold_drops(tmp_path) -> None:
+    pipeline, store, settings = _fit_pipeline(
+        tmp_path,
+        profile__interessen=["Spedition", "Pflege"],
+        profile__faehigkeiten=["Zoll"],
+        matching__min_percent=60,
+    )
+    # Trefferquote der Stelle: 50 %, also unter der Schwelle.
+    pipeline.run_search()
+    assert store.get_job("ostjob:1")["status"] == "ohne_passung"
+
+    # Schwelle senken: beim naechsten Start wird die Zeile wieder passend.
+    settings.set("matching.min_percent", 50)
+    Pipeline(
+        settings,
+        store,
+        ai_client=FakeAI(),
+        templates_file=tmp_path / "vorlagen.json",
+    )
+    assert store.get_job("ostjob:1")["status"] == "passend"
+
+
+def test_same_job_on_another_ad_is_recognised(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path)
+    pipeline.run_search()
+    first = pipeline.create_draft(MATCHING.id)
+    stored = store.get_job(MATCHING.id)
+    # Dieselbe Stelle, andere Kennung - etwa die Anzeige auf der Firmenseite.
+    other = _job(
+        "8",
+        str(stored["title"]),
+        "Disposition, Transport und Zoll",
+        ["Spedition"],
+    )
+    store.upsert_job(other, now="2026-11-19T08:00:00+00:00")
+    store.update_job(other.id, status="passend")
+
+    duplicate = pipeline.duplicate_application(other.id)
+    assert duplicate is not None and int(duplicate["id"]) == first
+    with pytest.raises(DuplicateApplicationError):
+        pipeline.create_draft(other.id)
+
+    # Nach der Rueckfrage laesst sich die zweite Bewerbung bewusst anlegen.
+    second = pipeline.create_draft(other.id, allow_duplicate=True)
+    assert second != first
+    assert len(store.list_applications()) == 2
+
+
+class FailingOutlook(FakeOutlook):
+    """Mailkonto, das den Entwurf einmal nicht anlegen kann."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.fail = True
+
+    def create_draft(self, *args, **kwargs):
+        if self.fail:
+            raise RuntimeError("Mailkonto nicht erreichbar")
+        return super().create_draft(*args, **kwargs)
+
+
+def test_failed_draft_stays_and_can_be_retried(tmp_path) -> None:
+    outlook = FailingOutlook()
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, outlook=outlook)
+    pipeline.run_search()
+    pipeline.draft_preview(MATCHING.id)
+
+    with pytest.raises(DraftFailedError):
+        pipeline.create_draft(MATCHING.id)
+    # Die Bewerbung steht in der Ablage - ohne Entwurf, aber auffindbar.
+    applications = store.list_applications()
+    assert len(applications) == 1
+    assert applications[0]["draft_id"] == ""
+    assert store.get_job(MATCHING.id)["status"] == "beworben"
+
+    outlook.fail = False
+    assert pipeline.retry_draft(int(applications[0]["id"])) is True
+    stored = store.get_application(int(applications[0]["id"]))
+    assert stored["draft_id"]
+    assert len(store.list_applications()) == 1
 
 
 class DetailOstjob:
@@ -1765,7 +1849,7 @@ def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
     assert "Neue Beschreibung mit Zoll" in row["description"]
     assert row["contact_email"] == "neu@firma.ch"
     assert row["contact_name"] == "Herr Neu"
-    assert row["status"] in {"passend", "allgemein", "ohne_passung"}
+    assert row["status"] in {"passend", "ohne_passung"}
     assert "Neuer Titel" in result.message
     assert not result.contact.unsure
 

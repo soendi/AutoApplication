@@ -304,6 +304,9 @@ class ApplicationsPage(QWidget):
         # Stati aus einem Klick auf der Übersicht. Sie zeigen genau die Zeilen
         # der Kachel, ohne an den Häkchen zu drehen.
         self._spotlight: set[str] | None = None
+        self._spotlight_title = ""
+        # Nur die fälligen Nachfragen zeigen (Klick auf die Kachel).
+        self._due_only = False
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
@@ -321,6 +324,26 @@ class ApplicationsPage(QWidget):
         )
         layout.addWidget(self.hint)
 
+        # Zeigt die aktive Kachel-Auswahl an. Der Klick hebt sie auf; die
+        # Häkchen darunter bleiben unberührt.
+        chip_row = QHBoxLayout()
+        chip_row.setSpacing(6)
+        self.chip = QPushButton("")
+        self.chip.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.chip.setStyleSheet(
+            "QPushButton { border: 1px solid #b9c2cf; border-radius: 10px;"
+            " padding: 3px 10px; background: #eef2f8; }"
+            "QPushButton:hover { background: #e2e9f4; }"
+        )
+        self.chip.setToolTip(
+            "Kachel-Auswahl aufheben; danach gelten wieder die Häkchen."
+        )
+        self.chip.clicked.connect(self.clear_spotlight)
+        self.chip.setVisible(False)
+        chip_row.addWidget(self.chip)
+        chip_row.addStretch(1)
+        layout.addLayout(chip_row)
+
         for title, statuses in GROUPS:
             section = ApplicationSection(self, title, statuses)
             self.sections.append(section)
@@ -332,6 +355,11 @@ class ApplicationsPage(QWidget):
         self.letter_button.clicked.connect(self.show_letter)
         self.draft_button = QPushButton("Entwurf im Mailkonto öffnen")
         self.draft_button.clicked.connect(self.open_draft)
+        self.retry_button = QPushButton("Entwurf erneut anlegen")
+        self.retry_button.setToolTip(
+            "Der Entwurf im Mailkonto fehlt; hier erneut anlegen."
+        )
+        self.retry_button.clicked.connect(self.retry_draft)
         self.sent_button = QPushButton("Als gesendet markieren")
         self.sent_button.clicked.connect(self.mark_sent)
         self.follow_button = QPushButton("Nachfrage vorbereiten")
@@ -346,6 +374,7 @@ class ApplicationsPage(QWidget):
         for button in (
             self.letter_button,
             self.draft_button,
+            self.retry_button,
             self.sent_button,
             self.follow_button,
             self.archive_button,
@@ -372,19 +401,37 @@ class ApplicationsPage(QWidget):
             statuses.extend(section.selected_statuses())
         return statuses
 
-    def show_statuses(self, statuses: set[str]) -> None:
+    def show_statuses(self, statuses: set[str], title: str = "") -> None:
         """Genau diese Stati zeigen (aus der Übersicht).
 
         Die Liste zeigt nur die Zeilen der Kachel. Die Häkchen bleiben dabei
         unberührt: sie gehören dem Nutzer und werden weder aus- noch
-        umgeschaltet.
+        umgeschaltet. ``title`` benennt die Kachel im Hinweis über der Liste.
         """
         self._spotlight = set(statuses)
+        self._spotlight_title = str(title or "")
+        self._due_only = False
+        self.refresh()
+
+    def show_follow_ups(self) -> None:
+        """Genau die fälligen Nachfragen zeigen (Klick auf die Kachel)."""
+        self._spotlight = {"gesendet", "info"}
+        self._spotlight_title = "Nachfragen fällig"
+        self._due_only = True
+        self.refresh()
+
+    def clear_spotlight(self) -> None:
+        """Kachel-Auswahl aufheben; es gelten wieder die Häkchen."""
+        self._spotlight = None
+        self._spotlight_title = ""
+        self._due_only = False
         self.refresh()
 
     def _on_filter_changed(self) -> None:
         """Der Nutzer setzt ein Häkchen selbst; die Kachel-Auswahl gilt nicht mehr."""
         self._spotlight = None
+        self._spotlight_title = ""
+        self._due_only = False
         self.refresh()
 
     def refresh(self) -> None:
@@ -396,6 +443,13 @@ class ApplicationsPage(QWidget):
             unclassified = self.window.store.unclassified_by_application()
         except Exception:  # noqa: BLE001 - Anzeige darf nicht scheitern
             unseen, totals, unclassified = {}, {}, {}
+        due_ids: set[int] | None = None
+        if self._due_only:
+            try:
+                due = self.window.store.due_follow_ups(days)
+                due_ids = {int(item["id"]) for item in due}
+            except Exception:  # noqa: BLE001 - die Anzeige darf nicht scheitern
+                due_ids = set()
         shown = 0
         for section in self.sections:
             wanted = set(section.selected_statuses())
@@ -407,9 +461,24 @@ class ApplicationsPage(QWidget):
                 for application in applications
                 if str(application.get("status") or "") in wanted
             ]
+            if due_ids is not None:
+                rows = [row for row in rows if int(row["id"]) in due_ids]
             section.fill(rows, unseen, totals, days, unclassified)
             shown += len(rows)
-        self.hint.setText(f"{shown} Bewerbungen")
+        if self._due_only:
+            if shown:
+                wort = "Nachfrage" if shown == 1 else "Nachfragen"
+                self.hint.setText(f"{shown} {wort} fällig")
+            else:
+                self.hint.setText("Keine Nachfrage fällig")
+        else:
+            self.hint.setText(f"{shown} Bewerbungen")
+        if self._spotlight is not None:
+            label = self._spotlight_title or "Auswahl"
+            self.chip.setText(f"Kachel: {label} ×")
+            self.chip.setVisible(True)
+        else:
+            self.chip.setVisible(False)
         self._update_buttons()
 
     def _selected(self) -> dict[str, Any] | None:
@@ -441,6 +510,15 @@ class ApplicationsPage(QWidget):
         )
         self.archive_button.setEnabled(
             bool(advanced and application.get("status") not in {"archiviert", "absage"})
+        )
+        # Der Entwurf fehlt im Mailkonto: die Bewerbung steht schon, also lässt
+        # er sich hier nachholen, ohne eine zweite Bewerbung anzulegen.
+        self.retry_button.setEnabled(
+            bool(
+                advanced
+                and application.get("status") == "entwurf"
+                and not application.get("draft_id")
+            )
         )
 
     # ------------------------------------------------------------------
@@ -616,6 +694,13 @@ class ApplicationsPage(QWidget):
         if application is None:
             return
         self.window.prepare_follow_up(int(application["id"]))
+
+    def retry_draft(self) -> None:
+        """Entwurf im Mailkonto erneut anlegen lassen."""
+        application = self._selected()
+        if application is None:
+            return
+        self.window.retry_draft(int(application["id"]))
 
     def archive(self) -> None:
         application = self._selected()

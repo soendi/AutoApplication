@@ -38,6 +38,9 @@ class _Store:
     def __init__(self, applications: dict[str, int], unread: int) -> None:
         self._applications = applications
         self._unread = unread
+        self._due: list[dict] = []
+        self._report: dict = {}
+        self._meta: dict[str, str] = {}
 
     def application_counts(self) -> dict[str, int]:
         return self._applications
@@ -48,11 +51,17 @@ class _Store:
     def newest_job_count(self) -> int:
         return 0
 
+    def due_follow_ups(self, days: int = 14) -> list[dict]:
+        return self._due
+
+    def run_report(self) -> dict:
+        return self._report
+
     def list_jobs(self) -> list[dict]:
         return []
 
     def meta_get(self, key: str, default: str = "") -> str:
-        return default
+        return self._meta.get(key, default)
 
     def events(self, limit: int) -> list[dict]:
         return []
@@ -77,6 +86,9 @@ class _Window:
 
     def show_waiting_applications(self) -> None:
         """Klickziel der Kachel «Wartet auf Antwort»."""
+
+    def show_follow_ups(self) -> None:
+        """Klickziel der Kachel «Nachfragen fällig»."""
 
 
 @pytest.fixture(scope="module")
@@ -133,6 +145,73 @@ def test_invitations_and_confirmations_have_their_own_cards(app) -> None:
     # Die beiden Farben sind neu und unterscheiden sich von allen anderen.
     colors = {key: fill[0] for key, fill in CARD_FILLS.items()}
     assert len(set(colors.values())) == len(colors)
+
+
+def test_run_report_shows_the_numbers_of_the_last_run(app) -> None:
+    window = _Window({}, 0)
+    window.store._meta["letzter_lauf"] = "2026-12-04T07:30:00+00:00"
+    window.store._report = {
+        "at": "2026-12-04T07:30:00+00:00",
+        "found": 42,
+        "new": 5,
+        "matched": 1,
+        "not_matching": 4,
+        "errors": [],
+    }
+    page = OverviewPage(window)
+    page.refresh()
+
+    text = page.next_label.text()
+    assert "Letzte Suche: 04.12.2026 07:30" in text
+    assert "42 gefunden" in text
+    assert "5 neu" in text
+    assert "1 passend" in text
+    assert "4 nicht passend" in text
+    assert "Fehler" not in text
+
+
+def test_run_report_omits_zeros_and_counts_errors(app) -> None:
+    window = _Window({}, 0)
+    window.store._meta["letzter_lauf"] = "2026-12-04T07:30:00+00:00"
+    window.store._report = {
+        "at": "2026-12-04T07:30:00+00:00",
+        "found": 0,
+        "new": 0,
+        "matched": 0,
+        "not_matching": 0,
+        "errors": ["Netzfehler"],
+    }
+    page = OverviewPage(window)
+    page.refresh()
+
+    text = page.next_label.text()
+    assert "Letzte Suche: 04.12.2026 07:30" in text
+    assert "0 gefunden" not in text and "0 neu" not in text
+    assert text.endswith("1 Fehler")
+
+
+def test_without_a_run_report_only_the_date_is_shown(app) -> None:
+    window = _Window({}, 0)
+    window.store._meta["letzter_lauf"] = "2026-12-04T07:30:00+00:00"
+    page = OverviewPage(window)
+    page.refresh()
+
+    assert page.next_label.text().endswith("Letzte Suche: 04.12.2026")
+
+
+def test_follow_up_card_counts_due_applications(app) -> None:
+    window = _Window({}, 0)
+    window.store._due = [{"id": 1}, {"id": 2}]
+    page = OverviewPage(window)
+    page.refresh()
+
+    assert page.values["nachfrage"].text() == "2"
+    assert CARD_FILLS["nachfrage"][0] in page.frames["nachfrage"].styleSheet()
+
+    window.store._due = []
+    page.refresh()
+    assert page.values["nachfrage"].text() == "0"
+    assert page.frames["nachfrage"].styleSheet() == ""
 
 
 def test_pulse_stops_when_unread_are_read(app) -> None:

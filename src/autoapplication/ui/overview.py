@@ -23,6 +23,7 @@ from .jobs import passende_jobs
 CARDS = (
     ("neu", "Neue Stellen", "jobs"),
     ("passend", "Passende Stellen", "jobs"),
+    ("nachfrage", "Nachfragen fällig", "applications"),
     ("entwurf", "Entwürfe", "applications"),
     ("wartet", "Wartet auf Antwort", "applications"),
     ("einladung", "Einladungen", "applications"),
@@ -37,6 +38,7 @@ CARDS = (
 CARD_FILLS = {
     "neu": ("#c8e9d2", "#8dcfa4", "#10261a"),
     "passend": ("#cfdffb", "#93b9ec", "#0e2140"),
+    "nachfrage": ("#f7dfec", "#d9a6c8", "#3d122c"),
     "entwurf": ("#e6e6e6", "#bfbfbf", "#1f1f1f"),
     "wartet": ("#fbeec2", "#e8cf7d", "#3d3200"),
     "einladung": ("#c6ecec", "#83d3d3", "#0d3030"),
@@ -48,6 +50,40 @@ CARD_FILLS = {
 PULSE_FILLS = {
     "antwort": ("#f3bcbc", "#dd8a8a"),
 }
+
+
+def run_report_parts(report: dict[str, Any]) -> list[str]:
+    """Zahlen des letzten Laufs als kurze Stuecke; Nullen fallen weg."""
+    if not report:
+        return []
+    parts: list[str] = []
+    for key, label in (
+        ("found", "gefunden"),
+        ("new", "neu"),
+        ("matched", "passend"),
+        ("not_matching", "nicht passend"),
+    ):
+        try:
+            number = int(report.get(key) or 0)
+        except (TypeError, ValueError):
+            continue
+        if number:
+            parts.append(f"{number} {label}")
+    try:
+        errors = len(report.get("errors") or [])
+    except TypeError:
+        errors = 0
+    if errors:
+        parts.append(f"{errors} Fehler")
+    return parts
+
+
+def run_report_time(report: dict[str, Any]) -> str:
+    """Uhrzeit des Laufs aus dem ISO-Zeitpunkt, sofern vorhanden."""
+    at = str(report.get("at") or "")
+    if len(at) >= 16 and at[10] == "T":
+        return at[11:16]
+    return ""
 
 
 def _blend(first: str, second: str, share: float) -> str:
@@ -145,6 +181,9 @@ class OverviewPage(QWidget):
             elif key == "passend":
                 # Gleiche Stelle, Filter «Passend», ohne die Ausblendungen.
                 frame.clicked.connect(self.window.show_passend_jobs)
+            elif key == "nachfrage":
+                # Nur die fälligen Nachfragen: die Zahl der Kachel ist die Liste.
+                frame.clicked.connect(self.window.show_follow_ups)
             elif key == "entwurf":
                 # Nur die Entwürfe: die Zahl der Kachel ist die Liste.
                 frame.clicked.connect(self.window.show_draft_applications)
@@ -221,7 +260,14 @@ class OverviewPage(QWidget):
         # «Passend» folgt der Trefferquote - dieselbe Regel wie die Liste unter
         # dem Filter «Passend»; der gespeicherte Status allein zählt nicht.
         passend = len(passende_jobs(store.list_jobs(), self.window.settings))
+        # «Nachfragen fällig» zählt dieselben Bewerbungen, die der Punkt in
+        # «Bewerbungen» zeigt: Frist ab Versand bzw. ab der letzten Antwort.
+        days = int(
+            self.window.settings.number("automation.follow_up_days", 14) or 14
+        )
+        due = len(store.due_follow_ups(days))
         self.values["neu"].setText(str(newest))
+        self.values["nachfrage"].setText(str(due))
         self.values["passend"].setText(str(passend))
         self.values["entwurf"].setText(str(applications.get("entwurf", 0)))
         self.values["wartet"].setText(str(waiting))
@@ -233,6 +279,7 @@ class OverviewPage(QWidget):
         self.values["antwort"].setText(str(unread))
         self._fill_card("neu", newest)
         self._fill_card("passend", passend)
+        self._fill_card("nachfrage", due)
         self._fill_card("entwurf", int(applications.get("entwurf", 0)))
         self._fill_card("wartet", waiting)
         self._fill_card("einladung", int(einladungen))
@@ -248,6 +295,7 @@ class OverviewPage(QWidget):
         daily = self.window.settings.text("automation.daily_time", "07:30")
         upcoming = next_run_at(daily)
         last = self.window.store.meta_get("letzter_lauf", "")
+        report = self.window.store.run_report()
         parts = []
         if not self.window.settings.flag("search.api_enabled", False):
             parts.append("Stellen-API ausgeschaltet (Einstellungen > Suche)")
@@ -256,7 +304,12 @@ class OverviewPage(QWidget):
                 f"Nächster automatischer Lauf: {upcoming.strftime('%d.%m.%Y %H:%M')}"
             )
         if last:
-            parts.append(f"Letzte Suche: {format_date(last)}")
+            stamp = format_date(last)
+            clock = run_report_time(report)
+            if clock:
+                stamp = f"{stamp} {clock}"
+            parts.append(f"Letzte Suche: {stamp}")
+            parts.extend(run_report_parts(report))
         self.next_label.setText(" · ".join(parts))
 
         self.events.clear()

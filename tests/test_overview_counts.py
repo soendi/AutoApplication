@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -108,6 +109,13 @@ class _Window:
         assert self.applications is not None
         self.applications.show_statuses({"gesendet", "nachgefasst", "info"})
 
+    def show_follow_ups(self) -> None:
+        self.calls.append("nachfrage")
+        if self.applications is not None and hasattr(
+            self.applications, "show_follow_ups"
+        ):
+            self.applications.show_follow_ups()
+
     def show_page(self, name: str) -> None:
         self.calls.append(name)
 
@@ -124,7 +132,7 @@ def _store(tmp_path: Path) -> Store:
         ("2", "passend"),
         ("3", "beworben"),
         ("4", "ignoriert"),
-        ("5", "allgemein"),
+        ("5", "ohne_passung"),
         ("6", "neu"),
     ):
         store.upsert_job(
@@ -218,6 +226,34 @@ def test_card_shows_its_rows_even_after_a_status_was_unchecked(app, tmp_path) ->
     assert sum(_shown_statuses(window).values()) == int(
         overview.values["wartet"].text()
     ) == 3
+
+
+def test_follow_up_card_counts_due_applications(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    store = window.store
+    overview.refresh()
+    before = {
+        key: overview.values[key].text()
+        for key in ("neu", "passend", "entwurf", "wartet", "einladung", "zusage", "antwort")
+    }
+    sent = next(
+        item for item in store.list_applications() if item["status"] == "gesendet"
+    )
+    old = (date.today() - timedelta(days=30)).isoformat() + "T08:00:00+00:00"
+    store.update_application(int(sent["id"]), sent_at=old)
+    overview.refresh()
+
+    # Die neue Kachel zählt genau die fälligen Nachfragen ...
+    assert int(overview.values["nachfrage"].text()) == len(store.due_follow_ups(14))
+    assert int(overview.values["nachfrage"].text()) == 1
+    # ... und ändert keine der anderen Zahlen.
+    assert {
+        key: overview.values[key].text()
+        for key in before
+    } == before
+
+    overview.frames["nachfrage"].clicked.emit()
+    assert window.calls[-1] == "nachfrage"
 
 
 def test_new_card_shrinks_after_a_job_is_handled(app, tmp_path) -> None:

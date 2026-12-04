@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from autoapplication.core.matching import (
+    fit_status,
     matching_terms,
     personal_fit,
     personal_fit_detail,
@@ -19,6 +20,27 @@ def _job(**overrides) -> dict:
     }
     values.update(overrides)
     return values
+
+
+def test_fit_status_is_the_one_threshold_rule() -> None:
+    # Dieselbe Einordnung fuer Suchlauf, Ablage und Oberflaeche.
+    assert fit_status(50, 50) == "passend"
+    assert fit_status(49, 50) == "ohne_passung"
+    assert fit_status(0, 50) == "ohne_passung"
+    assert fit_status(100, 50) == "passend"
+    assert fit_status(None, 50) == "neu"
+
+
+def test_fit_cache_keeps_jobs_with_different_fields_apart() -> None:
+    # Zwei Anzeigen mit gleichem Titel und Ort, aber anderem Fundort des
+    # Stichworts: der Zwischenspeicher darf sie nicht verwechseln.
+    title_hit = _job(title="Zollsachbearbeiter", description="", keywords="")
+    keyword_hit = _job(
+        title="Sachbearbeiter", description="", keywords='["Zoll"]'
+    )
+    assert personal_fit(title_hit, ["Zoll"], []) == 100
+    assert personal_fit(keyword_hit, ["Zoll"], []) == 75
+    assert personal_fit(title_hit, ["Zoll"], []) == 100
 
 
 def test_personal_match_separates_interests_and_skills() -> None:

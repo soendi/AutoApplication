@@ -1,4 +1,4 @@
-# AutoApplication 1.0.63
+# AutoApplication 1.0.64
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -24,9 +24,9 @@ stillen Updates.
    vorkommen.    Beispiel: „Spedition“ und „Disposition“ ergeben die
    Speditionsvorlage; „Sachbearbeitung“ und „Kundendienst“ die Vorlage
    „Administration und Sachbearbeitung“. Reicht die Passung nicht, greift die
-   **Allgemeine Vorlage**; so entsteht für jede Stelle ein Anschreiben. Solche
-   Stellen erhalten den Status **Allgemein**, damit **Passend** nur echte
-   Treffer zeigt. Passende Stellen werden nur vorgemerkt.
+   **Allgemeine Vorlage**; so entsteht für jede Stelle ein Anschreiben. Jede
+   Stelle ist danach entweder **passend** oder **nicht passend** – je nach
+   Trefferquote. Passende Stellen werden nur vorgemerkt.
 4. **Entwurf auf Klick.** Erst wenn du eine Stelle in der Liste auswählst und
    **„E-Mail vorbereiten“** wählst, schreibt die KI eine kurze Mail und ein
    Anschreiben. Die Mail bleibt kurz und knackig: sie nennt die Stelle und
@@ -52,7 +52,12 @@ stillen Updates.
    ersten; Logos, Icons und SVG-Dateien werden an Adresse und Bildbeschreibung
    erkannt und übersprungen. Fehlt danach immer noch etwas, fragt vor dem
    Entwurf ein Fenster nach E-Mail-Adresse und Ansprechperson. Der Entwurf
-   landet in Outlook oder Gmail und wird von Hand gesendet.
+   landet in Outlook oder Gmail und wird von Hand gesendet. Gibt es für dieselbe
+   Stelle – gleiche Firma und gleicher Titel – schon eine Bewerbung, etwa weil
+   die Anzeige zusätzlich auf der Firmenseite steht, fragt das Programm vorher
+   nach. Fehlt der Entwurf im Mailkonto, bleibt die Bewerbung unter
+   **Bewerbungen** bestehen und lässt sich mit **Entwurf erneut anlegen**
+   nachholen, ohne eine zweite Bewerbung zu erzeugen.
 5. **Versand erkennen.** Nur eine Mail im Ordner „Gesendet“ (die letzten 100)
    gilt als verschickt; dann stehen Versanddatum und Uhrzeit in der
    Bewerbungstabelle. Ein verschwundener Entwurf allein genügt nicht.
@@ -85,14 +90,20 @@ stillen Updates.
    wieder in der Stellenliste – unter **Passend** oder **Nicht passend**, je
    nach Trefferquote. So lässt sie sich erneut bewerben.
 7. **Nachfassen.** Ohne Antwort nach 14 Tagen zeigt die Übersicht die
-   Bewerbung als fällig; auf Klick entsteht die Nachfrage nach Vorlage – einmal
-   je Bewerbung. Vor dem Entwurf erscheint dasselbe Prüffenster wie bei der
+   Bewerbung als fällig; die Kachel **Nachfragen fällig** nennt die Zahl und
+   öffnet die gefilterte Liste in **Bewerbungen**. Auf Klick entsteht die
+   Nachfrage nach Vorlage – einmal je Bewerbung. Vor dem Entwurf erscheint dasselbe Prüffenster wie bei der
    Bewerbung: Empfänger, Anrede, Betreff und Text sind änderbar, der Knopf
    „Rechtschreibprüfung“ prüft den Text auf Wunsch, und erst mit „Entwurf
    erstellen“ entsteht die Mail im Mailkonto. Die Kennung der Bewerbung steht auch in der
    Nachfrage: Erst wenn die Nachfrage im Ordner „Gesendet“ liegt, vermerkt die
    Fünf-Minuten-Prüfung sie als verschickt; im Tab **Bewerbungen** stehen dann
    Versanddatum und Uhrzeit in der Spalte „Fällig“.
+
+Unter den Kacheln nennt die Übersicht das Ergebnis des letzten Laufs
+(gefunden, neu, passend, nicht passend, Fehler) mit Datum und Uhrzeit. Die
+Zahlen stammen aus dem Lauf selbst, nicht aus dem letzten Fund: findet ein
+Lauf nichts, steht die Kachel **Neue Stellen** bei 0.
 
 ## Stellenliste
 
@@ -115,17 +126,19 @@ deckt Ihre Interessen und Fähigkeiten ab – ihre Trefferquote erreicht
 mindestens den Wert aus **Einstellungen → Bewerbungen → Mindestens
 Trefferquote** (Standard 50 %). Die Briefvorlage ist davon unabhängig; sie
 bestimmt nur den Text des Anschreibens. Erreicht eine Stelle die Quote nicht,
-steht dort **Allgemein**; ist gar keine Vorlage passend, **Ohne Passung**.
-Ändern Sie Profil oder Schwelle, werden die gespeicherten Zeilen beim nächsten
-Start einmal neu bewertet. Ohne Stichworte im Profil gilt weiter die
-Vorlagenpassung. Der Punkt **Neu** zeigt nur die Anzeigen, die zuletzt dazugekommen
-sind – also alles, was der jüngste Suchlauf neu gefunden hat, auch wenn es
-inzwischen schon als passend oder allgemein abgelegt ist. Ältere Zeilen
+steht dort **Nicht passend**; eine eigene Einteilung «Allgemein» gibt es
+nicht mehr. Ändern Sie Profil oder Schwelle, werden die gespeicherten Zeilen
+beim nächsten Start einmal neu bewertet. Ohne Stichworte im Profil gilt
+weiter die Vorlagenpassung. Der Punkt **Neu** zeigt nur die offenen Anzeigen,
+die zuletzt dazugekommen sind – also alles, was der jüngste Suchlauf neu
+gefunden hat, egal ob passend oder nicht passend eingeteilt; die Kachel
+**Neue Stellen** zählt dieselbe Zahl. Wird eine dieser Stellen beworben,
+ignoriert oder archiviert, verlässt sie auch diese Zahl. Ältere Zeilen
 bleiben unter **Alle** sichtbar. Die Punkte **Passend** und **Nicht passend**
 teilen die Liste nach der Trefferquote und nennen die Schwelle aus den
 Einstellungen: bei 15 % heisst der eine **Passend (15%+)**, der andere
 **Nicht passend (-14%)**. **Passend** zeigt alle Anzeigen ab der Schwelle –
-auch solche, deren gespeicherter Status «Allgemein» oder «Ohne Passung» ist –,
+auch solche, deren gespeicherter Status «Nicht passend» ist –,
 **Nicht passend** alles darunter, von 0 % bis 14 %. Zusammen mit den
 beworbenen und zugesagten Stellen ergeben die beiden Punkte die Zahl unter
 **Alle**; nur Anzeigen ganz ohne Trefferquote stehen allein dort. Eine Stelle,
@@ -202,7 +215,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.63-Setup.exe` von der
+`AutoApplication-1.0.64-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

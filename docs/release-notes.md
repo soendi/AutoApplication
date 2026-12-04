@@ -1,3 +1,33 @@
+## AutoApplication 1.0.64
+
+### Geändert
+
+- **«Neu» zählt jetzt wirklich den letzten Lauf.** Die Kachel und die Liste
+  unter «Neu» nehmen den Zeitpunkt des letzten Suchlaufs statt des jüngsten
+  Fundes. Ein Lauf ohne neue Anzeigen stellt die Zahl auf 0, statt die Funde
+  des vorherigen Laufs weiterzuzählen.
+- **Nur noch passend oder nicht passend.** Die Einteilung «Allgemein» ist
+  entfernt; der gespeicherte Status heisst überall **Nicht passend**, auch im
+  Mauszeiger über der Spalte «Briefvorlage». Beim Neubewerten nach einer
+  Änderung von Profil oder Trefferquote werden auch nicht passende Stellen
+  wieder passend, sobald sie die Schwelle erreichen.
+- **Ergebnis des letzten Laufs in der Übersicht.** Unter den Kacheln stehen
+  gefunden, neu, passend und nicht passend samt Uhrzeit; Fehler werden
+  mitgezählt.
+- **Kachel «Nachfragen fällig».** Sie nennt die Zahl der Bewerbungen, deren
+  Nachfrist abgelaufen ist, und öffnet genau diese Zeilen in «Bewerbungen».
+- **Kachel-Auswahl ist sichtbar.** Eine aus der Übersicht gewählte Auswahl
+  steht als «Kachel: … ×» über den Bewerbungen und lässt sich dort mit einem
+  Klick aufheben; die Häkchen bleiben unverändert.
+- **Trefferquote wird einmal berechnet.** Stellenliste und Übersicht teilen
+  sich das Ergebnis; die Liste bleibt auch bei vielen Anzeigen flüssig.
+- **Keine Doppelbewerbungen.** Steht dieselbe Stelle (Firma und Titel) schon
+  als Bewerbung in der Ablage – etwa über eine zweite Anzeige –, fragt das
+  Programm vor dem Anschreiben nach.
+- **Entwurf nachholen.** Scheitert der Entwurf im Mailkonto, bleibt die
+  Bewerbung in der Ablage; «Entwurf erneut anlegen» holt ihn nach, ohne die
+  Bewerbung zu doppeln.
+
 ## AutoApplication 1.0.63
 
 ### Geändert

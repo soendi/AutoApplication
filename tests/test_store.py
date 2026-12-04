@@ -480,6 +480,28 @@ def test_newest_job_count_drops_handled_jobs(tmp_path) -> None:
     assert store.newest_job_count() == 1
 
 
+def test_run_report_roundtrips(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    assert store.run_report() == {}
+    store.meta_set("letzter_lauf_bericht", '{"found": 3, "new": 1}')
+    assert store.run_report()["found"] == 3
+    # Kaputter Inhalt darf die Uebersicht nicht sprengen.
+    store.meta_set("letzter_lauf_bericht", "kaputt")
+    assert store.run_report() == {}
+
+
+def test_newest_job_count_follows_the_last_run(tmp_path) -> None:
+    # Gezaehlt wird der letzte Lauf, nicht der letzte Fund: findet ein Lauf
+    # nichts, steht die Kachel bei 0 statt bei der alten Zahl.
+    store = Store(tmp_path / "daten.db")
+    store.upsert_job(_job("1"), now="2026-11-19T08:00:00+00:00")
+    assert store.newest_job_count() == 1
+
+    store.meta_set("letzter_lauf", "2026-11-20T07:30:00+00:00")
+    assert store.newest_job_stamp() == "2026-11-20T07:30:00+00:00"
+    assert store.newest_job_count() == 0
+
+
 def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
     # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: offene Funde
     # des Laufs, ohne die bereits bearbeiteten Anzeigen.

@@ -673,6 +673,44 @@ def term_clusters(terms: Iterable[str]) -> list[list[str]]:
     return list(groups.values())
 
 
+# Trefferquote je Stelle und Regel einmal berechnen: die Stellenliste rechnet
+# bei jedem Tastendruck, die Uebersicht parallel. Der Schluessel enthaelt den
+# Anzeigentext und die Stichworte, damit eine geaenderte Anzeige oder ein
+# geaendertes Profil nie einen alten Wert bekommt.
+_FIT_CACHE: dict[tuple[Any, ...], tuple[int | None, int, int, int, int]] = {}
+_FIT_CACHE_LIMIT = 4096
+
+
+def _fit_cache_key(
+    job: dict[str, Any],
+    interests: list[str],
+    skills: list[str],
+    core_interests: list[str],
+    core_skills: list[str],
+) -> tuple[Any, ...]:
+    # Jedes Feld einzeln: Beschreibung und Portal-Stichworte wiegen
+    # verschieden, duerfen also nicht im selben Text zusammenfallen.
+    return (
+        str(job.get("id") or ""),
+        *(normalize(str(job.get(field) or "")) for field in FIELD_WEIGHTS),
+        tuple(normalize(term) for term in interests),
+        tuple(normalize(term) for term in skills),
+        tuple(normalize(term) for term in core_interests),
+        tuple(normalize(term) for term in core_skills),
+    )
+
+
+def fit_status(percent: int | None, min_percent: int) -> str:
+    """Einzige Einordnung einer Anzeige: «passend» oder «ohne_passung».
+
+    Ohne Trefferquote (Profil ohne Stichworte) gibt es keine Aussage; dann
+    bleibt die Stelle «neu» und steht nur unter «Alle».
+    """
+    if percent is None:
+        return "neu"
+    return "passend" if int(percent) >= int(min_percent) else "ohne_passung"
+
+
 def personal_fit_detail(
     job: dict[str, Any],
     interests: Iterable[str],
@@ -694,6 +732,10 @@ def personal_fit_detail(
         list(core_interests) if core_interests is not None else core_terms(interests)
     )
     core_skills = list(core_skills) if core_skills is not None else core_terms(skills)
+    key = _fit_cache_key(job, interests, skills, core_interests, core_skills)
+    cached = _FIT_CACHE.get(key)
+    if cached is not None:
+        return cached
     interest_groups = term_clusters(core_interests[:CORE_LIMIT])
     skill_groups = term_clusters(core_skills[:CORE_LIMIT])
 
@@ -744,16 +786,27 @@ def personal_fit_detail(
             )
         )
     if not shares:
-        return None, interest_hits, len(interest_groups), skill_hits, len(skill_groups)
-    weight = sum(share for share, _ in shares)
-    value = sum(share * hit for share, hit in shares) / weight
-    return (
-        round(100 * value),
-        interest_hits,
-        len(interest_groups),
-        skill_hits,
-        len(skill_groups),
-    )
+        result: tuple[int | None, int, int, int, int] = (
+            None,
+            interest_hits,
+            len(interest_groups),
+            skill_hits,
+            len(skill_groups),
+        )
+    else:
+        weight = sum(share for share, _ in shares)
+        value = sum(share * hit for share, hit in shares) / weight
+        result = (
+            round(100 * value),
+            interest_hits,
+            len(interest_groups),
+            skill_hits,
+            len(skill_groups),
+        )
+    if len(_FIT_CACHE) >= _FIT_CACHE_LIMIT:
+        _FIT_CACHE.clear()
+    _FIT_CACHE[key] = result
+    return result
 
 
 def personal_fit(

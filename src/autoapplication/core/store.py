@@ -276,6 +276,11 @@ class Store:
             db.execute("ALTER TABLE replies ADD COLUMN body TEXT NOT NULL DEFAULT ''")
         if "seen" not in reply_columns:
             db.execute("ALTER TABLE replies ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
+        # «Allgemein» gibt es nicht mehr: eine Stelle ist entweder passend
+        # oder nicht passend. Alte Zeilen wandern einmal zu «Nicht passend».
+        db.execute(
+            "UPDATE jobs SET status = 'ohne_passung' WHERE status = 'allgemein'"
+        )
         if "reply_kind" in app_columns:
             # Frueher blieb eine blosse Antwort ohne eigenen Status; der Filter
             # «Antwort» lief deshalb ins Leere. Alte Bewerbungen nachziehen.
@@ -481,18 +486,41 @@ class Store:
             return self._rows(db.execute(query, values))
 
     def newest_job_stamp(self) -> str:
-        """Zeitpunkt, zu dem die zuletzt hinzugekommenen Stellen gefunden wurden."""
+        """Zeitpunkt des letzten Suchlaufs - nicht des letzten Fundes.
+
+        Die Kachel «Neu» und ihre Liste zeigen damit die Funde des letzten
+        Laufs. Hat der Lauf nichts gefunden, bleibt die Zahl bei 0, statt die
+        Funde des vorherigen Laufs weiterzuzaehlen. Ablagen ohne Laufvermerk
+        (etwa aus einer frueheren Fassung) fallen auf den juengsten Zugang
+        zurueck.
+        """
+        stamp = self.meta_get("letzter_lauf", "")
+        if stamp:
+            return stamp
         with self._db() as db:
             row = db.execute(
                 "SELECT MAX(first_seen) AS stamp FROM jobs"
             ).fetchone()
         return str((row["stamp"] if row else "") or "")
 
+    def run_report(self) -> dict[str, Any]:
+        """Bericht des letzten Suchlaufs; leer, wenn noch keiner lief."""
+        import json
+
+        raw = self.meta_get("letzter_lauf_bericht", "")
+        if not raw:
+            return {}
+        try:
+            value = json.loads(raw)
+        except ValueError:
+            return {}
+        return value if isinstance(value, dict) else {}
+
     def newest_job_count(self) -> int:
         """Wie viele offene Stellen der jüngste Zugang (letzter Suchlauf) hat.
 
         Gezählt wird alles, was dieser Lauf neu eingetragen hat - egal ob
-        «passend» oder «ohne Passung». Sobald eine dieser Stellen beworben,
+        «passend» oder «Nicht passend». Sobald eine dieser Stellen beworben,
         ignoriert oder archiviert wird, verlässt sie die Zahl; sie steht dann
         nur noch unter «Alle» und in ihrer eigenen Ansicht.
         """
@@ -508,18 +536,6 @@ class Store:
                 (stamp, *hidden),
             ).fetchone()
         return int((row["anzahl"] if row else 0) or 0)
-
-    def reclassify_general_jobs(self, template_id: str) -> int:
-        """Stellen der Allgemeinen Vorlage aus «passend» herausziehen."""
-        if not template_id:
-            return 0
-        with self._db() as db:
-            cursor = db.execute(
-                "UPDATE jobs SET status = 'allgemein' "
-                "WHERE status = 'passend' AND template_id = ?",
-                (template_id,),
-            )
-            return int(cursor.rowcount or 0)
 
     def job_counts(self) -> dict[str, int]:
         with self._db() as db:

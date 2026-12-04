@@ -122,8 +122,8 @@ def test_passend_und_nicht_passend_decken_alle_stellen_ab() -> None:
     rows = [
         ("passend", 80),
         ("passend", 100),
-        ("allgemein", 10),
-        ("allgemein", 49),
+        ("ohne_passung", 10),
+        ("ohne_passung", 49),
         ("neu", 0),
         ("ohne_passung", 64),
         ("ignoriert", 5),

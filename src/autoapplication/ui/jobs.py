@@ -25,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.matching import (
+    fit_status as fit_status_for,
     personal_fit_detail,
     personal_match,
     priority_key,
@@ -37,9 +38,8 @@ from .theme import FIT_LABELS, fit_level
 
 STATUS_LABELS = {
     "neu": "Neu",
-    "ohne_passung": "Ohne Passung",
+    "ohne_passung": "Nicht passend",
     "passend": "Passend",
-    "allgemein": "Allgemein",
     "beworben": "Beworben",
     "ignoriert": "Ignoriert",
     "archiviert": "Archiviert",
@@ -69,17 +69,17 @@ def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
     """
     if percent is None:
         return False
-    if status == "passend":
-        return percent >= min_percent
-    if status == "nicht_passend":
-        return percent < min_percent
-    return True
+    if status not in {"passend", "nicht_passend"}:
+        return True
+    # Dieselbe Einordnung wie im Suchlauf und in der Ablage.
+    reached = fit_status_for(percent, min_percent) == "passend"
+    return reached if status == "passend" else not reached
 
 
 def job_status_fits(status: str | None, view: str) -> bool:
     """Gehört die Stelle laut gespeicherter Einteilung in diese Ansicht?
 
-    Eine vom Suchlauf als «passend» oder «ohne Passung» abgelegte Stelle bleibt
+    Eine vom Suchlauf als «passend» oder «Nicht passend» abgelegte Stelle bleibt
     dort sichtbar, auch wenn die persönliche Trefferquote nichts hergibt (etwa
     wenn im Profil keine Stichworte stehen).
     """
@@ -288,9 +288,6 @@ class JobsPage(QWidget):
                     "Bewerbungen).",
                     Qt.ItemDataRole.ToolTipRole,
                 )
-                continue
-            if key == "allgemein":
-                # Kein eigener Punkt mehr im Filter; «Alle» zeigt die Zeilen.
                 continue
             self.status.addItem(label, key)
             if key == "neu":
@@ -535,9 +532,9 @@ class JobsPage(QWidget):
     def refresh(self) -> None:
         self._show_fit_threshold()
         status = self.status.currentData() or None
-        # «Neu» meint die zuletzt hinzugekommenen Anzeigen: alles, was der
-        # jüngste Suchlauf gefunden hat - auch wenn die Stelle inzwischen
-        # schon als passend oder allgemein abgelegt wurde.
+        # «Neu» meint die zuletzt hinzugekommenen, noch offenen Anzeigen: alles,
+        # was der jüngste Suchlauf gefunden hat, egal ob passend oder nicht
+        # passend eingeteilt.
         newest = self.window.store.newest_job_stamp() if status == "neu" else ""
         jobs = self.window.store.list_jobs(
             status=(
