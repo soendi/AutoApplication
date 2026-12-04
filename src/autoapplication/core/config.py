@@ -28,7 +28,6 @@ DEFAULTS: dict[str, Any] = {
         "telefon": "",
         "email": "",
         "erfahrung_jahre": "über zwanzig",
-        "erfahrung_spedition": "fast neunzehn",
         "werdegang": (
             "seit 07/2026: Techniker, Keller & Dürr Kassensysteme AG – Installation, "
             "Konfiguration und Betreuung von Kassensystemen (POS), Fernwartung, "

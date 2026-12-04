@@ -809,8 +809,6 @@ class AiClient:
             f"Beilagen: {attachments or '-'}\n"
             f"Wohnort: {profile.get('wohnort') or '-'}\n"
             f"Erfahrung gesamt: {profile.get('erfahrung_jahre') or '-'}\n"
-            f"Erfahrung in Spedition und Export: "
-            f"{profile.get('erfahrung_spedition') or '-'}\n"
             f"Verfuegbar: {profile.get('verfuegbar') or '-'}\n"
             f"Faehigkeiten: {', '.join(self.settings.skills()) or '-'}\n"
             f"Interessen: {', '.join(self.settings.interests()) or '-'}\n"

@@ -8,6 +8,7 @@ from autoapplication.core.text import (
     contact_person,
     person_name,
     strip_html,
+    werdegang_values,
 )
 
 
@@ -91,6 +92,28 @@ def test_clean_email_removes_mailto_and_spaces() -> None:
     assert clean_email("Kontakt: dominik.kung@hilti.com") == "dominik.kung@hilti.com"
     assert clean_email("keine Adresse") == ""
     assert clean_email("") == ""
+
+
+def test_werdegang_values_for_templates() -> None:
+    values = werdegang_values(
+        {
+            "werdegang": (
+                "seit 07/2026: Techniker, Muster AG – Installation und Betreuung\n"
+                "2014–2026: Shipping Officer, Beispiel AG – Versand"
+            )
+        }
+    )
+    assert values["letzte_stelle"].startswith("seit 07/2026: Techniker")
+    # Im Satz steht die Station ohne Aufgaben und ohne Doppelpunkt nach dem Jahr.
+    assert values["stationen"] == (
+        "seit 07/2026 Techniker, Muster AG; 2014–2026 Shipping Officer, Beispiel AG"
+    )
+    assert values["werdegang"].count("\n") == 1
+    assert werdegang_values({}) == {
+        "werdegang": "",
+        "stationen": "",
+        "letzte_stelle": "",
+    }
 
 
 def test_clean_email_removes_encoded_spaces() -> None:

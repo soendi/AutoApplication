@@ -50,7 +50,7 @@ class TemplatesPage(QWidget):
             "markierte Auffangvorlage. Platzhalter: {anrede} (Herr/Frau mit Nachname, sonst "
             "allgemein), {ansprechperson}, {titel}, {firma}, {ort}, {pensum}, "
             "{stellen_id}, {vorname}, {nachname}, {erfahrung}, "
-            "{erfahrung_spedition}, {verfuegbar}."
+            "{stationen}, {werdegang}, {letzte_stelle}, {verfuegbar}."
         )
         hint.setWordWrap(True)
         hint.setObjectName("Hint")

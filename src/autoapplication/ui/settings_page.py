@@ -5,7 +5,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -54,6 +54,18 @@ AI_PROVIDERS = (
 
 def _model_count(count: int) -> str:
     return f"{count} Modell" if count == 1 else f"{count} Modelle"
+
+
+def _lines(field: QPlainTextEdit, count: int) -> None:
+    """Mehrzeiliges Feld auf eine feste Zeilenzahl bringen.
+
+    So sind alle mehrzeiligen Felder gleich hoch, und die Beschriftung kann
+    auf derselben Zeile stehen wie der erste Text.
+    """
+    metrics = field.fontMetrics()
+    field.setFixedHeight(
+        metrics.lineSpacing() * count + 2 * field.frameWidth() + 8
+    )
 
 
 def _ai_check(client: AiClient) -> dict[str, Any]:
@@ -107,6 +119,15 @@ class SettingsPage(QWidget):
         # ------------------------------------------------------------------
         person = QGroupBox("Person")
         person_form = QFormLayout(person)
+        # Beschriftung links, Feld direkt daneben - auch bei mehrzeiligen
+        # Feldern. Sonst rutscht das Feld unter die Beschriftung.
+        person_form.setRowWrapPolicy(QFormLayout.RowWrapPolicy.DontWrapRows)
+        person_form.setFieldGrowthPolicy(
+            QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow
+        )
+        person_form.setLabelAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         self.vorname = QLineEdit()
         self.nachname = QLineEdit()
         self.strasse = QLineEdit()
@@ -118,31 +139,50 @@ class SettingsPage(QWidget):
         self.erfahrung.setPlaceholderText("z. B. über zwanzig")
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
-        # Eine Zeile wie die übrigen Felder: Titel links, Feld daneben, der
-        # Knopf direkt dahinter. Stichworte mit Komma getrennt.
-        self.interessen = QLineEdit()
+        # Mehrzeilige Felder: Beschriftung links, drei Zeilen Text daneben;
+        # Stichworte mit Komma getrennt.
+        self.interessen = QPlainTextEdit()
         self.interessen.setPlaceholderText(
             "Stichworte, z. B. Logistik, Nachhaltigkeit, Kundenkontakt"
         )
-        self.faehigkeiten = QLineEdit()
+        self.faehigkeiten = QPlainTextEdit()
         self.faehigkeiten.setPlaceholderText(
             "Stichworte, z. B. Disposition, SAP, Staplerschein"
         )
         self.kern_interessen = QPlainTextEdit()
-        self.kern_interessen.setFixedHeight(44)
         self.kern_interessen.setPlaceholderText(
             "Nur diese zählen für die Quote – leer = die ersten 8 Interessen"
         )
         self.kern_faehigkeiten = QPlainTextEdit()
-        self.kern_faehigkeiten.setFixedHeight(44)
         self.kern_faehigkeiten.setPlaceholderText(
             "Nur diese zählen für die Quote – leer = die ersten 8 Fähigkeiten"
         )
         self.werdegang = QPlainTextEdit()
-        self.werdegang.setFixedHeight(120)
         self.werdegang.setPlaceholderText(
             "Eine Station pro Zeile: Zeitraum: Funktion, Firma – Aufgaben"
         )
+        for field in (
+            self.interessen,
+            self.faehigkeiten,
+            self.kern_interessen,
+            self.kern_faehigkeiten,
+        ):
+            _lines(field, 3)
+        _lines(self.werdegang, 6)
+        # Alle einzeiligen Felder so hoch wie das erste (Vorname).
+        line_height = self.vorname.sizeHint().height()
+        for field in (
+            self.vorname,
+            self.nachname,
+            self.strasse,
+            self.plz,
+            self.wohnort,
+            self.telefon,
+            self.email,
+            self.erfahrung,
+            self.verfuegbar,
+        ):
+            field.setFixedHeight(line_height)
         # Kurze Beschriftung: Ein langer Knopf wuerde die Felder schmal druecken.
         self.interessen_button = QPushButton("KI-Synonyme")
         self.faehigkeiten_button = QPushButton("KI-Synonyme")
@@ -181,15 +221,23 @@ class SettingsPage(QWidget):
             ("Kern-Fähigkeiten (Quote)", self.kern_faehigkeiten, None),
             ("Werdegang (Stationen)", self.werdegang, None),
         ):
-            if button is None:
-                person_form.addRow(label, field)
+            row: QWidget = field
+            if button is not None:
+                row = QWidget()
+                row_layout = QHBoxLayout(row)
+                row_layout.setContentsMargins(0, 0, 0, 0)
+                row_layout.setSpacing(6)
+                row_layout.addWidget(field, 1)
+                row_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
+            if isinstance(field, QPlainTextEdit):
+                # Beschriftung oben links, das Feld beginnt auf derselben Zeile.
+                caption = QLabel(label)
+                caption.setAlignment(
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+                )
+                caption.setBuddy(field)
+                person_form.addRow(caption, row)
                 continue
-            row = QWidget()
-            row_layout = QHBoxLayout(row)
-            row_layout.setContentsMargins(0, 0, 0, 0)
-            row_layout.setSpacing(6)
-            row_layout.addWidget(field, 1)
-            row_layout.addWidget(button, 0)
             person_form.addRow(label, row)
         person_hint = QLabel(
             "Interessen und Fähigkeiten werden getrennt gespeichert und müssen "
@@ -663,8 +711,8 @@ class SettingsPage(QWidget):
         self.email.setText(settings.text("profile.email"))
         self.erfahrung.setText(settings.text("profile.erfahrung_jahre"))
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
-        self.interessen.setText(", ".join(settings.interests()))
-        self.faehigkeiten.setText(", ".join(settings.skills()))
+        self.interessen.setPlainText(", ".join(settings.interests()))
+        self.faehigkeiten.setPlainText(", ".join(settings.skills()))
         stored = settings.get("profile.interessen_kern", [])
         self.kern_interessen.setPlainText(
             ", ".join(stored) if isinstance(stored, list) else str(stored or "")
@@ -749,8 +797,10 @@ class SettingsPage(QWidget):
         settings.set("profile.email", self.email.text().strip())
         settings.set("profile.erfahrung_jahre", self.erfahrung.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
-        settings.set("profile.interessen", _split_terms(self.interessen.text()))
-        settings.set("profile.faehigkeiten", _split_terms(self.faehigkeiten.text()))
+        settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
+        settings.set(
+            "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())
+        )
         settings.set(
             "profile.interessen_kern",
             _split_terms(self.kern_interessen.toPlainText()),
@@ -881,10 +931,10 @@ class SettingsPage(QWidget):
         return AiClient(probe)
 
     def _add_synonyms(
-        self, field: QLineEdit, button: QPushButton, kind: str
+        self, field: QPlainTextEdit, button: QPushButton, kind: str
     ) -> None:
         """Die Stichwortliste per KI um verwandte Begriffe ergaenzen."""
-        terms = _split_terms(field.text())
+        terms = _split_terms(field.toPlainText())
         if not terms:
             QMessageBox.information(
                 self,
@@ -919,11 +969,11 @@ class SettingsPage(QWidget):
         task.start()
 
     def _synonyms_done(
-        self, result: Any, field: QLineEdit, button: QPushButton
+        self, result: Any, field: QPlainTextEdit, button: QPushButton
     ) -> None:
         button.setEnabled(True)
         found = result if isinstance(result, list) else []
-        existing = _split_terms(field.text())
+        existing = _split_terms(field.toPlainText())
         known = {term.casefold() for term in existing}
         added: list[str] = []
         for value in found:
@@ -943,7 +993,7 @@ class SettingsPage(QWidget):
                 "prüfen oder die Anfrage wiederholen.",
             )
             return
-        field.setText(", ".join(existing + added))
+        field.setPlainText(", ".join(existing + added))
         self.window.statusBar().showMessage(
             f"{len(added)} Synonyme ergänzt – mit «Speichern» übernehmen.", 8000
         )

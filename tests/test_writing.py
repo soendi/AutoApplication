@@ -121,7 +121,10 @@ def test_write_application_uses_ai(tmp_path) -> None:
         ),
     )
     template = load_defaults()[0]
-    written = client.write_application(template, PROFILE, _job(), JobDigest("Speditionskaufmann", "Disposition"))
+    profile = dict(PROFILE, werdegang="2014–2026: Shipping Officer, Escatec AG")
+    written = client.write_application(
+        template, profile, _job(), JobDigest("Speditionskaufmann", "Disposition")
+    )
     assert written is not None
     subject, body = written
     assert subject == "Bewerbung als Speditionskaufmann"
@@ -129,7 +132,8 @@ def test_write_application_uses_ai(tmp_path) -> None:
     prompt = calls[0][1]["messages"]
     assert "Faehigkeiten: Disposition, SAP" in prompt[1]["content"]
     assert "Werdegang (Stationen mit Zeitraum und Aufgabe)" in prompt[1]["content"]
-    assert "Keller & Dürr Kassensysteme AG" in prompt[1]["content"]
+    assert "Escatec AG" in prompt[1]["content"]
+    assert "Keller & Dürr" not in prompt[1]["content"]
     assert "Werdegang" in prompt[0]["content"]
 
 

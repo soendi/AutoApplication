@@ -1,4 +1,4 @@
-# AutoApplication 1.0.56
+# AutoApplication 1.0.57
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -202,7 +202,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.56-Setup.exe` von der
+`AutoApplication-1.0.57-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -252,10 +252,11 @@ ein Hinweis mit dem Grund.
 Das Feld **Werdegang** nimmt die Stationen auf, eine pro Zeile im Muster
 `Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für das
 Anschreiben und den Mailtext und darf Firmen, Jahre und Aufgaben nur von dort
-übernehmen. Ein weiteres Feld nennt die Erfahrung in Worten: **Jahre Erfahrung
-gesamt** (`{erfahrung}`, Standard `über zwanzig`). Der Platzhalter
-`{erfahrung_spedition}` behält seinen gespeicherten Wert (Standard `fast
-neunzehn`); ein eigenes Feld dafür gibt es nicht mehr.
+übernehmen. Die Vorlagen nennen keine Firmen mehr: sie setzen die Stationen
+aus diesem Feld ein (`{stationen}`, `{werdegang}`, `{letzte_stelle}`). Wer den
+Werdegang ändert, ändert damit auch jeden Brief. Ein weiteres Feld nennt die
+Erfahrung in Worten: **Jahre Erfahrung gesamt** (`{erfahrung}`, Standard
+`über zwanzig`).
 
 ### E-Mail-Anbindung
 
@@ -366,9 +367,9 @@ Zeilen mit `#` am Anfang sind nur Notizen. Platzhalter werden beim Erzeugen
 ersetzt: `{vorname}`, `{nachname}`, `{name}`, `{strasse}`, `{plz}`,
 `{wohnort}`, `{telefon}`, `{email}`, `{firma}`, `{firma_strasse}`,
 `{firma_plz_ort}` (z. B. „9436 Balgach“), `{ort}`, `{titel}`, `{betreff}`,
-`{datum}`, `{ort_datum}`, `{verfuegbar}`, `{erfahrung}`,
-`{erfahrung_spedition}` und `{text}` (der ganze Brieftext ab der Anrede, ohne
-Schlussformel). Mit `{fett}` am Zeilenanfang wird die Zeile fett, mit
+`{datum}`, `{ort_datum}`, `{verfuegbar}`, `{erfahrung}`, `{stationen}`,
+`{werdegang}`, `{letzte_stelle}` und `{text}` (der ganze Brieftext ab der
+Anrede, ohne Schlussformel). Mit `{fett}` am Zeilenanfang wird die Zeile fett, mit
 `{rechts}` am Zeilenanfang rechtsbündig gesetzt – so steht das Datum rechts.
 Steht `{rechts}` **mitten** in der Zeile, bleibt der vordere Teil links und der
 Rest steht rechts, etwa `{firma_plz_ort} {rechts} {ort_datum}`: PLZ und Ort
@@ -439,13 +440,13 @@ eine Nachfrage-Vorlage:
 | Marketing und Kommunikation | Marketing, Kommunikation, Social Media, Kampagne, Newsletter |
 | Allgemeine Bewerbung | keine – greift, wenn keine andere Vorlage passt |
 
-Die Texte sind auf den bisherigen Werdegang zugeschnitten (Spedition und
-Export, Kassensysteme und Technik, Kundenkontakt, Administration) und nennen
-konkrete Aufgaben statt allgemeiner Sätze. Wo eine Branche neu ist, sagt die
-Vorlage offen, was vorhanden ist, und bietet an, eine geforderte Ausbildung zu
-machen. Beim ersten Start nach einem Update werden mitgelieferte Vorlagen
-nachgezogen und neue ergänzt; eigene Vorlagen und selbst bearbeitete
-Standardvorlagen bleiben unverändert.
+Die Texte nennen keine Firmen und keine Jahre aus dem Lebenslauf mehr: an
+dieser Stelle setzen sie `{stationen}` ein, also die Stationen aus dem Feld
+**Werdegang**. So bleibt jeder Brief richtig, wenn sich der Werdegang ändert.
+Wo eine Branche neu ist, sagt die Vorlage offen, was vorhanden ist, und bietet
+an, eine geforderte Ausbildung zu machen. Beim ersten Start nach einem Update
+werden mitgelieferte Vorlagen nachgezogen und neue ergänzt; eigene Vorlagen
+bleiben unverändert.
 
 Platzhalter in Betreff und Text:
 
@@ -461,6 +462,9 @@ Platzhalter in Betreff und Text:
 | `{datum}` | heutiges Datum |
 | `{vorname}`, `{nachname}`, `{strasse}`, `{plz}`, `{wohnort}`, `{telefon}`, `{email}` | Angaben aus dem Profil |
 | `{erfahrung}` | Jahre Erfahrung aus dem Profil (Standard: `über zwanzig`) |
+| `{stationen}` | Werdegang-Stationen in einem Satz, mit «; » getrennt |
+| `{werdegang}` | Werdegang-Stationen untereinander, eine pro Zeile |
+| `{letzte_stelle}` | erste (aktuelle) Station aus dem Werdegang |
 | `{verfuegbar}` | Verfügbarkeit aus dem Profil |
 | `{interessen}`, `{faehigkeiten}` | Stichworte aus dem Profil |
 | `{bewerbungsdatum}`, `{tage}` | nur in der Nachfrage-Vorlage |

@@ -10,6 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import app_home
+from .text import werdegang_values
 
 log = logging.getLogger(__name__)
 
@@ -679,7 +680,7 @@ DEFAULT_LETTER_TEMPLATE = """# AutoApplication — Anschreiben-Vorlage (frei anp
 #   {vorname} {nachname} {name} {strasse} {plz} {wohnort} {telefon} {email}
 #   {firma} {firma_strasse} {firma_plz_ort} {ort} {titel} {betreff}
 #   {datum} {ort_datum}
-#   {verfuegbar} {erfahrung} {erfahrung_spedition}
+#   {verfuegbar} {erfahrung} {werdegang} {stationen} {letzte_stelle}
 #   {text}   der ganze Brieftext; beginnt mit der Anrede und endet ohne
 #            Schlussformel — die steht hier in der Vorlage
 #
@@ -806,8 +807,11 @@ def template_values(
         "ort_datum": f"{place}, {stamp}" if place else stamp,
         "verfuegbar": _text(profile.get("verfuegbar")),
         "erfahrung": _text(profile.get("erfahrung_jahre")),
-        "erfahrung_spedition": _text(profile.get("erfahrung_spedition")),
         "text": letter,
+        **{
+            key: _text(value)
+            for key, value in werdegang_values(profile).items()
+        },
     }
 
 
@@ -982,7 +986,9 @@ def write_template_preview(
         "ort_datum",
         "verfuegbar",
         "erfahrung",
-        "erfahrung_spedition",
+        "werdegang",
+        "stationen",
+        "letzte_stelle",
     )
     values = {key: "{" + key + "}" for key in keys}
     values["text"] = "{text}"

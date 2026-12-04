@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 6
+    assert payload["version"] == 7
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -186,13 +186,16 @@ def test_broken_file_uses_defaults(tmp_path) -> None:
     assert loaded == load_defaults()
 
 
-def test_defaults_name_the_real_stations() -> None:
+def test_defaults_take_the_stations_from_the_profile() -> None:
+    # Die Vorlagen nennen keine Firmen mehr aus dem Lebenslauf: die Stationen
+    # kommen aus dem Feld «Werdegang».
     templates = load_defaults()
     bodies = " ".join(template.body for template in templates)
-    assert "Keller & Dürr" in bodies
-    assert "Escatec" in bodies
-    assert "zuletzt als Shipping Officer" not in bodies
+    assert "Keller & Dürr" not in bodies
+    assert "Escatec" not in bodies
+    assert "Schenker" not in bodies
     assert "{erfahrung}" in bodies
+    assert sum("{stationen}" in item.body for item in templates) >= 25
 
 
 def test_defaults_use_salutation_placeholder() -> None:
@@ -276,26 +279,31 @@ def test_edited_default_template_is_kept(tmp_path) -> None:
     assert kept.body == "{anrede}\n\nEigener Text"
 
 
-def test_spedition_templates_use_the_logistics_years(tmp_path) -> None:
-    profile = Settings(tmp_path / "einstellungen.json").profile()
-    templates = {item.id: item for item in load_defaults()}
-    for key in ("spedition", "export_zoll"):
-        _subject, body = render_mail(templates[key], profile, _job())
-        assert "fast neunzehn" in body
-        assert "über zwanzig" not in body
-    # Wo die Gesamterfahrung gemeint ist, bleibt "über zwanzig" stehen.
-    _subject, body = render_mail(templates["tapetenwechsel"], profile, _job())
-    assert "über zwanzig" in body
+def test_templates_have_no_spedition_years_placeholder() -> None:
+    # {erfahrung_spedition} ist weg; die Gesamterfahrung steht in {erfahrung}.
+    templates = load_defaults()
+    assert all("{erfahrung_spedition}" not in item.body for item in templates)
+    template = next(item for item in templates if item.id == "spedition")
+    _subject, body = render_mail(template, {"erfahrung_jahre": "zwölf"}, _job())
+    assert "Seit zwölf Jahren" in body
 
 
-def test_own_years_are_used_for_spedition(tmp_path) -> None:
-    profile = {"erfahrung_jahre": "zwölf", "erfahrung_spedition": "sechs"}
+def test_stations_come_from_the_werdegang() -> None:
     template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": (
+            "seit 2024: Lagerist, Muster AG – Kommissionierung\n"
+            "2018–2024: Sachbearbeiter, Beispiel GmbH – Versand"
+        ),
+    }
     _subject, body = render_mail(template, profile, _job())
-    assert "Seit sechs Jahren" in body
+    assert "Lagerist, Muster AG" in body
+    assert "Sachbearbeiter, Beispiel GmbH" in body
+    assert "; " in body
 
 
-def test_old_spedition_template_gets_the_corrected_years(tmp_path) -> None:
+def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     path = tmp_path / "vorlagen.json"
     payload = {
         "version": 3,
@@ -312,8 +320,9 @@ def test_old_spedition_template_gets_the_corrected_years(tmp_path) -> None:
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "spedition")
-    assert "{erfahrung_spedition}" in loaded.body
-    assert loaded.revision == 6
+    assert "{stationen}" in loaded.body
+    assert "{erfahrung_spedition}" not in loaded.body
+    assert loaded.revision == 7
 
 
 def test_templates_never_use_sharp_s() -> None:

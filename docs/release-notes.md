@@ -1,3 +1,28 @@
+## AutoApplication 1.0.57
+
+Die Anschreiben kommen jetzt aus dem eigenen Werdegang, der Platzhalter
+`{erfahrung_spedition}` ist weg, und der Reiter Persönliches ist aufgeräumt.
+
+### Neu
+
+- **Vorlagen aus dem Werdegang.** Die 30 Branchenvorlagen nennen keine Firmen,
+  Jahre oder Funktionen aus dem Lebenslauf mehr. An dieser Stelle setzen sie
+  die Stationen aus dem Feld **Werdegang** ein: `{stationen}` gibt alle
+  Stationen in einem Satz, `{werdegang}` untereinander und `{letzte_stelle}`
+  nur die aktuelle. Wer den Werdegang ändert, ändert damit jeden Brief.
+  Bestehende Installationen ziehen die neuen Texte beim nächsten Start nach.
+
+### Geändert
+
+- **Reiter Persönliches neu ausgerichtet.** Beschriftung und Feld stehen auf
+  derselben Zeile, alle einzeiligen Felder sind gleich hoch wie «Vorname».
+  Interessen, Fähigkeiten und die beiden Kern-Listen sind mehrzeilige Felder
+  mit drei Zeilen und behalten ihren KI-Knopf daneben; der Werdegang hat sechs
+  Zeilen.
+- **`{erfahrung_spedition}` entfernt.** Das Feld gab es in den Einstellungen
+  nicht mehr, der Platzhalter blieb aber. Die Vorlagen nutzen jetzt
+  `{erfahrung}` für die Gesamterfahrung.
+
 ## AutoApplication 1.0.56
 
 Drei Korrekturen: Die Rechtschreibprüfung wirkt wieder auf bearbeiteten

@@ -6,6 +6,7 @@ import html
 import math
 import re
 from datetime import date, datetime, timedelta, timezone
+from typing import Any
 from urllib.parse import urlparse
 
 from .names import (
@@ -523,6 +524,43 @@ def person_name(value: str | None) -> str:
     ):
         return ""
     return text
+
+
+_STATION_LEAD = re.compile(
+    r"^(seit\s+\d{2}/\d{4}|(?:seit\s+)?\d{4}(?:\s*[-–/]\s*\d{2,4})?)\s*:\s*",
+    re.IGNORECASE,
+)
+
+
+def _station_in_sentence(line: str) -> str:
+    """Eine Werdegang-Zeile für den Satz kürzen.
+
+    Für den Brief zählt die Station (Zeitraum, Funktion, Firma), nicht die
+    ganze Aufgabenliste. Aus «2014–2026: Shipping Officer, Firma – Aufgaben»
+    wird «2014–2026 Shipping Officer, Firma».
+    """
+    text = re.split(r"\s+[–-]\s+", line, maxsplit=1)[0].strip()
+    text = _STATION_LEAD.sub(r"\1 ", text)
+    return text.rstrip(". ")
+
+
+def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
+    """Platzhalter aus dem Werdegang: Stationen einzeln und als Satz.
+
+    ``{werdegang}`` gibt die Stationen untereinander, ``{stationen}`` dieselben
+    in einem Satz (mit «; » getrennt, ohne die Aufgaben), ``{letzte_stelle}``
+    nur die erste.
+    """
+    lines = [
+        " ".join(line.split())
+        for line in str(profile.get("werdegang") or "").splitlines()
+        if line.strip()
+    ]
+    return {
+        "werdegang": "\n".join(lines),
+        "stationen": "; ".join(_station_in_sentence(line) for line in lines),
+        "letzte_stelle": lines[0] if lines else "",
+    }
 
 
 def salutation(contact: str | None) -> str:

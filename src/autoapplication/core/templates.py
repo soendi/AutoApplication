@@ -12,14 +12,21 @@ from pathlib import Path
 from typing import Any
 
 from .models import Job
-from .text import format_date, has_term, normalize, salutation, split_terms
+from .text import (
+    format_date,
+    has_term,
+    normalize,
+    salutation,
+    split_terms,
+    werdegang_values,
+)
 
 log = logging.getLogger(__name__)
 
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 6
+TEMPLATES_VERSION = 7
 
 
 def _ss(value: str) -> str:
@@ -330,11 +337,8 @@ def context_for(
         "telefon": profile.get("telefon", ""),
         "email": profile.get("email", ""),
         "erfahrung": profile.get("erfahrung_jahre", ""),
-        # Jahre in Spedition und Export - nicht die Gesamterfahrung.
-        "erfahrung_spedition": (
-            profile.get("erfahrung_spedition")
-            or profile.get("erfahrung_jahre", "")
-        ),
+        # Stationen aus dem Werdegang: {stationen}, {werdegang}, {letzte_stelle}.
+        **werdegang_values(profile),
         "verfuegbar": profile.get("verfuegbar", ""),
         "interessen": profile.get("interessen", ""),
         "faehigkeiten": profile.get("faehigkeiten", ""),
