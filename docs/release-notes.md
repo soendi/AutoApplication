@@ -1,3 +1,22 @@
+## AutoApplication 1.0.61
+
+### Geändert
+
+- **Kachel «Neue Stellen» zählt die offenen Anzeigen des letzten Laufs.**
+  Sind drei Stellen neu dazugekommen, zeigt die Kachel drei – auch wenn eine
+  davon über die Allgemeine Vorlage läuft. Wird eine dieser Stellen danach
+  beworben, ignoriert oder archiviert, verringert sich die Zahl. «Passende
+  Stellen» bleibt unverändert.
+- **Klick auf eine Kachel lässt die Filter in «Bewerbungen» in Ruhe.**
+  «Entwürfe» und «Wartet auf Antwort» zeigen weiterhin genau ihre Zeilen, die
+  Häkchen bleiben aber, wie du sie gesetzt hast – keines wird ausgeschaltet.
+  Sobald du selbst ein Häkchen setzt, gilt wieder allein der Filter.
+- **Nachfragedatum bei Antworten.** Antwortet eine Firma, ohne dass es Zusage,
+  Einladung oder Absage ist («bitte Geduld, wir prüfen die Dossiers»), steht in
+  der Spalte «Nachfrage» jetzt der neue Termin: Eingang der Antwort plus die
+  Tage aus den Einstellungen. Der Tageslauf legt danach wie gewohnt den
+  Nachfrage-Entwurf an.
+
 ## AutoApplication 1.0.60
 
 ### Geändert

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.pipeline import due_label, reply_summary
+from ..core.pipeline import due_label, follow_up_due, reply_summary
 from ..core.text import format_date, format_datetime, now_iso
 from .flow_layout import FlowLayout
 from .theme import APPLICATION_COLOR_NAMES, APPLICATION_COLORS
@@ -177,7 +177,7 @@ class ApplicationSection(QWidget):
                 "Nur Bewerbungen mit diesem Status zeigen; ohne Häkchen ist "
                 "diese Statusgruppe ausgeblendet."
             )
-            box.toggled.connect(page.refresh)
+            box.toggled.connect(page._on_filter_changed)
             self.boxes[key] = box
         flow_host = QWidget()
         flow = FlowLayout(flow_host, spacing=10)
@@ -245,6 +245,11 @@ class ApplicationSection(QWidget):
                 )
             elif application.get("follow_up_at"):
                 due = "vorbereitet"
+            elif status == "info":
+                # Antwort ohne Zusage, Einladung oder Absage: ab dem Eingang
+                # läuft die Nachfrist, hier steht der neue Tag.
+                when = follow_up_due(application, days)
+                due = format_date(when.isoformat()) if when else reply_summary(application)
             elif reply_summary(application):
                 due = reply_summary(application)
             values = (
@@ -296,6 +301,9 @@ class ApplicationsPage(QWidget):
         self.window = window
         self.sections: list[ApplicationSection] = []
         self._current: ApplicationSection | None = None
+        # Stati aus einem Klick auf der Übersicht. Sie zeigen genau die Zeilen
+        # der Kachel, ohne an den Häkchen zu drehen.
+        self._spotlight: set[str] | None = None
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
@@ -367,16 +375,16 @@ class ApplicationsPage(QWidget):
     def show_statuses(self, statuses: set[str]) -> None:
         """Genau diese Stati zeigen (aus der Übersicht).
 
-        Die Häkchen richten sich danach: andere Stati sind aus, damit die
-        Liste genau die Zeilen der Kachel zeigt.
+        Die Liste zeigt nur die Zeilen der Kachel. Die Häkchen bleiben dabei
+        unberührt: sie gehören dem Nutzer und werden weder aus- noch
+        umgeschaltet.
         """
-        for section in self.sections:
-            for key, box in section.boxes.items():
-                wanted = key in statuses
-                if box.isChecked() != wanted:
-                    box.blockSignals(True)
-                    box.setChecked(wanted)
-                    box.blockSignals(False)
+        self._spotlight = set(statuses)
+        self.refresh()
+
+    def _on_filter_changed(self) -> None:
+        """Der Nutzer setzt ein Häkchen selbst; die Kachel-Auswahl gilt nicht mehr."""
+        self._spotlight = None
         self.refresh()
 
     def refresh(self) -> None:
@@ -391,6 +399,9 @@ class ApplicationsPage(QWidget):
         shown = 0
         for section in self.sections:
             wanted = set(section.selected_statuses())
+            if self._spotlight is not None:
+                # Nur die Stati der Kachel, unabhängig von den Häkchen.
+                wanted = self._spotlight & set(section.statuses)
             rows = [
                 application
                 for application in applications

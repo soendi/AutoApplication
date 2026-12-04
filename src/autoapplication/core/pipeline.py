@@ -142,6 +142,7 @@ STATUS_ZUSAGE = "zusage"
 STATUS_EINLADUNG = "einladung"
 STATUS_NACHGEFASST = "nachgefasst"
 STATUS_ARCHIVIERT = "archiviert"
+STATUS_INFO = "info"
 
 
 @dataclass
@@ -2859,16 +2860,34 @@ def reply_summary(application: dict[str, Any]) -> str:
     }.get(kind, kind)
 
 
+def follow_up_due(application: dict[str, Any], days: int = 14) -> date | None:
+    """Tag, an dem die Nachfrage fällig ist.
+
+    Ohne Antwort zählt der Versandtag. Bei einer Antwort, die weder Zusage,
+    Einladung noch Absage ist («bitte Geduld, wir prüfen die Dossiers»),
+    beginnt die Frist mit dem Eingang der Antwort neu.
+    """
+    if application.get("follow_up_at"):
+        return None
+    status = str(application.get("status") or "")
+    if status == STATUS_GESENDET:
+        if application.get("last_reply_at"):
+            return None
+        base = parse_date(application.get("sent_at"))
+    elif status == STATUS_INFO:
+        base = parse_date(application.get("last_reply_at"))
+    else:
+        return None
+    if base is None:
+        return None
+    return base + timedelta(days=max(1, int(days)))
+
+
 def follow_up_in_days(application: dict[str, Any], days: int = 14) -> int | None:
     """Wie viele Tage bis zur Nachfrage bleiben?"""
-    if application.get("status") != STATUS_GESENDET:
+    due = follow_up_due(application, days)
+    if due is None:
         return None
-    if application.get("last_reply_at") or application.get("follow_up_at"):
-        return None
-    sent = parse_date(application.get("sent_at"))
-    if sent is None:
-        return None
-    due = sent + timedelta(days=max(1, days))
     return (due - date.today()).days
 
 
@@ -2889,11 +2908,13 @@ __all__ = [
     "STATUS_EINLADUNG",
     "STATUS_ENTWURF",
     "STATUS_GESENDET",
+    "STATUS_INFO",
     "STATUS_NACHGEFASST",
     "STATUS_ZUSAGE",
     "classify_local",
     "days_until",
     "due_label",
+    "follow_up_due",
     "follow_up_in_days",
     "next_run_at",
     "reply_summary",

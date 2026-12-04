@@ -30,7 +30,7 @@ from ..core.matching import (
     priority_key,
 )
 from ..core.models import Job
-from ..core.store import APPLIED_STATUSES, IGNORED_STATUSES
+from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import choose_template, load_templates
 from ..core.text import format_date, normalize
 from .theme import FIT_LABELS, fit_level
@@ -49,6 +49,11 @@ STATUS_LABELS = {
 def is_applied(status: str) -> bool:
     """Ist die Stelle schon beworben (oder zugesagt)?"""
     return str(status or "") in APPLIED_STATUSES
+
+
+def is_archived(status: str) -> bool:
+    """Ist die Stelle mit ihrer Bewerbung archiviert? Sie zählt nicht mehr neu."""
+    return str(status or "") in ARCHIVED_STATUSES
 
 
 def is_ignored(status: str) -> bool:
@@ -501,11 +506,13 @@ class JobsPage(QWidget):
             # Eine beworbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
             # Eine ignorierte Stelle steht nur noch unter «Ignoriert» und «Alle».
+            # Die Kachel der Übersicht zählt genauso.
             jobs = [
                 job
                 for job in jobs
                 if not is_applied(job.get("status"))
                 and not is_ignored(job.get("status"))
+                and not is_archived(job.get("status"))
             ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]

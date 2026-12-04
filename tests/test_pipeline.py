@@ -8,7 +8,7 @@ import pytest
 from autoapplication.core.ai import JobDigest, local_digest
 from autoapplication.core.config import Settings
 from autoapplication.core.models import Job
-from autoapplication.core.pipeline import Pipeline
+from autoapplication.core.pipeline import Pipeline, due_label, follow_up_due
 from autoapplication.core.store import Store
 
 
@@ -180,6 +180,8 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert store.get_job("ostjob:2")["status"] == "allgemein"
     assert store.get_job("ostjob:1")["template_id"] == "spedition"
     assert store.get_job("ostjob:2")["template_id"] == "allgemein"
+    # Die Kachel «Neue Stellen» zählt beide - auch die allgemeine.
+    assert store.newest_job_count() == 2
 
     application_id = pipeline.prepare_application(MATCHING.id)
     assert application_id > 0
@@ -521,6 +523,36 @@ def test_follow_up_after_two_weeks_only_once(tmp_path) -> None:
     assert application["status"] == "nachgefasst"
     assert application["follow_up_at"]
     assert pipeline.prepare_follow_ups() == 0
+
+
+def test_info_reply_restarts_the_follow_up_period(tmp_path) -> None:
+    pipeline, store, outlook, _ = _pipeline(tmp_path, jobs=[])
+    store.upsert_job(MATCHING)
+    application_id = store.add_application(
+        MATCHING.id, "spedition", "Betreff", "Text", status="gesendet"
+    )
+    # Antwort ohne Zusage/Einladung/Absage («bitte Geduld»): die Frist läuft
+    # ab dem Eingang der Antwort, nicht mehr ab dem Versand.
+    store.update_application(
+        application_id,
+        status="info",
+        reply_kind="info",
+        sent_at=(date.today() - timedelta(days=40)).isoformat(),
+        last_reply_at=(date.today() - timedelta(days=5)).isoformat(),
+    )
+    application = store.get_application(application_id)
+    assert follow_up_due(application, 14) == date.today() + timedelta(days=9)
+    assert store.due_follow_ups(14) == []
+    assert pipeline.prepare_follow_ups() == 0
+
+    # Nach Ablauf der neuen Frist wird die Nachfrage fällig.
+    store.update_application(
+        application_id,
+        last_reply_at=(date.today() - timedelta(days=15)).isoformat(),
+    )
+    assert due_label(store.get_application(application_id), 14) == "fällig"
+    assert pipeline.prepare_follow_ups() == 1
+    assert len(outlook.drafts) == 1
 
 
 def test_manual_prepare_application(tmp_path) -> None:

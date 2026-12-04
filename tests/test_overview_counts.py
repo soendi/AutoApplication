@@ -220,6 +220,88 @@ def test_card_shows_its_rows_even_after_a_status_was_unchecked(app, tmp_path) ->
     ) == 3
 
 
+def test_new_card_shrinks_after_a_job_is_handled(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    assert window.applications is not None
+    store = window.store
+    overview.refresh()
+    before = int(overview.values["neu"].text())
+    assert before > 0
+
+    # Eine Stelle ohne besondere Vorlage zählt mit; beworben und ignoriert
+    # waren schon vor dem Zählen draussen.
+    assert store.get_job("ostjob:5")["status"] == "allgemein"
+    assert before == store.newest_job_count()
+    assert before == 4
+
+    # Nach dem Lauf bearbeitet: beworben, ignoriert und archiviert fallen aus
+    # der Zahl.
+    store.update_job("ostjob:5", status="beworben")
+    overview.refresh()
+    assert int(overview.values["neu"].text()) == before - 1
+
+    store.update_job("ostjob:6", status="ignoriert")
+    overview.refresh()
+    assert int(overview.values["neu"].text()) == before - 2
+
+    store.update_job("ostjob:1", status="archiviert")
+    overview.refresh()
+    assert int(overview.values["neu"].text()) == before - 3
+
+
+def _checked_statuses(window: _Window) -> dict[str, bool]:
+    checked: dict[str, bool] = {}
+    assert window.applications is not None
+    for section in window.applications.sections:
+        for key, box in section.boxes.items():
+            checked[key] = box.isChecked()
+    return checked
+
+
+def test_info_reply_shows_the_new_follow_up_date(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    assert window.applications is not None
+    store = window.store
+    row = next(item for item in store.list_applications() if item["status"] == "info")
+    store.update_application(int(row["id"]), last_reply_at="2026-12-01T08:00:00+00:00")
+    window.applications.refresh()
+
+    section = next(
+        part for part in window.applications.sections if "info" in part.boxes
+    )
+    index = next(
+        number
+        for number, item in enumerate(section.rows())
+        if item["id"] == row["id"]
+    )
+    # Spalte «Nachfrage»: Eingang der Antwort + 14 Tage.
+    assert section.table.item(index, 7).text() == "15.12.2026"
+
+
+def test_cards_never_touch_the_filter_checkboxes(app, tmp_path) -> None:
+    window, overview = _window(tmp_path)
+    overview.refresh()
+    before = _checked_statuses(window)
+    assert before and all(before.values())
+
+    for key in ("entwurf", "wartet", "antwort"):
+        overview.frames[key].clicked.emit()
+        assert _checked_statuses(window) == before
+
+    # Auch ausgeblendete Stati bleiben aus, wenn eine Kachel angeklickt wird.
+    assert window.applications is not None
+    answers = next(
+        section for section in window.applications.sections if "info" in section.boxes
+    )
+    answers.boxes["info"].setChecked(False)
+    overview.frames["wartet"].clicked.emit()
+    after = _checked_statuses(window)
+    assert after["info"] is False
+    assert {key: value for key, value in after.items() if key != "info"} == {
+        key: value for key, value in before.items() if key != "info"
+    }
+
+
 def test_passend_card_shows_exactly_its_rows(app, tmp_path) -> None:
     window, overview = _window(tmp_path)
     overview.refresh()

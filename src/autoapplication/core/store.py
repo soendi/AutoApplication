@@ -20,6 +20,7 @@ from .text import application_email, clean_email, parse_date
 # Kennzahl in der Übersicht lassen beide weg.
 APPLIED_STATUSES = {"beworben", "zusage"}
 IGNORED_STATUSES = {"ignoriert"}
+ARCHIVED_STATUSES = {"archiviert"}
 
 JOB_FIELDS = {
     "title",
@@ -490,13 +491,14 @@ class Store:
     def newest_job_count(self) -> int:
         """Wie viele offene Stellen der jüngste Zugang (letzter Suchlauf) hat.
 
-        Dieselbe Auswahl wie die Liste unter «Neu»: beworbene und ignorierte
-        Anzeigen fehlen dort ebenfalls, damit Kachel und Liste übereinstimmen.
+        Dieselbe Auswahl wie die Liste unter «Neu»: beworbene, ignorierte und
+        abgelaufene Anzeigen fehlen in beiden - die Kachel schrumpft also mit,
+        sobald eine dieser Stellen bearbeitet wurde.
         """
         stamp = self.newest_job_stamp()
         if not stamp:
             return 0
-        hidden = sorted(APPLIED_STATUSES | IGNORED_STATUSES)
+        hidden = sorted(APPLIED_STATUSES | IGNORED_STATUSES | ARCHIVED_STATUSES)
         with self._db() as db:
             row = db.execute(
                 "SELECT COUNT(*) AS anzahl FROM jobs "
@@ -682,17 +684,28 @@ class Store:
             )
 
     def due_follow_ups(self, days: int = 14, reference: date | None = None) -> list[dict[str, Any]]:
-        """Bewerbungen ohne Antwort, deren Nachfrist abgelaufen ist."""
+        """Bewerbungen, deren Nachfrist abgelaufen ist.
+
+        Ohne Antwort zählt der Versandtag. Bei einer Antwort, die weder Zusage,
+        Einladung noch Absage ist, beginnt die Frist mit dem Eingang der Antwort
+        neu - dort will der Absender oft nur Geduld, bis geprüft wurde.
+        """
         reference = reference or date.today()
         limit = reference - timedelta(days=max(1, int(days)))
         result = []
         for application in self.list_applications():
-            if application.get("status") != "gesendet":
+            if application.get("follow_up_at"):
                 continue
-            if application.get("last_reply_at") or application.get("follow_up_at"):
+            status = str(application.get("status") or "")
+            if status == "gesendet":
+                if application.get("last_reply_at"):
+                    continue
+                base = parse_date(application.get("sent_at"))
+            elif status == "info":
+                base = parse_date(application.get("last_reply_at"))
+            else:
                 continue
-            sent = parse_date(application.get("sent_at"))
-            if sent is not None and sent <= limit:
+            if base is not None and base <= limit:
                 result.append(application)
         return result
 

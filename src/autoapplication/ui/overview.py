@@ -208,8 +208,9 @@ class OverviewPage(QWidget):
         )
         # Nur ungelesene Antworten zaehlen - gelesene fallen aus der Zahl.
         unread = store.unseen_total()
-        # «Neue Stellen» meint die beim letzten Lauf gefundenen Anzeigen -
-        # der Status «neu» ist nach der Auswertung meist schon weiter.
+        # «Neue Stellen» meint die Anzeigen des letzten Laufs, die noch offen
+        # sind: eine inzwischen beworbene, ignorierte oder abgelaufene Anzeige
+        # fällt aus der Zahl - wie aus der Liste unter «Neu».
         newest = store.newest_job_count()
         # «Passend» folgt der Trefferquote - dieselbe Regel wie die Liste unter
         # dem Filter «Passend»; der gespeicherte Status allein zählt nicht.
