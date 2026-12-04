@@ -1,3 +1,15 @@
+## AutoApplication 1.0.59
+
+### Geändert
+
+- **Stationsabsatz sprachlich gerundet.** «Heute arbeite ich als … Davor: …»
+  klang telegrammstilhaft. Jetzt heisst es «Heute arbeite ich als … Meine
+  bisherigen Stationen: …», in der Ausbildungsvorlage «Erfahrung aus der
+  Arbeitswelt habe ich als … gesammelt. Meine bisherigen Stationen: …». Der
+  Inhalt bleibt gleich: aktuelle Stelle über `{letzte_stelle}`, danach die drei
+  jüngsten Stationen davor. Bestehende Installationen ziehen die neuen Texte
+  beim nächsten Start nach.
+
 ## AutoApplication 1.0.58
 
 ### Geändert

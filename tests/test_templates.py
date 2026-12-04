@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 8
+    assert payload["version"] == 9
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -301,7 +301,10 @@ def test_stations_come_from_the_werdegang() -> None:
     }
     _subject, body = render_mail(template, profile, _job())
     assert "Heute arbeite ich als Lagerist, Muster AG." in body
-    assert "Davor: 2018–2024 Sachbearbeiter, Beispiel GmbH." in body
+    assert (
+        "Meine bisherigen Stationen: 2018–2024 Sachbearbeiter, Beispiel GmbH."
+        in body
+    )
 
 
 def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
@@ -324,7 +327,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 8
+    assert loaded.revision == 9
 
 
 def test_templates_never_use_sharp_s() -> None:
