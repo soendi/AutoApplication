@@ -1,3 +1,17 @@
+## AutoApplication 1.0.68
+
+### Neu
+
+- **Ignoranz lässt sich zurücknehmen.** Eine versehentlich ignorierte Stelle ist
+  im Kontextmenü der Stellenliste über «Nicht mehr ignorieren» wieder zu öffnen –
+  der Punkt erscheint nur bei einer ignorierten Stelle.
+- **Der Knopf passt sich an.** Ist die markierte – oder sind alle angehakten –
+  Stellen ignoriert, heisst «Ignorieren» neu «Nicht mehr ignorieren» und nimmt die
+  Ignoranz zurück.
+- **Status wird wieder bestimmt.** Eine vorhandene Bewerbung macht die Stelle
+  wieder «beworben»; sonst wird sie wie bei der Suche neu bewertet und steht
+  wieder unter «Passend» oder «Nicht passend». Jede Rücknahme steht im Protokoll.
+
 ## AutoApplication 1.0.67
 
 ### Geändert

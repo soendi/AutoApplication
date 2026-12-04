@@ -53,7 +53,7 @@ from .ostjob import (
     search_jobs,
 )
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
-from .store import Store
+from .store import IGNORED_STATUSES, Store
 from .templates import (
     Template,
     choose_template,
@@ -2230,6 +2230,47 @@ class Pipeline:
             stored_email=str(row.get("contact_email") or ""),
             stored_name=str(row.get("contact_name") or ""),
         )
+
+    def unignore_jobs(self, job_ids: list[str]) -> str:
+        """Die Ignoranz von Stellen zuruecknehmen.
+
+        Eine Stelle, zu der bereits eine Bewerbung existiert, wird wieder
+        «beworben». Alle anderen werden wie bei der Suche neu bewertet; sie
+        stehen danach wieder unter «Passend» oder «Nicht passend».
+        """
+        restored: list[str] = []
+        for job_id in job_ids:
+            row = self.store.get_job(str(job_id))
+            if row is None or str(row.get("status") or "") not in IGNORED_STATUSES:
+                continue
+            job = Job.from_row(row)
+            if self.store.application_by_job(job.id):
+                status, detail = "beworben", "Bewerbung vorhanden"
+            else:
+                templates = self.templates()
+                terms = (
+                    vocabulary(templates)
+                    + self.settings.skills()
+                    + self.settings.interests()
+                )
+                status, detail, _label = self._classify_job(
+                    job,
+                    templates,
+                    terms,
+                    int(self.settings.number("matching.min_score", 2) or 2),
+                    int(self.settings.number("matching.min_percent", 50)),
+                )
+            self.store.update_job(job.id, status=status)
+            message = f"Ignoranz aufgehoben: {job.title} bei {job.company}"
+            if detail:
+                message += f" ({detail})"
+            self.store.log("stelle", message)
+            restored.append(f"«{job.title}»")
+        if not restored:
+            return "Keine ignorierte Stelle ausgewählt."
+        if len(restored) == 1:
+            return f"{restored[0]} ist wieder offen."
+        return f"{len(restored)} Stellen sind wieder offen."
 
     def apply_contact(self, job_id: str, email: str, name: str) -> str:
         """Ausgewaehlten Kontakt bei einer Stelle eintragen.

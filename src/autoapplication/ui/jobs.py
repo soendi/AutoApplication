@@ -394,7 +394,11 @@ class JobsPage(QWidget):
         self.open_button = QPushButton("Stelle öffnen")
         self.open_button.clicked.connect(self.open_job)
         self.ignore_button = QPushButton("Ignorieren")
-        self.ignore_button.clicked.connect(self.ignore)
+        self.ignore_button.setToolTip(
+            "Die markierte - oder alle angehakten - Stellen ausblenden. "
+            "Eine bereits ignorierte Stelle lässt sich damit wieder öffnen."
+        )
+        self.ignore_button.clicked.connect(self.toggle_ignore)
         self.broker_button = QPushButton("Als Jobvermittler eintragen")
         self.broker_button.setToolTip(
             "Firma der markierten Zeile - oder aller angehakten Zeilen - in die "
@@ -809,11 +813,26 @@ class JobsPage(QWidget):
         self.prepare_button.setEnabled(job is not None and not exists)
         self.open_button.setEnabled(bool(job and job.get("url")))
         self.broker_button.setEnabled(job is not None or checked)
-        self.ignore_button.setEnabled(checked or (job is not None and job.get("status") not in {"ignoriert", "beworben"}))
+        # Der Knopf heisst «Nicht mehr ignorieren», sobald die Auswahl nur aus
+        # ignorierten Stellen besteht - dann nimmt er die Ignoranz zurueck.
+        targets = self._checked_jobs() or ([job] if job is not None else [])
+        all_ignored = bool(targets) and all(
+            is_ignored(str(item.get("status") or "")) for item in targets
+        )
+        self.ignore_button.setText(
+            "Nicht mehr ignorieren" if all_ignored else "Ignorieren"
+        )
+        self.ignore_button.setEnabled(
+            all_ignored
+            or any(
+                str(item.get("status") or "") not in {"ignoriert", "beworben"}
+                for item in targets
+            )
+        )
 
     # ------------------------------------------------------------------
     def show_context_menu(self, position: Any) -> None:
-        """Rechtsklick auf eine Zeile: ihre Angaben neu holen."""
+        """Rechtsklick auf eine Zeile: Angaben neu holen oder Ignoranz loesen."""
         index = self.table.indexAt(position)
         if not index.isValid():
             return
@@ -821,6 +840,15 @@ class JobsPage(QWidget):
         job = self._selected()
         if job is None:
             return
+        menu, fetch, undo = self.context_menu(job)
+        chosen = menu.exec(self.table.viewport().mapToGlobal(position))
+        if chosen is fetch:
+            self.window.refresh_job(str(job.get("id") or ""))
+        elif undo is not None and chosen is undo:
+            self.unignore([job])
+
+    def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, Any, Any]:
+        """Menue einer Zeile mit «neu holen» und «Ignoranz zuruecknehmen»."""
         menu = QMenu(self)
         fetch = menu.addAction("Daten neu aus dem Internet holen")
         fetch.setToolTip(
@@ -828,10 +856,17 @@ class JobsPage(QWidget):
             "Angaben - Titel, Firma, Ort, Adresse, Pensum, Beschreibung, "
             "Kontakt - durch die neuen ersetzen."
         )
-        chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen is not fetch:
-            return
-        self.window.refresh_job(str(job.get("id") or ""))
+        # «Nicht mehr ignorieren» gehoert nur zu einer ignorierten Stelle.
+        undo = None
+        if is_ignored(str(job.get("status") or "")):
+            menu.addSeparator()
+            undo = menu.addAction("Nicht mehr ignorieren")
+            undo.setToolTip(
+                "Die Stelle wieder als offen führen. Ihr Status wird neu "
+                "bestimmt (passend oder nicht passend); eine vorhandene "
+                "Bewerbung bleibt «beworben»."
+            )
+        return menu, fetch, undo
 
     def prepare(self) -> None:
         job = self._selected()
@@ -930,6 +965,26 @@ class JobsPage(QWidget):
         if skipped:
             message += f" ({skipped} bereits vorhanden)"
         self.window.statusBar().showMessage(message, 8000)
+
+    def toggle_ignore(self) -> None:
+        """Ignorieren - oder die Ignoranz einer markierten Stelle zuruecknehmen."""
+        jobs = self._checked_jobs()
+        if not jobs:
+            job = self._selected()
+            if job is None:
+                return
+            jobs = [job]
+        if all(is_ignored(str(job.get("status") or "")) for job in jobs):
+            self.unignore(jobs)
+        else:
+            self.ignore()
+
+    def unignore(self, jobs: list[dict[str, Any]]) -> None:
+        """Die Ignoranz der uebergebenen Stellen zuruecknehmen."""
+        ids = [str(job.get("id") or "") for job in jobs if job.get("id")]
+        if not ids:
+            return
+        self.window.unignore_jobs(ids)
 
     def ignore(self) -> None:
         # Angehakte Stellen zuerst; ohne Haekchen gilt die ausgewaehlte Zeile.

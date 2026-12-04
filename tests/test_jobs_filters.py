@@ -38,6 +38,9 @@ class _Store:
     def job_ids_with_applications(self) -> set[str]:
         return set(getattr(self, "applications", set()))
 
+    def application_by_job(self, job_id):
+        return None
+
 
 class _Settings:
     def number(self, key, default=0):
@@ -89,6 +92,7 @@ class _Window:
         self.settings = _Settings()
         self.store = _Store(jobs)
         self.pipeline = _Pipeline(templates)
+        self.unignored: list[str] = []
 
     def statusBar(self):
         return _Bar()
@@ -98,6 +102,9 @@ class _Window:
 
     def run_search(self):
         pass
+
+    def unignore_jobs(self, job_ids):
+        self.unignored.extend(job_ids)
 
 
 def _job(name: str, status: str, text: str = "Zoll Disposition") -> dict:
@@ -237,3 +244,43 @@ def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:
     assert not page.hide_forms.isChecked()
     assert not page.hide_brokers.isChecked()
     assert [row["id"] for row in page._rows] == ["offen"]
+
+
+def _select(page, job_id: str) -> None:
+    row = next(i for i, item in enumerate(page._rows) if item["id"] == job_id)
+    page.table.setCurrentCell(row, COLUMNS.index("Titel"))
+
+
+def test_ignored_job_offers_nicht_mehr_ignorieren(app, tmp_path) -> None:
+    jobs = [_job("ignoriert", "ignoriert"), _job("offen", "passend")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData("alle"))
+    page.refresh()
+
+    _select(page, "ignoriert")
+    assert page.ignore_button.text() == "Nicht mehr ignorieren"
+    assert page.ignore_button.isEnabled()
+    page.ignore_button.click()
+    assert window.unignored == ["ignoriert"]
+
+    _select(page, "offen")
+    assert page.ignore_button.text() == "Ignorieren"
+    assert page.ignore_button.isEnabled()
+
+
+def test_context_menu_offers_undo_only_for_ignored_jobs(app, tmp_path) -> None:
+    jobs = [_job("ignoriert", "ignoriert"), _job("offen", "passend")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+
+    menu, _fetch, undo = page.context_menu(jobs[0])
+    assert "Nicht mehr ignorieren" in [action.text() for action in menu.actions()]
+    assert undo is not None
+    page.unignore([jobs[0]])
+    assert window.unignored == ["ignoriert"]
+
+    # Bei einer offenen Stelle steht der Punkt gar nicht im Menue.
+    menu, _fetch, undo = page.context_menu(jobs[1])
+    assert "Nicht mehr ignorieren" not in [action.text() for action in menu.actions()]
+    assert undo is None

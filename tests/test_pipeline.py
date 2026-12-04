@@ -2201,3 +2201,40 @@ def test_refresh_job_deletes_the_stored_email_when_none_is_found(tmp_path) -> No
     assert row["contact_name"] == "Herr Alt"
     assert result.contact.unsure
     assert {item.value for item in result.contact.names} >= {"Herr Neu", "Frau Meier"}
+
+
+def test_unignore_jobs_restores_the_classified_status(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    ignored = _job("1", "Speditionskaufmann", "Disposition, Transport und Zoll", ["Spedition"])
+    store.upsert_job(ignored, now="2026-12-04T08:00:00+00:00")
+    store.update_job("ostjob:1", status="ignoriert")
+
+    message = pipeline.unignore_jobs(["ostjob:1"])
+
+    assert "wieder offen" in message
+    row = store.get_job("ostjob:1")
+    assert row["status"] in {"passend", "ohne_passung"}
+
+
+def test_unignore_jobs_restores_an_applied_job_as_beworben(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    ignored = _job("1", "Speditionskaufmann", "Disposition, Transport und Zoll", ["Spedition"])
+    store.upsert_job(ignored, now="2026-12-04T08:00:00+00:00")
+    store.update_job("ostjob:1", status="ignoriert")
+    store.add_application("ostjob:1", "logistik", "Betreff", "Text")
+
+    pipeline.unignore_jobs(["ostjob:1"])
+
+    assert store.get_job("ostjob:1")["status"] == "beworben"
+
+
+def test_unignore_jobs_leaves_other_statuses_alone(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    job = _job("1", "Speditionskaufmann", "Disposition, Transport und Zoll", ["Spedition"])
+    store.upsert_job(job, now="2026-12-04T08:00:00+00:00")
+    store.update_job("ostjob:1", status="passend")
+
+    message = pipeline.unignore_jobs(["ostjob:1"])
+
+    assert message == "Keine ignorierte Stelle ausgewählt."
+    assert store.get_job("ostjob:1")["status"] == "passend"

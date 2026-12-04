@@ -539,6 +539,21 @@ class MainWindow(QMainWindow):
             busy="Anzeige wird neu aus dem Internet geholt …",
         )
 
+    def unignore_jobs(self, job_ids: list[str]) -> None:
+        """Ignorierte Stellen wieder öffnen und ihren Status neu bestimmen.
+
+        Die Bewertung liest Vorlagen und Profil; sie läuft im Hintergrund,
+        damit die Tabelle währenddessen bedienbar bleibt.
+        """
+        ids = [str(job_id) for job_id in job_ids if job_id]
+        if not ids:
+            return
+        self.run_task(
+            lambda: self.pipeline.unignore_jobs(ids),
+            done=lambda result: self.statusBar().showMessage(str(result), 8000),
+            busy="Ignoranz wird aufgehoben …",
+        )
+
     def _job_refreshed(self, result: Any) -> None:
         """Meldung zeigen und bei mehreren Kontaktfunden auswaehlen lassen."""
         self.statusBar().showMessage(str(result), 15_000)
