@@ -109,6 +109,32 @@ def test_counts_tint_drafts_waiting_and_unread(app) -> None:
     assert "#fadcdc" not in page.frames["entwurf"].styleSheet()
 
 
+def test_invitations_and_confirmations_have_their_own_cards(app) -> None:
+    page = OverviewPage(
+        _Window(
+            {
+                "gesendet": 2,
+                "info": 1,
+                "einladung": 1,
+                "zusage": 2,
+                "absage": 3,
+            },
+            unread=0,
+        )
+    )
+    page.refresh()
+
+    # Gezählt werden nur die als Einladung bzw. Zusage eingeordneten Antworten.
+    assert page.values["einladung"].text() == "1"
+    assert page.values["zusage"].text() == "2"
+    assert page.values["wartet"].text() == "3"
+    assert CARD_FILLS["einladung"][0] in page.frames["einladung"].styleSheet()
+    assert CARD_FILLS["zusage"][0] in page.frames["zusage"].styleSheet()
+    # Die beiden Farben sind neu und unterscheiden sich von allen anderen.
+    colors = {key: fill[0] for key, fill in CARD_FILLS.items()}
+    assert len(set(colors.values())) == len(colors)
+
+
 def test_pulse_stops_when_unread_are_read(app) -> None:
     window = _Window({}, unread=1)
     page = OverviewPage(window)

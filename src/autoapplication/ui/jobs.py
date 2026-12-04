@@ -76,14 +76,30 @@ def fit_matches(percent: int | None, status: str, min_percent: int) -> bool:
     return True
 
 
+def job_status_fits(status: str | None, view: str) -> bool:
+    """Gehört die Stelle laut gespeicherter Einteilung in diese Ansicht?
+
+    Eine vom Suchlauf als «passend» oder «ohne Passung» abgelegte Stelle bleibt
+    dort sichtbar, auch wenn die persönliche Trefferquote nichts hergibt (etwa
+    wenn im Profil keine Stichworte stehen).
+    """
+    stored = str(status or "")
+    if view == "passend":
+        return stored == "passend"
+    if view == "nicht_passend":
+        return stored in {"ohne_passung", "nicht_passend"}
+    return False
+
+
 def passende_jobs(
     jobs: list[dict[str, Any]], settings: Any
 ) -> list[dict[str, Any]]:
     """Stellen fuer «Passend» - dieselbe Regel wie die Liste.
 
-    Gezaehlt wird nach Trefferquote ab «Mindestens Trefferquote», nicht nach
-    dem gespeicherten Status; beworbene und ignorierte Stellen fehlen, weil
-    sie nur unter «Beworben», «Zusage», «Ignoriert» und «Alle» stehen.
+    Gezaehlt wird nach Trefferquote ab «Mindestens Trefferquote» oder nach der
+    gespeicherten Einteilung «passend»; beworbene, ignorierte und archivierte
+    Stellen fehlen, weil sie nur unter «Beworben», «Zusage», «Ignoriert»,
+    «Archiviert» und «Alle» stehen.
     """
     min_percent = int(settings.number("matching.min_percent", 50))
     interests = settings.interests()
@@ -92,12 +108,18 @@ def passende_jobs(
     core_skills = settings.core_skills()
     found: list[dict[str, Any]] = []
     for job in jobs:
-        if is_applied(job.get("status")) or is_ignored(job.get("status")):
+        if (
+            is_applied(job.get("status"))
+            or is_ignored(job.get("status"))
+            or is_archived(job.get("status"))
+        ):
             continue
         percent = personal_fit_detail(
             job, interests, skills, core_interests, core_skills
         )[0]
-        if fit_matches(percent, "passend", min_percent):
+        if fit_matches(percent, "passend", min_percent) or job_status_fits(
+            job.get("status"), "passend"
+        ):
             found.append(job)
     return found
 
@@ -106,14 +128,14 @@ COLUMNS = (
     "F",  # Bewerbungsformular
     "Datum",
     "Titel",
-    "Ansprechperson",
-    "E-Mail",
+    "Pensum",
     "Firma",
-    "Ort",
     "Adresse",
     "PLZ",
-    "Pensum",
+    "Ort",
     "Weg",
+    "Ansprechperson",
+    "E-Mail",
     "Interesse",
     "Fähigkeit",
     "Treffer",
@@ -121,7 +143,9 @@ COLUMNS = (
 )
 
 CHECK_COLUMN = 0
-HIT_COLUMN = 14
+HIT_COLUMN = COLUMNS.index("Treffer")
+# Spalten, deren Inhalt mittig steht (Zahlen, Datum, kurze Kennzeichen).
+CENTERED = {"F", "Datum", "Pensum", "PLZ", "Weg", "Interesse", "Fähigkeit", "Treffer"}
 
 
 def hit_color(percent: int, lowest: int, highest: int) -> QColor:
@@ -133,9 +157,24 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
     return QColor.fromHsvF(0.38 * ratio, 0.55, 0.95)
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
-DEFAULT_WIDTHS = (
-    34, 26, 85, 210, 120, 175, 160, 100, 160, 55, 70, 55, 70, 75, 70, 170
-)
+DEFAULT_WIDTHS = {
+    "": 34,
+    "F": 26,
+    "Datum": 85,
+    "Titel": 210,
+    "Pensum": 70,
+    "Firma": 160,
+    "Adresse": 160,
+    "PLZ": 55,
+    "Ort": 100,
+    "Weg": 55,
+    "Ansprechperson": 120,
+    "E-Mail": 175,
+    "Interesse": 70,
+    "Fähigkeit": 75,
+    "Treffer": 70,
+    "Briefvorlage": 170,
+}
 
 
 def briefvorlage_name(
@@ -168,44 +207,45 @@ def _sort_value(
     # Die Zeile traegt neben Job und Treffern auch die Kern-Zaehler; fuer die
     # Sortierung zaehlen nur die ersten vier Werte.
     job, interests, skills, percent = item[:4]
-    if column == CHECK_COLUMN:
-        return ""
-    if column == 1:
+    header = COLUMNS[column] if 0 <= column < len(COLUMNS) else ""
+    if header == "F":
         return 1 if job.get("has_form") else 0
-    if column == 2:
+    if header == "Datum":
         # ISO-Datum aus der Ablage sortiert richtig, auch wenn dd.mm. steht.
         return str(job.get("published") or job.get("first_seen") or "")
-    if column == 3:
+    if header == "Titel":
         return str(job.get("title") or "").casefold()
-    if column == 4:
-        return str(job.get("contact_name") or "").casefold()
-    if column == 5:
-        return str(job.get("contact_email") or "").casefold()
-    if column == 6:
+    if header == "Pensum":
+        return str(job.get("workload") or "").casefold()
+    if header == "Firma":
         return str(job.get("company") or "").casefold()
-    if column == 7:
-        return str(job.get("city") or "").casefold()
-    if column == 8:
+    if header == "Adresse":
         return str(job.get("street") or "").casefold()
-    if column == 9:
+    if header == "PLZ":
         zone = str(job.get("zip") or "")
         return int(zone) if zone.isdigit() else 0
-    if column == 10:
-        return str(job.get("workload") or "").casefold()
-    if column == 11:
+    if header == "Ort":
+        return str(job.get("city") or "").casefold()
+    if header == "Weg":
         distance = job.get("distance_km")
         # Ohne Angabe steht die Zeile vorne (aufsteigend) bzw. hinten.
         return float(distance) if distance is not None else -1.0
-    if column == 12:
+    if header == "Ansprechperson":
+        return str(job.get("contact_name") or "").casefold()
+    if header == "E-Mail":
+        return str(job.get("contact_email") or "").casefold()
+    if header == "Interesse":
         return len(interests)
-    if column == 13:
+    if header == "Fähigkeit":
         return len(skills)
-    if column == 14:
+    if header == "Treffer":
         return percent if percent is not None else -1
-    # Ohne gespeicherte Vorlage bleibt der Wert leer; ein Status wie
-    # «Passend» gehoert nicht in die Spalte «Briefvorlage».
-    template_name = (names or {}).get(str(job.get("template_id") or ""), "")
-    return template_name.casefold()
+    if header == "Briefvorlage":
+        # Ohne gespeicherte Vorlage bleibt der Wert leer; ein Status wie
+        # «Passend» gehoert nicht in die Spalte «Briefvorlage».
+        template_name = (names or {}).get(str(job.get("template_id") or ""), "")
+        return template_name.casefold()
+    return ""
 
 
 class SearchButton(QPushButton):
@@ -387,21 +427,23 @@ class JobsPage(QWidget):
     # Spaltenbreiten und Sortierung: beim naechsten Start wieder so.
     # ------------------------------------------------------------------
     def _restore_view_state(self) -> None:
-        widths = self.window.settings.get("ansicht.stellen_spalten", [])
-        saved = widths if isinstance(widths, list) else []
-        if len(saved) != len(COLUMNS):
-            # Andere Spaltenzahl (z. B. vor dem Haekchen): Startbreiten.
-            saved = []
-        for column, default in enumerate(DEFAULT_WIDTHS):
-            width = saved[column] if column < len(saved) else 0
+        # Die Breiten haengen am Spaltennamen, nicht an der Position: eine
+        # geänderte Reihenfolge verschiebt sie nicht.
+        widths = self.window.settings.get("ansicht.stellen_breiten", {})
+        saved = widths if isinstance(widths, dict) else {}
+        for column, header in enumerate(COLUMNS):
+            width = saved.get(header)
             if not isinstance(width, int) or width < 30:
-                width = default
+                width = DEFAULT_WIDTHS.get(header, 80)
             self.table.setColumnWidth(column, width)
         state = self.window.settings.get("ansicht.stellen_sortierung", {})
         if not isinstance(state, dict):
             return
-        column = state.get("column", -1)
-        if isinstance(column, int) and 0 <= column < len(COLUMNS):
+        # Die Spalte steht als Name in den Einstellungen; ältere Fassungen
+        # speicherten eine Nummer, die nach dem Umbau nicht mehr passt.
+        header = state.get("column", "")
+        column = COLUMNS.index(header) if header in COLUMNS else -1
+        if column >= 0:
             self._sort_column = column
             self._sort_ascending = bool(state.get("ascending", True))
             self.table.horizontalHeader().setSortIndicator(
@@ -420,13 +462,19 @@ class JobsPage(QWidget):
         self._view_timer.start()
 
     def _save_view_state(self) -> None:
-        widths = [
-            self.table.columnWidth(column) for column in range(len(COLUMNS))
-        ]
-        self.window.settings.set("ansicht.stellen_spalten", widths)
+        widths = {
+            header: self.table.columnWidth(column)
+            for column, header in enumerate(COLUMNS)
+        }
+        self.window.settings.set("ansicht.stellen_breiten", widths)
+        header = (
+            COLUMNS[self._sort_column]
+            if 0 <= self._sort_column < len(COLUMNS)
+            else ""
+        )
         self.window.settings.set(
             "ansicht.stellen_sortierung",
-            {"column": self._sort_column, "ascending": self._sort_ascending},
+            {"column": header, "ascending": self._sort_ascending},
         )
         try:
             self.window.settings.save()
@@ -507,12 +555,22 @@ class JobsPage(QWidget):
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
             # Eine ignorierte Stelle steht nur noch unter «Ignoriert» und «Alle».
             # Die Kachel der Übersicht zählt genauso.
+            applied = set()
+            if status == "neu":
+                # Eine Stelle, für die es schon eine Bewerbung gibt, ist nicht
+                # mehr neu - auch wenn ihr Status noch nicht nachgezogen ist.
+                lookup = getattr(
+                    self.window.store, "job_ids_with_applications", None
+                )
+                if lookup is not None:
+                    applied = set(lookup())
             jobs = [
                 job
                 for job in jobs
                 if not is_applied(job.get("status"))
                 and not is_ignored(job.get("status"))
                 and not is_archived(job.get("status"))
+                and str(job.get("id")) not in applied
             ]
         if self.hide_forms.isChecked():
             jobs = [job for job in jobs if not job.get("has_form")]
@@ -557,10 +615,15 @@ class JobsPage(QWidget):
             min_percent = int(
                 self.window.settings.number("matching.min_percent", 50)
             )
+            # Neu gefundene Stellen stehen in «Neu» und zusätzlich in ihrer
+            # Einteilung; eine als passend abgelegte Stelle bleibt also auch
+            # dann in «Passend», wenn die Trefferquote allein sie nicht dorthin
+            # brächte.
             decorated = [
                 item
                 for item in decorated
                 if fit_matches(item[3], status, min_percent)
+                or job_status_fits(item[0].get("status"), status)
             ]
         # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
         decorated.sort(
@@ -614,52 +677,54 @@ class JobsPage(QWidget):
             check.setData(Qt.UserRole, job.get("id"))
             self.table.setItem(row, CHECK_COLUMN, check)
             briefvorlage = briefvorlage_name(job, templates, names, min_score)
-            values = (
-                "F" if job.get("has_form") else "",
-                format_date(job.get("published") or job.get("first_seen")),
-                job.get("title") or "",
-                job.get("contact_name") or "–",
-                job.get("contact_email") or "–",
-                job.get("company") or "",
-                job.get("city") or "",
-                job.get("street") or "–",
-                job.get("zip") or "–",
-                job.get("workload") or "",
-                (
+            values = {
+                "F": "F" if job.get("has_form") else "",
+                "Datum": format_date(job.get("published") or job.get("first_seen")),
+                "Titel": job.get("title") or "",
+                "Pensum": job.get("workload") or "",
+                "Firma": job.get("company") or "",
+                "Adresse": job.get("street") or "–",
+                "PLZ": job.get("zip") or "–",
+                "Ort": job.get("city") or "",
+                "Weg": (
                     f"{job.get('distance_km'):.0f} km"
                     if job.get("distance_km") is not None
                     else ""
                 ),
-                str(len(found_interests)) if found_interests else "–",
-                str(len(found_skills)) if found_skills else "–",
-                "–" if percent is None else f"{percent} %",
-                briefvorlage or "–",
-            )
-            for column, value in enumerate(values, start=CHECK_COLUMN + 1):
+                "Ansprechperson": job.get("contact_name") or "–",
+                "E-Mail": job.get("contact_email") or "–",
+                "Interesse": str(len(found_interests)) if found_interests else "–",
+                "Fähigkeit": str(len(found_skills)) if found_skills else "–",
+                "Treffer": "–" if percent is None else f"{percent} %",
+                "Briefvorlage": briefvorlage or "–",
+            }
+            for column in range(CHECK_COLUMN + 1, len(COLUMNS)):
+                header = COLUMNS[column]
+                value = values.get(header, "")
                 item = QTableWidgetItem(str(value))
-                if column == 1:
+                if header == "F":
                     if value:
                         item.setToolTip("Bewerbungsformular")
-                elif column == 4:
+                elif header == "Ansprechperson":
                     item.setToolTip(
                         "Ansprechperson aus der Anzeige"
                         if value != "–"
                         else "Die Anzeige nennt keine Ansprechperson"
                     )
-                elif column == 5:
+                elif header == "E-Mail":
                     item.setToolTip(
                         "Bewerbungsadresse aus der Anzeige"
                         if value != "–"
                         else "Die Anzeige nennt keine E-Mail-Adresse"
                     )
-                elif column in {8, 9}:
+                elif header in {"Adresse", "PLZ"}:
                     item.setToolTip(
                         "Adresse der Firma – aus dem Portal oder von der "
                         "Firmenwebsite"
                         if value != "–"
                         else "Adresse noch nicht gefunden"
                     )
-                elif column == 12:
+                elif header == "Interesse":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
                         (
@@ -672,14 +737,14 @@ class JobsPage(QWidget):
                         f"({FIT_LABELS[level]}, Schwelle {min_score})\n"
                         f"Stichworte: {job.get('keywords') or ''}"
                     )
-                elif column == 13:
+                elif header == "Fähigkeit":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
                         "Fähigkeiten in der Anzeige: " + ", ".join(found_skills)
                         if found_skills
                         else "Keine Fähigkeit aus dem Profil in der Anzeige"
                     )
-                elif column == HIT_COLUMN:
+                elif header == "Treffer":
                     item.setTextAlignment(Qt.AlignCenter)
                     if percent is not None:
                         item.setForeground(QBrush(hit_color(percent, lowest, highest)))
@@ -705,7 +770,7 @@ class JobsPage(QWidget):
                             + "\nFähigkeiten: "
                             + (", ".join(found_skills) or "keine")
                         )
-                elif column == 15:
+                elif header == "Briefvorlage":
                     item.setToolTip(
                         "Briefvorlage: "
                         + (briefvorlage or "noch keine bestimmt")
@@ -715,9 +780,9 @@ class JobsPage(QWidget):
                             str(job.get("status") or ""),
                         )
                     )
-                if column in {1, 2, 9, 10, 11, 12, 13, 14}:
+                if header in CENTERED:
                     item.setTextAlignment(Qt.AlignCenter)
-                if column == 2:
+                if header == "Titel":
                     item.setData(Qt.UserRole, job.get("id"))
                 self.table.setItem(row, column, item)
             self.table.setRowHeight(row, 28)

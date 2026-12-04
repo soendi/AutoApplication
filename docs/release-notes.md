@@ -1,3 +1,20 @@
+## AutoApplication 1.0.62
+
+### Geändert
+
+- **Bearbeitete Stellen sind nicht mehr neu.** Ignorierte, beworbene und
+  archivierte Stellen zählen nicht mehr zu «Neue Stellen», ebenso Stellen, zu
+  denen es bereits eine Bewerbung gibt – auch wenn der Status der Anzeige noch
+  nicht nachgezogen wurde. Kachel und Liste unter «Neu» gehen damit zusammen.
+- **Neue Stellen stehen in ihrer Kategorie.** Eine neu gefundene Stelle
+  erscheint unter «Neu» und zusätzlich unter «Passend» bzw. «Nicht passend» –
+  auch dann, wenn die persönliche Trefferquote allein sie nicht dorthin
+  brächte. Kachel und Liste «Passend» folgen derselben Regel.
+- **Spalten der Stellenübersicht neu geordnet:** F, Datum, Titel, Pensum,
+  Firma, Adresse, PLZ, Ort, Weg, Ansprechperson, E-Mail, Interesse, Fähigkeit,
+  Treffer, Briefvorlage. Gespeicherte Spaltenbreiten hängen jetzt am
+  Spaltennamen; beim ersten Start nach dem Update gelten die Startbreiten.
+
 ## AutoApplication 1.0.61
 
 ### Geändert

@@ -503,7 +503,9 @@ class Store:
             row = db.execute(
                 "SELECT COUNT(*) AS anzahl FROM jobs "
                 "WHERE first_seen = ? AND expired_at = '' "
-                "AND status NOT IN (%s)" % ", ".join("?" * len(hidden)),
+                "AND status NOT IN (%s) " % ", ".join("?" * len(hidden))
+                + "AND id NOT IN ("
+                "SELECT job_id FROM applications WHERE job_id != '')",
                 (stamp, *hidden),
             ).fetchone()
         return int((row["anzahl"] if row else 0) or 0)
@@ -623,6 +625,16 @@ class Store:
                 (code,),
             ).fetchone()
         return dict(row) if row else None
+
+    def job_ids_with_applications(self) -> set[str]:
+        """Stellen, zu denen es schon eine Bewerbung gibt (Entwurf oder mehr)."""
+        with self._db() as db:
+            rows = self._rows(
+                db.execute(
+                    "SELECT DISTINCT job_id FROM applications WHERE job_id != ''"
+                )
+            )
+        return {str(row["job_id"]) for row in rows}
 
     def application_by_job(self, job_id: str) -> dict[str, Any] | None:
         with self._db() as db:

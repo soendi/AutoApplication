@@ -465,6 +465,19 @@ def test_newest_job_count_counts_the_last_batch(tmp_path) -> None:
     assert Store(tmp_path / "leer.db").newest_job_count() == 0
 
 
+def test_job_with_application_is_no_longer_new(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    for number in ("1", "2", "3"):
+        store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")
+    assert store.newest_job_count() == 3
+
+    # Eine Bewerbung macht die Stelle auch dann nicht mehr neu, wenn ihr
+    # Status noch nicht auf «beworben» steht.
+    store.add_application("ostjob:2", "spedition", "Betreff", "Text")
+    assert store.newest_job_count() == 2
+    assert store.job_ids_with_applications() == {"ostjob:2"}
+
+
 def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
     # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: beworbene und
     # ignorierte Anzeigen fehlen in beiden.

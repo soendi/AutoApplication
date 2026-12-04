@@ -224,29 +224,37 @@ def test_new_card_shrinks_after_a_job_is_handled(app, tmp_path) -> None:
     window, overview = _window(tmp_path)
     assert window.applications is not None
     store = window.store
+    stamp = "2026-12-05T08:00:00+00:00"
+    for number in ("71", "72", "73"):
+        store.upsert_job(
+            Job(
+                id=f"ostjob:{number}",
+                source="ostjob",
+                source_id=number,
+                title="Disponent Zoll",
+                company="Firma",
+                url=f"https://example.org/{number}",
+                keywords="Zoll",
+            ),
+            now=stamp,
+        )
     overview.refresh()
     before = int(overview.values["neu"].text())
-    assert before > 0
-
-    # Eine Stelle ohne besondere Vorlage zählt mit; beworben und ignoriert
-    # waren schon vor dem Zählen draussen.
-    assert store.get_job("ostjob:5")["status"] == "allgemein"
-    assert before == store.newest_job_count()
-    assert before == 4
+    assert before == 3
 
     # Nach dem Lauf bearbeitet: beworben, ignoriert und archiviert fallen aus
     # der Zahl.
-    store.update_job("ostjob:5", status="beworben")
+    store.update_job("ostjob:71", status="beworben")
     overview.refresh()
     assert int(overview.values["neu"].text()) == before - 1
 
-    store.update_job("ostjob:6", status="ignoriert")
+    store.update_job("ostjob:72", status="ignoriert")
     overview.refresh()
     assert int(overview.values["neu"].text()) == before - 2
 
-    store.update_job("ostjob:1", status="archiviert")
+    store.update_job("ostjob:73", status="archiviert")
     overview.refresh()
-    assert int(overview.values["neu"].text()) == before - 3
+    assert int(overview.values["neu"].text()) == 0
 
 
 def _checked_statuses(window: _Window) -> dict[str, bool]:

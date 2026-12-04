@@ -12,6 +12,9 @@ except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
 
+STAMP = "2026-12-04T08:00:00+00:00"
+
+
 class _Store:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
@@ -20,10 +23,15 @@ class _Store:
         rows = [dict(job) for job in self.jobs]
         if status:
             rows = [row for row in rows if row.get("status") == status]
+        if first_seen:
+            rows = [row for row in rows if row.get("first_seen") == first_seen]
         return rows
 
     def newest_job_stamp(self) -> str:
-        return ""
+        return STAMP
+
+    def job_ids_with_applications(self) -> set[str]:
+        return set(getattr(self, "applications", set()))
 
 
 class _Settings:
@@ -96,6 +104,7 @@ def _job(name: str, status: str, text: str = "Zoll Disposition") -> dict:
         "description": text,
         "score": 3,
         "published": "2026-12-01",
+        "first_seen": STAMP,
     }
 
 
@@ -133,6 +142,42 @@ def test_passend_count_matches_the_list(app, tmp_path) -> None:
     page.status.setCurrentIndex(page.status.findData("passend"))
     page.refresh()
     assert len(page._rows) == len(passende_jobs(jobs, window.settings)) == 3
+
+
+def test_classified_new_job_shows_in_new_and_in_its_category(app, tmp_path) -> None:
+    jobs = [
+        # «passend» abgelegt, obwohl die Stichworte des Profils nicht greifen.
+        _job("passend", "passend", text="Buchhaltung und Lohn"),
+        # Ohne Passung - und die Trefferquote läge über der Schwelle.
+        _job("ohne", "ohne_passung", text="Zoll Disposition"),
+    ]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+
+    page.status.setCurrentIndex(page.status.findData("neu"))
+    page.refresh()
+    assert {row["id"] for row in page._rows} == {"passend", "ohne"}
+
+    # Die als passend abgelegte Stelle steht auch in «Passend» ...
+    page.status.setCurrentIndex(page.status.findData("passend"))
+    page.refresh()
+    assert "passend" in {row["id"] for row in page._rows}
+
+    # ... die ohne Passung auch in «Nicht passend».
+    page.status.setCurrentIndex(page.status.findData("nicht_passend"))
+    page.refresh()
+    assert "ohne" in {row["id"] for row in page._rows}
+
+
+def test_job_with_application_leaves_the_new_list(app, tmp_path) -> None:
+    jobs = [_job("offen", "neu"), _job("mit_bewerbung", "neu")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    # Status noch «neu», aber es gibt bereits eine Bewerbung dazu.
+    window.store.applications = {"mit_bewerbung"}
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData("neu"))
+    page.refresh()
+    assert [row["id"] for row in page._rows] == ["offen"]
 
 
 def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:

@@ -25,17 +25,22 @@ CARDS = (
     ("passend", "Passende Stellen", "jobs"),
     ("entwurf", "Entwürfe", "applications"),
     ("wartet", "Wartet auf Antwort", "applications"),
+    ("einladung", "Einladungen", "applications"),
+    ("zusage", "Zusagen", "applications"),
     ("antwort", "Ungelesene Antworten", "applications"),
 )
 
 # Eingefärbte Kacheln, sobald etwas zu tun ist: Neues hellgrün, Passendes
-# hellblau, Entwürfe hellgrau, Wartendes hellgelb, ungelesene Antworten
-# hellrot. Der Text wird dunkel, damit er auf der hellen Fläche lesbar bleibt.
+# hellblau, Entwürfe hellgrau, Wartendes hellgelb, Einladungen helltürkis,
+# Zusagen hellviolett, ungelesene Antworten hellrot. Der Text wird dunkel,
+# damit er auf der hellen Fläche lesbar bleibt.
 CARD_FILLS = {
     "neu": ("#c8e9d2", "#8dcfa4", "#10261a"),
     "passend": ("#cfdffb", "#93b9ec", "#0e2140"),
     "entwurf": ("#e6e6e6", "#bfbfbf", "#1f1f1f"),
     "wartet": ("#fbeec2", "#e8cf7d", "#3d3200"),
+    "einladung": ("#c6ecec", "#83d3d3", "#0d3030"),
+    "zusage": ("#e2dcf8", "#b2a3e8", "#231a45"),
     "antwort": ("#fadcdc", "#e9a8a8", "#4a1616"),
 }
 
@@ -219,11 +224,18 @@ class OverviewPage(QWidget):
         self.values["passend"].setText(str(passend))
         self.values["entwurf"].setText(str(applications.get("entwurf", 0)))
         self.values["wartet"].setText(str(waiting))
+        # Nur Antworten, die als Einladung oder Zusage eingeordnet wurden.
+        einladungen = applications.get("einladung", 0)
+        zusagen = applications.get("zusage", 0)
+        self.values["einladung"].setText(str(einladungen))
+        self.values["zusage"].setText(str(zusagen))
         self.values["antwort"].setText(str(unread))
         self._fill_card("neu", newest)
         self._fill_card("passend", passend)
         self._fill_card("entwurf", int(applications.get("entwurf", 0)))
         self._fill_card("wartet", waiting)
+        self._fill_card("einladung", int(einladungen))
+        self._fill_card("zusage", int(zusagen))
         self._fill_card("antwort", unread)
         if unread > 0 and not self._pulsing:
             self._pulsing = True
