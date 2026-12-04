@@ -544,22 +544,36 @@ def _station_in_sentence(line: str) -> str:
     return text.rstrip(". ")
 
 
-def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
-    """Platzhalter aus dem Werdegang: Stationen einzeln und als Satz.
+_STATION_DATE = re.compile(
+    r"^(?:seit\s+)?(?:\d{2}/\d{4}|\d{4}(?:\s*[-–/]\s*\d{2,4})?)\s+",
+    re.IGNORECASE,
+)
 
-    ``{werdegang}`` gibt die Stationen untereinander, ``{stationen}`` dieselben
-    in einem Satz (mit «; » getrennt, ohne die Aufgaben), ``{letzte_stelle}``
-    nur die erste.
+
+def _role_only(line: str) -> str:
+    """Funktion und Firma einer Station, ohne Zeitraum und Aufgaben."""
+    return _STATION_DATE.sub("", _station_in_sentence(line)).strip()
+
+
+def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
+    """Platzhalter aus dem Werdegang.
+
+    ``{werdegang}`` gibt alle Stationen untereinander. Für den Brief sind die
+    Platzhalter kürzer: ``{letzte_stelle}`` nennt die aktuelle Stelle (Funktion
+    und Firma, ohne Zeitraum), ``{stationen}`` die drei jüngsten Stationen davor
+    in einem Satz (mit «; » getrennt, ohne Aufgaben). Ohne frühere Stationen
+    steht dort die aktuelle - so bleibt der Satz lesbar.
     """
     lines = [
         " ".join(line.split())
         for line in str(profile.get("werdegang") or "").splitlines()
         if line.strip()
     ]
+    earlier = lines[1:4] or lines[:3]
     return {
         "werdegang": "\n".join(lines),
-        "stationen": "; ".join(_station_in_sentence(line) for line in lines),
-        "letzte_stelle": lines[0] if lines else "",
+        "stationen": "; ".join(_station_in_sentence(line) for line in earlier),
+        "letzte_stelle": _role_only(lines[0]) if lines else "",
     }
 
 

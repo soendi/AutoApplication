@@ -103,17 +103,38 @@ def test_werdegang_values_for_templates() -> None:
             )
         }
     )
-    assert values["letzte_stelle"].startswith("seit 07/2026: Techniker")
-    # Im Satz steht die Station ohne Aufgaben und ohne Doppelpunkt nach dem Jahr.
-    assert values["stationen"] == (
-        "seit 07/2026 Techniker, Muster AG; 2014–2026 Shipping Officer, Beispiel AG"
-    )
+    # Die aktuelle Stelle steht ohne Zeitraum, davor die früheren Stationen.
+    assert values["letzte_stelle"] == "Techniker, Muster AG"
+    assert values["stationen"] == "2014–2026 Shipping Officer, Beispiel AG"
     assert values["werdegang"].count("\n") == 1
     assert werdegang_values({}) == {
         "werdegang": "",
         "stationen": "",
         "letzte_stelle": "",
     }
+
+
+def test_werdegang_stationen_are_shortened_to_the_three_youngest() -> None:
+    values = werdegang_values(
+        {
+            "werdegang": (
+                "seit 07/2026: Techniker, Muster AG – Betreuung\n"
+                "2014–2026: Shipping Officer, Beispiel AG – Versand\n"
+                "2011–2013: Sachbearbeiter, Alt AG\n"
+                "2005–2011: Export, Alt2 AG\n"
+                "2003–2004: Helpdesk, Alt3 AG"
+            )
+        }
+    )
+    assert values["letzte_stelle"] == "Techniker, Muster AG"
+    stationen = values["stationen"].split("; ")
+    assert len(stationen) == 3
+    assert stationen[0].startswith("2014–2026")
+    assert "Alt3" not in values["stationen"]
+    # Ohne frühere Stationen bleibt der Satz trotzdem gefüllt.
+    single = werdegang_values({"werdegang": "seit 07/2026: Techniker, Muster AG"})
+    assert single["stationen"] == "seit 07/2026 Techniker, Muster AG"
+    assert single["letzte_stelle"] == "Techniker, Muster AG"
 
 
 def test_clean_email_removes_encoded_spaces() -> None:

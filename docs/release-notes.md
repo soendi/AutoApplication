@@ -1,3 +1,15 @@
+## AutoApplication 1.0.58
+
+### Geändert
+
+- **Kürzere Absätze zu den Stationen.** Die Vorlagen setzten mit
+  `{stationen}` den ganzen Werdegang als eine lange Aufzählung in den Brief.
+  Jetzt nennt der Satz zuerst die aktuelle Stelle (`{letzte_stelle}`, Funktion
+  und Firma ohne Zeitraum) und danach nur die drei jüngsten Stationen davor:
+  «Heute arbeite ich als … Davor: …, …; …». `{werdegang}` gibt weiterhin alle
+  Stationen aus. Bestehende Installationen ziehen die neuen Texte beim
+  nächsten Start nach.
+
 ## AutoApplication 1.0.57
 
 Die Anschreiben kommen jetzt aus dem eigenen Werdegang, der Platzhalter

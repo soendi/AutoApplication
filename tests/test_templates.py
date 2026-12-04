@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 7
+    assert payload["version"] == 8
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -196,6 +196,8 @@ def test_defaults_take_the_stations_from_the_profile() -> None:
     assert "Schenker" not in bodies
     assert "{erfahrung}" in bodies
     assert sum("{stationen}" in item.body for item in templates) >= 25
+    # Die aktuelle Stelle steht getrennt vom Rest des Werdegangs.
+    assert sum("{letzte_stelle}" in item.body for item in templates) >= 25
 
 
 def test_defaults_use_salutation_placeholder() -> None:
@@ -298,9 +300,8 @@ def test_stations_come_from_the_werdegang() -> None:
         ),
     }
     _subject, body = render_mail(template, profile, _job())
-    assert "Lagerist, Muster AG" in body
-    assert "Sachbearbeiter, Beispiel GmbH" in body
-    assert "; " in body
+    assert "Heute arbeite ich als Lagerist, Muster AG." in body
+    assert "Davor: 2018–2024 Sachbearbeiter, Beispiel GmbH." in body
 
 
 def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
@@ -321,8 +322,9 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "spedition")
     assert "{stationen}" in loaded.body
+    assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 7
+    assert loaded.revision == 8
 
 
 def test_templates_never_use_sharp_s() -> None:
