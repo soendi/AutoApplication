@@ -39,6 +39,47 @@ def test_draft_dialog_returns_six_values(app) -> None:
     assert files == []
 
 
+def test_proofreading_corrects_a_text_the_user_changed(app) -> None:
+    # Früher blieb der Text stehen, sobald er vor dem Klick bearbeitet wurde.
+    dialog = _bewerbung()
+    dialog.text.setPlainText(
+        "Sehr geehrter Herr Grob,\n\nich bewerbe mich kurzfristig auf die stelle."
+    )
+    dialog.proofread_texts()
+
+    dialog.apply_correction(
+        "mail",
+        "Sehr geehrter Herr Grob,\n\nIch bewerbe mich kurzfristig auf die Stelle.",
+    )
+
+    assert dialog.text.toPlainText().endswith("auf die Stelle.")
+    assert dialog.status.text() == "Rechtschreibung geprüft."
+
+
+def test_text_changed_during_the_check_stays(app) -> None:
+    dialog = _bewerbung()
+    dialog.text.setPlainText("Sehr geehrter Herr Grob,\n\nkurz.")
+    dialog.proofread_texts()
+
+    # Während der Prüfung getippt: die alte Korrektur darf das nicht ersetzen.
+    dialog.text.setPlainText("Sehr geehrter Herr Grob,\n\nneuer Absatz.")
+    dialog.apply_correction("mail", "Sehr geehrter Herr Grob,\n\nKurz.")
+
+    assert dialog.text.toPlainText().endswith("neuer Absatz.")
+    assert "während der Prüfung" in dialog.status.text()
+
+
+def test_proofreading_without_corrections_says_so(app) -> None:
+    dialog = _bewerbung()
+    text = dialog.text.toPlainText()
+    dialog.proofread_texts()
+
+    dialog.apply_correction("mail", text)
+
+    assert dialog.text.toPlainText() == text
+    assert dialog.status.text() == "Keine Korrekturen nötig."
+
+
 def test_confirm_closes_the_draft_dialog(app) -> None:
     # «Entwurf erstellen» ruft accept(); ein falsch entpacktes values() liess
     # den Dialog früher ohne Meldung offen.

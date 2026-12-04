@@ -342,6 +342,16 @@ class MainWindow(QMainWindow):
         self.jobs.show_passend_jobs()
         self.show_page("jobs")
 
+    def show_draft_applications(self) -> None:
+        """Aus der Übersicht zu den Entwürfen wechseln."""
+        self.applications.show_statuses({"entwurf"})
+        self.show_page("applications")
+
+    def show_waiting_applications(self) -> None:
+        """Aus der Übersicht zu den Bewerbungen mit offener Antwort wechseln."""
+        self.applications.show_statuses({"gesendet", "nachgefasst", "info"})
+        self.show_page("applications")
+
     def reload_settings(self) -> None:
         self.settings_page.load()
         self._setup_tray_visibility()

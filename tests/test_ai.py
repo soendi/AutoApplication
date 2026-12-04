@@ -47,6 +47,57 @@ def _groq_transport(calls: list) -> object:
     return send
 
 
+def _answering(answer: str, calls: list) -> object:
+    def send(url, payload, headers, timeout):
+        calls.append(payload)
+        return {"choices": [{"message": {"content": answer}}]}
+
+    return send
+
+
+def test_proofread_keeps_umlauts(tmp_path) -> None:
+    # Früher schrieb das Modell «Grüsse» zu «Gruesse» um; die Prüfung wehrt
+    # eine reine Umschrift ab und behält die Umlaute.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering("Gruesse aus der Schweiz fuer Herrn Mueller", calls),
+    )
+
+    assert (
+        client.proofread("Grüsse aus der Schweiz für Herrn Müller")
+        == "Grüsse aus der Schweiz für Herrn Müller"
+    )
+
+
+def test_proofread_repairs_transliterated_words(tmp_path) -> None:
+    # Auch wenn das Modell nebenher korrigiert: die Umschrift geht zurück.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering("Gruesse aus der Schweiz. Ich freue mich.", calls),
+    )
+
+    checked = client.proofread("Grüsse aus der schweiz. Ich freue mich.")
+
+    assert "Gruesse" not in checked
+    assert "Grüsse aus der Schweiz" in checked
+
+
+def test_proofread_prompt_forbids_transliteration(tmp_path) -> None:
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering("Grüsse", calls),
+    )
+
+    client.proofread("grüsse")
+
+    system = calls[0]["messages"][0]["content"]
+    assert "Umlaute bleiben Umlaute" in system
+    assert "nicht «Gruesse»" in system
+
+
 def test_groq_defaults_and_profile_hints(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json")
     settings.set("ai.enabled", True)

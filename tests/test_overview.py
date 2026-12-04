@@ -72,6 +72,12 @@ class _Window:
     def show_page(self, name: str) -> None:
         """Klickziel der übrigen Kacheln."""
 
+    def show_draft_applications(self) -> None:
+        """Klickziel der Kachel «Entwürfe»."""
+
+    def show_waiting_applications(self) -> None:
+        """Klickziel der Kachel «Wartet auf Antwort»."""
+
 
 @pytest.fixture(scope="module")
 def app():

@@ -364,6 +364,21 @@ class ApplicationsPage(QWidget):
             statuses.extend(section.selected_statuses())
         return statuses
 
+    def show_statuses(self, statuses: set[str]) -> None:
+        """Genau diese Stati zeigen (aus der Übersicht).
+
+        Die Häkchen richten sich danach: andere Stati sind aus, damit die
+        Liste genau die Zeilen der Kachel zeigt.
+        """
+        for section in self.sections:
+            for key, box in section.boxes.items():
+                wanted = key in statuses
+                if box.isChecked() != wanted:
+                    box.blockSignals(True)
+                    box.setChecked(wanted)
+                    box.blockSignals(False)
+        self.refresh()
+
     def refresh(self) -> None:
         applications = self.window.store.list_applications()
         days = int(self.window.settings.number("automation.follow_up_days", 14) or 14)

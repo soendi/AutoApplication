@@ -391,6 +391,8 @@ class DraftPreviewDialog(QDialog):
         self._salutation = salutation
         self._original_body = body
         self._original_letter = letter
+        # Text, wie er zur Rechtschreibprüfung ging (je Bereich).
+        self._checked_text: dict[str, str] = {}
         self._has_letter = bool(letter.strip())
         self._letter_pdf = letter_pdf
         self._tasks: list[Task] = []
@@ -723,10 +725,19 @@ class DraftPreviewDialog(QDialog):
         items = [("mail", self.text.toPlainText())]
         if self._has_letter:
             items.append(("letter", self.letter.toPlainText()))
+        # Der Stand beim Klick zählt: eigene Änderungen davor werden
+        # mitkorrigiert, Tippen während der Prüfung nicht überschrieben.
+        self._checked_text = {kind: text for kind, text in items}
         return [(kind, text) for kind, text in items if text.strip()]
 
     def apply_correction(self, kind: str, text: str) -> None:
-        """Korrigierten Text übernehmen - ausser er wurde schon geändert."""
+        """Korrigierten Text übernehmen.
+
+        Verglichen wird mit dem Text, der zur Prüfung ging: Was der Nutzer
+        vor dem Klick geändert hat, wird mitkorrigiert. Tippt er während der
+        Prüfung weiter, bleibt sein Text stehen - die Korrektur passt dann
+        nicht mehr zu ihm.
+        """
         corrected = (text or "").strip()
         if not corrected:
             self.set_status("Rechtschreibprüfung ohne Ergebnis.")
@@ -737,17 +748,21 @@ class DraftPreviewDialog(QDialog):
         else:
             field = self.text
             original = self._original_body
-        if field.toPlainText().strip() != original.strip():
+        checked = str(self._checked_text.get(kind, original)).strip()
+        if field.toPlainText().strip() != checked:
             self.set_status(
-                "Rechtschreibung geprüft – dein bereits bearbeiteter Text "
-                "bleibt stehen."
+                "Text wurde während der Prüfung geändert – bitte nochmals prüfen."
             )
             return
-        field.setPlainText(corrected)
+        self._checked_text[kind] = corrected
         if kind == "letter":
             self._original_letter = corrected
         else:
             self._original_body = corrected
+        if corrected == checked:
+            self.set_status("Keine Korrekturen nötig.")
+            return
+        field.setPlainText(corrected)
         self.set_status("Rechtschreibung geprüft.")
 
     def values(self) -> tuple[str, str, str, str, str, list[str]]:

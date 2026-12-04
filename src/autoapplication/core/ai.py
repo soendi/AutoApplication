@@ -314,6 +314,39 @@ def local_keywords(job: Job, vocabulary: list[str]) -> list[str]:
     return found
 
 
+# Umschrift, die manche Modelle ungefragt anwenden; die Pruefung wehrt sie ab.
+_UMLAUT_ASCII = {
+    "ä": "ae",
+    "ö": "oe",
+    "ü": "ue",
+    "Ä": "Ae",
+    "Ö": "Oe",
+    "Ü": "Ue",
+    "ß": "ss",
+}
+
+
+def _transliterated(text: str) -> str:
+    """Text mit umgeschriebenen Umlauten (ä -> ae, ß -> ss)."""
+    return "".join(_UMLAUT_ASCII.get(char, char) for char in text)
+
+
+def _restore_umlauts(original: str, corrected: str) -> str:
+    """Umschriften des Modells zurücknehmen: «Gruesse» wird «Grüsse».
+
+    Ersetzt werden nur Wörter, die im Ausgangstext einen Umlaut haben - ein
+    echtes «ue» oder «ae» im Text bleibt also stehen.
+    """
+    wanted: dict[str, str] = {}
+    for word in re.findall(r"\w+", original):
+        key = _transliterated(word)
+        if key != word:
+            wanted[key] = word.replace("ß", "ss")
+    if not wanted:
+        return corrected
+    return re.sub(r"\w+", lambda match: wanted.get(match.group(0), match.group(0)), corrected)
+
+
 class AiClient:
     """OpenAI-kompatibler Chat-Client fuer Stichworte und Antwortauswertung."""
 
@@ -711,13 +744,20 @@ class AiClient:
             return text
         system = (
             "Du korrigierst deutsche Texte: Rechtschreibung, Grammatik und "
-            "Zeichensetzung. Inhalt, Anrede, Namen, Zahlen und der Aufbau mit "
-            "Zeilenumbrüchen bleiben unverändert. Schreibe nie «ß», sondern "
-            "immer «ss»: Es ändert sich nur diese Schreibweise, sonst nichts. "
-            "Antworte nur mit dem korrigierten Text, ohne Kommentar und ohne "
-            "Anführungszeichen."
+            "Zeichensetzung. Korrigiere jeden Fehler und lass keinen stehen; "
+            "der Inhalt, die Anrede, Namen und Zahlen bleiben gleich, und die "
+            "Zeilenumbrüche bleiben, wo sie sind. Einzige Schreibvorgabe: "
+            "statt «ß» steht «ss». Umlaute bleiben Umlaute und werden nie "
+            "umschrieben: aus «Grüsse» wird «Grüsse», nicht «Gruesse»; aus "
+            "«für» nicht «fuer», aus «Müller» nicht «Mueller». Antworte nur "
+            "mit dem korrigierten Text, ohne Kommentar und ohne "
+            "Anführungszeichen. Ist der Text schon fehlerfrei, gib ihn "
+            "unverändert zurück."
         )
         corrected = self._chat(system, value, temperature=0.0).strip()
+        # Wehrt eine Umschrift ab: «Grüsse» bleibt «Grüsse», auch wenn das
+        # Modell daraus «Gruesse» gemacht hat.
+        corrected = _restore_umlauts(value, corrected)
         # Sicherheitsnetz: auch wenn das Modell ein «ß» liefert, steht im Text
         # ausschliesslich «ss».
         return corrected.replace("ß", "ss") or text

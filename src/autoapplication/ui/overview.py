@@ -140,6 +140,12 @@ class OverviewPage(QWidget):
             elif key == "passend":
                 # Gleiche Stelle, Filter «Passend», ohne die Ausblendungen.
                 frame.clicked.connect(self.window.show_passend_jobs)
+            elif key == "entwurf":
+                # Nur die Entwürfe: die Zahl der Kachel ist die Liste.
+                frame.clicked.connect(self.window.show_draft_applications)
+            elif key == "wartet":
+                # Nur, was auf Antwort wartet - gleiche Stati wie die Zahl.
+                frame.clicked.connect(self.window.show_waiting_applications)
             else:
                 frame.clicked.connect(
                     lambda target=page: self.window.show_page(target)

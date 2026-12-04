@@ -656,14 +656,17 @@ class Store:
         with self._db() as db:
             return self._rows(db.execute(query, values))
 
-    def application_counts(self) -> dict[str, int]:
-        with self._db() as db:
-            rows = self._rows(
-                db.execute(
-                    "SELECT status, COUNT(*) AS anzahl FROM applications GROUP BY status"
-                )
-            )
-        return {row["status"]: int(row["anzahl"]) for row in rows}
+    def application_counts(self, limit: int = 500) -> dict[str, int]:
+        """Wie viele Bewerbungen je Status offen sind.
+
+        Gezählt wird über dieselbe Liste, die die Bewerbungen-Ansicht zeigt
+        (gleiche Grenze): so stimmen Kachel und angezeigte Zeilen überein.
+        """
+        counts: dict[str, int] = {}
+        for application in self.list_applications(limit=limit):
+            key = str(application.get("status") or "")
+            counts[key] = counts.get(key, 0) + 1
+        return counts
 
     def active_applications(self) -> list[dict[str, Any]]:
         with self._db() as db:

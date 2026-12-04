@@ -1,3 +1,28 @@
+## AutoApplication 1.0.56
+
+Drei Korrekturen: Die Rechtschreibprüfung wirkt wieder auf bearbeiteten
+Texten und lässt Umlaute in Ruhe; zwei Kacheln der Übersicht zeigen genau die
+Zeilen ihrer Zahl.
+
+### Behoben
+
+- **Rechtschreibprüfung liess bearbeitete Texte stehen.** Wer den Text im
+  Fenster änderte und dann prüfte, bekam nur den Hinweis «dein bereits
+  bearbeiteter Text bleibt stehen» – korrigiert wurde nichts. Geprüft wird
+  jetzt der Stand beim Klick, die Korrektur wird übernommen. Nur wenn während
+  der laufenden Prüfung weitergetippt wird, bleibt der Text stehen (mit
+  Hinweis, nochmals zu prüfen). Ist nichts zu korrigieren, heisst es
+  «Keine Korrekturen nötig.»
+- **«Grüsse» wurde zu «Gruesse».** Die Vorgabe «statt ß immer ss» hat das
+  Modell auch auf Umlaute angewandt. Jetzt gilt sie nur noch für das ß, und
+  eine reine Umschrift (ä/ö/ü zu ae/oe/ue) wird zurückgenommen: «Grüsse»
+  bleibt «Grüsse», «für» bleibt «für».
+- **Kacheln «Entwürfe» und «Wartet auf Antwort» zeigten weniger als ihre
+  Zahl.** Der Klick wechselte nur die Ansicht, ohne die Status-Häkchen
+  anzupassen, und die Zahl konnte mehr zählen als die Liste zeigte. Jetzt
+  öffnet der Klick genau die Stati der Kachel, und gezählt wird über dieselbe
+  Liste wie die Ansicht – Zahl und Zeilen stimmen überein.
+
 ## AutoApplication 1.0.55
 
 ### Behoben
