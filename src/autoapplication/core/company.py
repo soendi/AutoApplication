@@ -43,6 +43,10 @@ SITEMAP_BYTES = 2_000_000
 # Sekunden, statt es der Reihe nach abzufragen.
 SITEMAP_PARTS = 24
 SITEMAP_WORKERS = 6
+# Eine weitere Gruppe lohnt nur, wenn ihr Rest mindestens einen Drittel der
+# Seitenfrist laesst. Sonst liefe jede Seite mit wenigen Millisekunden Frist
+# und zaehlte nur als Anfrage, ohne etwas zu finden.
+SITEMAP_SHARE = 3.0
 UNIT_CANDIDATES = 2
 # Ein Kuerzel wie RAV oder drei gewoehnliche Titelbegriffe im Pfad.
 UNIT_SCORE = 3
@@ -857,8 +861,12 @@ def sitemap_unit(
     profile_terms = _profile_terms(job, domain)
     picks: list[tuple[int, str]] = []
     tried: set[str] = set()
-    # Zuerst eine Liste, dann die Teilkarten in ihren Gruppen.
+    # Zuerst eine Liste, dann die Teilkarten in ihren Gruppen. Eine Gruppe
+    # beginnt nur, solange der Rest der Frist noch einen Drittel der
+    # Seitenfrist hergibt.
     for group in [None, *cards]:
+        if group and deadline - monotonic() < limit / SITEMAP_SHARE:
+            break
         urls = list(found)
         if group:
             for text in _read_parts(group, fetch):

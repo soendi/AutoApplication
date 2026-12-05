@@ -10,6 +10,10 @@
   – mal steht die Tätigkeit vorn, mal die Anforderung, mal der Bezug auf die
   frühere Stelle. Auch der übrige Brief folgt diesem Rhythmus: Gedanken, die
   zusammengehören, stehen in einem Satz statt in einer Kette kurzer Sätze.
+- **Sitemap startet keine Teilkarten ohne Frist.** Ist das Budget fast
+  aufgebraucht, wird keine weitere Gruppe von Teilkarten mehr gelesen. Vorher
+  lief eine letzte Gruppe mit wenigen Millisekunden Frist je Seite, die
+  ohnehin nichts mehr finden konnte, aber als Anfrage zählte.
 
 ## AutoApplication 1.0.77
 
