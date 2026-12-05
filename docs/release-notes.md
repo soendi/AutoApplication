@@ -31,6 +31,7 @@
 - **Kein doppeltes Leerzeichen.** Fehlt die Verfügbarkeit im Profil, heisst
   es «Ich bin verfügbar …» statt «Ich bin  verfügbar …». Fehlt ein anderer
   Wert mitten im Satz, gilt dasselbe; die Wörter bleiben unverändert.
+
 ## AutoApplication 1.0.74
 
 ### Neu
