@@ -7,11 +7,14 @@ ueber die Firma und werden nicht gelesen.
 
 from __future__ import annotations
 
+import inspect
 import logging
 import re
 import urllib.request
+from dataclasses import replace
+from time import monotonic
 from typing import Callable
-from urllib.parse import urljoin, urlparse
+from urllib.parse import quote, urljoin, urlparse
 
 from .. import APP_VERSION
 from .models import Job
@@ -21,6 +24,21 @@ log = logging.getLogger(__name__)
 
 # Eine Firma, die nicht antwortet, darf die Bewerbung nicht aufhalten.
 TIMEOUT = 6.0
+# Die Suche ist nur ein Zusatz: kurze Frist je Anfrage, ein Gesamtbudget fuer
+# den ganzen Suchpfad und hoechstens zwei gepruefte Kandidaten. Ein blockierter
+# Suchdienst kostet den Entwurf damit nur wenige Sekunden.
+SEARCH_TIMEOUT = 2.5
+SEARCH_BUDGET = 5.0
+SEARCH_CANDIDATES = 2
+# Kantonale und kommunale Portale verlinken ihre Einheiten nicht auf der
+# Startseite; ihre Sitemap nennt sie. Auch dieser Zusatz bleibt kurz: eigene
+# Frist, ein Budget und hoechstens zwei gepruefte Seiten.
+SITEMAP_TIMEOUT = 4.0
+SITEMAP_BUDGET = 6.0
+SITEMAP_BYTES = 2_000_000
+UNIT_CANDIDATES = 2
+# Ein Kuerzel wie RAV oder drei gewoehnliche Titelbegriffe im Pfad.
+UNIT_SCORE = 3
 PAGE_BYTES = 400_000
 # So viel Text geht an die KI: genug fuer Profil und Produkte, kein Menuebrei.
 TEXT_LIMIT = 1800
@@ -73,6 +91,36 @@ _ANCHOR_RE = re.compile(
     r"(?is)<a\b[^>]*href\s*=\s*[\"']([^\"']+)[\"'][^>]*>(.*?)</a\s*>"
 )
 _LINK_RE = re.compile(r"https?://[^\s\"'<>]+")
+# Suche nach der Firma, wenn die Domain nichts hergibt (Bing als RSS).
+_SEARCH_URL = "https://www.bing.com/search?format=rss&q={query}"
+# Verzeichnisse und soziale Netzwerke beschreiben die Firma nicht selbst.
+_DIRECTORY_DOMAINS = (
+    "local.ch",
+    "search.ch",
+    "zefix.ch",
+    "moneyhouse.ch",
+    "facebook.com",
+    "instagram.com",
+    "linkedin.com",
+    "xing.com",
+    "youtube.com",
+    "wikipedia.org",
+    "yellowpages.com",
+    "mapquest.com",
+    "help.ch",
+)
+# Rechtsformen sagen nichts ueber die Firma.
+_LEGAL_WORDS = {
+    "gmbh",
+    "genossenschaft",
+    "stiftung",
+    "verein",
+    "holding",
+    "gruppe",
+    "group",
+    "schweiz",
+    "swiss",
+}
 # Anmelde- und Formularseiten beschreiben die Organisation nicht.
 _UNIT_SKIP = (
     "anmeldung",
@@ -186,6 +234,9 @@ def title_terms(title: str) -> dict[str, int]:
         terms[word] = max(terms.get(word, 0), weight)
     return terms
 
+# Laengere Linktexte sind Teaser, keine Menuepunkte.
+_LABEL_LIMIT = 60
+
 # Seiten, auf denen eine Firma sich selbst beschreibt.
 _ABOUT_WORDS = (
     "ueber-uns",
@@ -232,7 +283,21 @@ def company_domain(job: Job) -> str:
     return ""
 
 
-def fetch_site(url: str) -> str:
+def _accept_for(url: str) -> str:
+    """Was die Seite liefert: HTML, oder robots.txt und Sitemap als Text/XML.
+
+    Strenge Server antworten auf HTML-Wuensche fuer robots.txt mit «406 Not
+    Acceptable»; deshalb fragt der Zusatzpfad nach Text und XML.
+    """
+    path = urlparse(url).path.casefold()
+    if path.endswith((".txt", ".xml")):
+        return "text/plain,application/xml,text/xml;q=0.9,*/*;q=0.5"
+    return "text/html,application/xhtml+xml"
+
+
+def fetch_site(
+    url: str, timeout: float = TIMEOUT, limit: int = PAGE_BYTES
+) -> str:
     """HTML einer Firmenseite holen; jeder Fehler ergibt leeren Text."""
     target = (url or "").strip()
     if not target.lower().startswith(("http://", "https://")):
@@ -242,12 +307,12 @@ def fetch_site(url: str) -> str:
         headers={
             "User-Agent": USER_AGENT,
             "Accept-Language": "de-CH,de;q=0.9,en;q=0.5",
-            "Accept": "text/html,application/xhtml+xml",
+            "Accept": _accept_for(target),
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=TIMEOUT) as response:
-            return response.read(PAGE_BYTES).decode("utf-8", "replace")
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read(limit).decode("utf-8", "replace")
     except Exception as exc:  # noqa: BLE001 - die Seite ist nur ein Zusatz
         log.info("Firmenwebsite nicht lesbar (%s): %s", target, exc)
         return ""
@@ -357,6 +422,252 @@ def _job_ad(url: str) -> bool:
     return any(part in path for part in _JOB_PATHS)
 
 
+def company_tokens(company: str) -> list[str]:
+    """Unterscheidbare Woerter des Firmennamens."""
+    result: list[str] = []
+    for part in re.split(r"[^\wÄÖÜäöüß]+", company or ""):
+        word = part.casefold()
+        if len(word) < 4 or word in _LEGAL_WORDS or word.isdigit():
+            continue
+        if word not in result:
+            result.append(word)
+    return result
+
+
+def _profile_terms(job: Job, domain: str) -> dict[str, int]:
+    """Woran ein Text als zugehoerig zu Firma, Einheit und Ort erkennbar ist."""
+    terms = dict(title_terms(job.title))
+    for token in company_tokens(job.company):
+        terms.setdefault(token, 1)
+    city = " ".join((job.city or "").split()).casefold()
+    if len(city) >= 3:
+        terms.setdefault(city, 1)
+    for label in (domain or "").split("."):
+        if len(label) >= 4 and label not in _LEGAL_WORDS:
+            terms.setdefault(label, 1)
+    return terms
+
+
+def _mentions(text: str, terms: dict[str, int]) -> bool:
+    """Ob der Text einen dieser Begriffe nennt."""
+    hay = " ".join((text or "").split()).casefold()
+    if not hay:
+        return False
+    return any(re.search(r"\b%s\b" % re.escape(term), hay) for term in terms)
+
+
+def search_results(html: str, limit: int = 3) -> list[str]:
+    """Links aus den RSS-Treffern der Suche."""
+    urls: list[str] = []
+    for item in re.findall(r"(?is)<item>(.*?)</item>", html or ""):
+        match = re.search(r"(?is)<link>\s*(.*?)\s*</link>", item)
+        if not match:
+            continue
+        url = match.group(1).strip()
+        if url.lower().startswith(("http://", "https://")) and url not in urls:
+            urls.append(url)
+    return urls[:limit]
+
+
+def _positional(fetcher: Callable[..., str]) -> int:
+    """Wie viele Positionsargumente der Fetcher annimmt (mehr als drei egal)."""
+    try:
+        parameters = list(inspect.signature(fetcher).parameters.values())
+    except (TypeError, ValueError):
+        return 1
+    if any(item.kind is item.VAR_POSITIONAL for item in parameters):
+        return 9
+    return sum(
+        1
+        for item in parameters
+        if item.kind in (item.POSITIONAL_ONLY, item.POSITIONAL_OR_KEYWORD)
+    )
+
+
+def _timed_fetch(
+    fetcher: Callable[..., str], url: str, timeout: float, limit: int | None = None
+) -> str:
+    """Seite im Zusatzpfad holen; ein Fehler oder eine Frist ergibt leeren Text."""
+    count = _positional(fetcher)
+    try:
+        if limit is not None and count >= 3:
+            return fetcher(url, timeout, limit) or ""
+        if count >= 2:
+            return fetcher(url, timeout) or ""
+        return fetcher(url) or ""
+    except Exception as exc:  # noqa: BLE001 - der Zusatz darf nichts kosten
+        log.info("Zusatzseite nicht lesbar (%s): %s", url, exc)
+        return ""
+
+
+def search_company_site(
+    job: Job,
+    fetcher: Callable[..., str] = fetch_site,
+    timeout: float | None = None,
+    budget: float | None = None,
+) -> tuple[str, str]:
+    """Firmenwebsite ueber eine Suche finden - nur mit belegbarem Treffer.
+
+    Gesucht wird nach Firmenname und Ort. Ein Treffer zaehlt nur, wenn seine
+    Seite den Firmennamen oder den Ort wirklich nennt; fremde Treffer und
+    Verzeichnisse fallen weg. So entstehen keine Aussagen ueber eine falsche
+    Firma. Suche und Kandidatenseiten laufen mit eigener, kurzer Frist und
+    einem gemeinsamen Budget; geprueft werden hoechstens zwei Kandidaten.
+    """
+    company = (job.company or "").strip()
+    if not company:
+        return "", ""
+    limit = SEARCH_TIMEOUT if timeout is None else timeout
+    deadline = monotonic() + (SEARCH_BUDGET if budget is None else budget)
+
+    def fetch(url: str) -> str:
+        left = deadline - monotonic()
+        if left <= 0:
+            return ""
+        return _timed_fetch(fetcher, url, min(limit, left))
+
+    query = f'"{company}" {(job.city or "").strip()}'.strip()
+    html = fetch(_SEARCH_URL.format(query=quote(query)))
+    tokens = company_tokens(company)
+    city = (job.city or "").strip().casefold()
+    tried = 0
+    for url in search_results(html):
+        domain = domain_of(url)
+        if not domain or _blocked(domain):
+            continue
+        if any(domain == item or domain.endswith("." + item) for item in _DIRECTORY_DOMAINS):
+            continue
+        if tried >= SEARCH_CANDIDATES:
+            break
+        tried += 1
+        page = fetch(url)
+        hay = f"{url} {readable(page)}".casefold()
+        if (tokens and any(token in hay for token in tokens)) or (
+            city and city in hay
+        ):
+            return domain, url
+    return "", ""
+
+
+def sitemap_link(html: str, base: str) -> str:
+    """Adresse der Sitemap, wenn die Seite sie im Kopf nennt."""
+    match = re.search(
+        r"(?is)<link[^>]+rel\s*=\s*[\"']sitemap[\"'][^>]*"
+        r"href\s*=\s*[\"']([^\"']+)",
+        html or "",
+    )
+    if not match:
+        return ""
+    url = urljoin(base, match.group(1).strip())
+    return url if url.lower().startswith(("http://", "https://")) else ""
+
+
+def robots_sitemaps(text: str) -> list[str]:
+    """Sitemap-Adressen aus der robots.txt - bei Portalen der einzige Hinweis."""
+    return [
+        match.group(1).strip()
+        for match in re.finditer(r"(?im)^\s*sitemap\s*:\s*(\S+)", text or "")
+        if match.group(1).strip().lower().startswith(("http://", "https://"))
+    ]
+
+
+def sitemap_links(text: str) -> list[str]:
+    """Die Adressen einer Sitemap oder eines Sitemap-Index."""
+    return [
+        " ".join(item.split())
+        for item in re.findall(r"(?is)<loc>\s*(.*?)\s*</loc>", text or "")
+        if item.strip().lower().startswith(("http://", "https://"))
+    ]
+
+
+def slug_score(url: str, terms: dict[str, int]) -> int:
+    """Wie stark der Pfad einer Adresse die Begriffe des Stellentitels traegt.
+
+    «rav-heerbrugg.html» traegt RAV und Heerbrugg, eine blosse Ortsseite nur
+    den Ort. Nur Seiten mit genug Beleg im Pfad kommen als Einheit in Frage.
+    """
+    words = set(re.split(r"[^\wÄÖÜäöüß]+", urlparse(url).path.casefold()))
+    return sum(weight for term, weight in terms.items() if term in words)
+
+
+def _unit_path(url: str) -> bool:
+    """Seiten, die eine Einheit beschreiben - keine Anmeldung, News, Stellen."""
+    path = urlparse(url).path.casefold()
+    if _job_ad(url):
+        return False
+    skip = _UNIT_SKIP + ("news", "medienmitteilung", "aktuelles")
+    return not any(item.replace(" ", "-") in path for item in skip)
+
+
+def sitemap_unit(
+    job: Job,
+    html: str,
+    base: str,
+    fetcher: Callable[..., str] = fetch_site,
+    timeout: float | None = None,
+    budget: float | None = None,
+) -> tuple[str, str]:
+    """Einheitenseite aus der Sitemap der Portaldomain - nur mit Beleg.
+
+    Kantonale und kommunale Portale verlinken ihre Einheiten selten auf der
+    Startseite, ihre Sitemap nennt sie aber. Geprueft werden hoechstens zwei
+    Adressen, deren Pfad die Begriffe des Stellentitels traegt; uebernommen
+    wird nur eine Seite, die die Einheit auch wirklich nennt. So kommt kein
+    fremder Text in den Auszug, nur weil die Domain weitlaeufig ist.
+    """
+    terms = title_terms(job.title)
+    if not terms:
+        return "", ""
+    domain = domain_of(base)
+    limit = SITEMAP_TIMEOUT if timeout is None else timeout
+    deadline = monotonic() + (SITEMAP_BUDGET if budget is None else budget)
+
+    def fetch(url: str, size: int = PAGE_BYTES) -> str:
+        left = deadline - monotonic()
+        if left <= 0:
+            return ""
+        return _timed_fetch(fetcher, url, min(limit, left), size)
+
+    sources: list[str] = []
+    link = sitemap_link(html, base)
+    if link:
+        sources.append(link)
+    if not link:
+        sources.extend(robots_sitemaps(fetch(urljoin(base, "/robots.txt"))))
+    sources.extend(urljoin(base, path) for path in ("/sitemap.xml", "/sitemap_index.xml"))
+    found: list[str] = []
+    for source in sources:
+        text = fetch(source, SITEMAP_BYTES)
+        if not text:
+            continue
+        found = sitemap_links(text)
+        if found and "<sitemapindex" in text.casefold():
+            # Ein Index nennt Teil-Sitemaps; zwei davon genuegen.
+            parts: list[str] = []
+            for child in found[:2]:
+                parts.extend(sitemap_links(fetch(child, SITEMAP_BYTES)))
+            found = parts
+        if found:
+            break
+    picks: list[tuple[int, str]] = []
+    for url in found:
+        if not _same_site(domain_of(url), domain) or not _unit_path(url):
+            continue
+        score = slug_score(url, terms)
+        if score < UNIT_SCORE:
+            continue
+        picks.append((score, url))
+    # Der beste Pfad zuerst; bei Gleichstand die kuerzere Adresse.
+    picks.sort(key=lambda item: (-item[0], len(item[1])))
+    profile_terms = _profile_terms(job, domain)
+    for _, url in picks[:UNIT_CANDIDATES]:
+        page = fetch(url)
+        unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
+        if unit_text and _mentions(unit_text, profile_terms):
+            return url, unit_text
+    return "", ""
+
+
 def refresh_url(html: str, base: str) -> str:
     """Ziel eines Meta-Refresh - viele Seiten leiten so ohne JavaScript um."""
     for tag in re.findall(r"(?is)<meta[^>]+>", html or ""):
@@ -386,6 +697,23 @@ def _same_page(url: str, base: str) -> bool:
     )
 
 
+def _same_site(left: str, right: str) -> bool:
+    """Ob zwei Domains dieselbe Website meinen - mit oder ohne «www»."""
+    return left.removeprefix("www.") == right.removeprefix("www.")
+
+
+def _anchor_label(label: str) -> str:
+    """Kurzer Linktext; leer, wenn der Anker ein Teaser und kein Menuepunkt ist.
+
+    Kantonale Portale haengen an Neuigkeiten einen Anker, dessen Linktext der
+    ganze Teaser ist. Solche Anker sind keine Menuepunkte («Über uns»): das
+    Wort «Unternehmen» in einem Teaser macht die Meldung nicht zur
+    Firmenseite.
+    """
+    text = " ".join(strip_html(label).split())
+    return text if len(text) <= _LABEL_LIMIT else ""
+
+
 def about_link(html: str, base: str) -> str:
     """Erster Verweis auf eine Seite ueber die Firma, auf derselben Domain."""
     domain = domain_of(base)
@@ -393,14 +721,14 @@ def about_link(html: str, base: str) -> str:
         target = href.strip()
         if not target or target.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
-        words = strip_html(label).lower()
+        words = _anchor_label(label).lower()
         hint = target.lower()
         if not any(word in hint or word in words for word in _ABOUT_WORDS):
             continue
         url = _link_url(target, base)
         if not url or _same_page(url, base) or _job_ad(url):
             continue
-        if domain_of(url) != domain:
+        if not _same_site(domain_of(url), domain):
             continue
         return url
     return ""
@@ -423,7 +751,7 @@ def unit_candidate(html: str, base: str, title: str) -> tuple[str, int]:
         target = href.strip()
         if not target or target.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
-        hay = f"{target} {strip_html(label)}".casefold()
+        hay = f"{target} {_anchor_label(label)}".casefold()
         if any(skip in hay for skip in _UNIT_SKIP):
             continue
         score = sum(
@@ -436,7 +764,7 @@ def unit_candidate(html: str, base: str, title: str) -> tuple[str, int]:
         url = _link_url(target, base)
         if not url or _same_page(url, base) or _job_ad(url):
             continue
-        if domain_of(url) != domain:
+        if not _same_site(domain_of(url), domain):
             continue
         best, best_score = url, score
     return best, best_score
@@ -472,17 +800,24 @@ def _read_company(
     job: Job,
     fetcher: Callable[[str], str],
     cache: ProfileCache | None,
+    allow_search: bool = True,
 ) -> tuple[str, str]:
     domain = company_domain(job)
-    if not domain:
-        return "", ""
-    if cache is not None and domain in cache:
+    if domain and cache is not None and domain in cache:
         return cache[domain]
-    html = fetcher(f"https://{domain}/")
-    base = f"https://{domain}"
-    if not html:
-        html = fetcher(f"http://{domain}/")
-        base = f"http://{domain}"
+    terms = _profile_terms(job, domain)
+
+    def related(text: str) -> bool:
+        """Gehoert der Text zur Stelle? Ohne Anhaltspunkte bleibt er stehen."""
+        return not terms or _mentions(text, terms)
+
+    html = ""
+    base = f"https://{domain}" if domain else ""
+    if domain:
+        html = fetcher(f"https://{domain}/")
+        if not html:
+            html = fetcher(f"http://{domain}/")
+            base = f"http://{domain}"
     parts: list[str] = []
     chosen = ""
     if html:
@@ -500,8 +835,12 @@ def _read_company(
         canonical = canonical_url(html, base)
         if canonical:
             base = canonical
+        # Nur was Firma, Einheit oder Ort nennt, gehoert in den Auszug: die
+        # Startseite eines Kantons erzaehlt sonst von der Bodenpolitik statt
+        # vom RAV. Nennt die Seite im Titel ihre Firma, ist ihr Text ihrer.
         head = page_summary(html)
-        if head:
+        head_ok = bool(head) and related(head)
+        if head_ok:
             parts.append(head)
         # Die Einheit aus dem Titel (RAV, HR, IT) hat oft ihre eigene Seite und
         # beschreibt sich dort genauer als die allgemeine Homepage. Eine
@@ -513,17 +852,30 @@ def _read_company(
             unit = ""
         elif unit:
             about = ""
+        # Ohne Verweis auf der Startseite nennt die Sitemap der Portaldomain
+        # ihre Einheiten («rav-heerbrugg»). Auch dort gilt: nur der Pfad mit
+        # Titelbegriffen und ein Text, der die Einheit wirklich nennt.
+        # Nur wenn die Seite sich nicht selbst als Firma zu erkennen gibt:
+        # eine gewoehnliche Firmenseite braucht keine Sitemap-Abfrage.
+        page_text = ""
+        if not unit and not about and not head_ok:
+            unit, page_text = sitemap_unit(job, html, base, fetcher)
         unit_text = ""
         if unit:
-            page = fetcher(unit)
-            unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
+            if page_text:
+                unit_text = page_text
+            else:
+                page = fetcher(unit)
+                unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
+            if unit_text and not related(unit_text):
+                unit_text = ""
             if unit_text:
                 parts.append(unit_text)
                 chosen = unit
         # Mit eigener Seite der Einheit braucht die KI die allgemeinen
         # Neuigkeiten der Startseite nicht.
         text = without_lists(readable(html))
-        if text and not unit_text:
+        if text and not unit_text and (head_ok or related(text)):
             parts.append(text[:TEXT_LIMIT])
         # Ohne eigene Seite der Einheit ist «Über uns» die beste Beschreibung.
         if not unit_text:
@@ -531,13 +883,33 @@ def _read_company(
             if about:
                 page = fetcher(about)
                 about_text = without_lists(readable(page))[:ABOUT_LIMIT] if page else ""
-                if about_text and about_text not in text:
+                if (
+                    about_text
+                    and (head_ok or related(about_text))
+                    and about_text not in text
+                ):
                     parts.append(about_text)
                     chosen = about
     result = f"Website {domain}:\n" + "\n".join(parts) if parts else ""
     result = result.strip()
     source = chosen or (f"https://{domain}/" if result else "")
-    if cache is not None:
+    # Ohne brauchbaren Text hilft die Suche nach Firma und Ort - aber nur mit
+    # einem Treffer, der Firma oder Ort wirklich nennt.
+    if not result and allow_search:
+        found, found_url = search_company_site(job, fetcher)
+        if found and found != domain:
+            proxy = replace(
+                job,
+                contact_email=f"info@{found}",
+                apply_url="",
+                raw={},
+            )
+            profile, page = _read_company(
+                proxy, fetcher, cache, allow_search=False
+            )
+            if profile:
+                return profile, page or found_url
+    if domain and cache is not None:
         cache[domain] = (result, source)
     return result, source
 

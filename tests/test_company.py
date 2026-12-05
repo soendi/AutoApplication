@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
+from time import monotonic, sleep
+
 from autoapplication.core.company import (
+    SEARCH_CANDIDATES,
+    UNIT_CANDIDATES,
+    SEARCH_TIMEOUT,
+    TIMEOUT,
     about_link,
     company_domain,
     company_profile,
     company_profile_with_source,
     page_summary,
     readable,
+    search_company_site,
+    sitemap_unit,
     short_profile,
     title_terms,
     unit_link,
@@ -126,7 +134,10 @@ def test_profile_is_read_once_per_domain() -> None:
 
     def fetcher(url: str) -> str:
         calls.append(url)
-        return "<html><body>Wir bauen Foerderbaender.</body></html>"
+        return (
+            "<html><head><title>Muster Logistik AG</title></head>"
+            "<body>Muster Logistik baut Foerderbaender.</body></html>"
+        )
 
     first = company_profile(_job(), fetcher=fetcher, cache=cache)
     second = company_profile(_job(), fetcher=fetcher, cache=cache)
@@ -268,19 +279,330 @@ def test_without_lists_drops_location_tables() -> None:
 
 def test_meta_refresh_is_followed_without_javascript() -> None:
     pages = {
-        "https://alt.ch/": (
+        "https://raphael-sg.ch/": (
             '<html><head><meta http-equiv="refresh" '
-            'content="0; URL=https://alt.ch/2018/index.php"></head>'
+            'content="0; URL=https://raphael-sg.ch/2018/index.php"></head>'
             "<body></body></html>"
         ),
-        "https://alt.ch/2018/index.php": (
+        "https://raphael-sg.ch/2018/index.php": (
             "<html><body><p>Im Raphael koennen Sie Ihr Leben gemäss Ihren "
             "Moeglichkeiten mitgestalten.</p></body></html>"
         ),
     }
-    job = _job(company="Alt AG", contact_email="info@alt.ch")
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        contact_email="info@raphael-sg.ch",
+    )
     text, source = company_profile_with_source(
         job, fetcher=lambda url: pages.get(url, "")
     )
     assert "mitgestalten" in text
-    assert source == "https://alt.ch/2018/index.php"
+    assert source == "https://raphael-sg.ch/2018/index.php"
+
+
+def _rss(*links: str) -> str:
+    items = "".join(
+        f"<item><title>Treffer</title><link>{link}</link></item>" for link in links
+    )
+    return f"<rss><channel>{items}</channel></rss>"
+
+
+def test_search_finds_the_site_when_the_known_domain_has_no_text() -> None:
+    page = (
+        "<html><head><title>Raphael</title></head><body><p>Im Raphael "
+        "koennen Sie Ihr Leben gemäss Ihren Moeglichkeiten mitgestalten.</p>"
+        "</body></html>"
+    )
+
+    def fetcher(url: str) -> str:
+        if "bing.com/search" in url:
+            return _rss("https://www.raphael-sg.ch/2018/index.php")
+        if "raphael-sg.ch" in url:
+            return page
+        return ""
+
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        city="Heerbrugg",
+        contact_email="",
+        raw={},
+    )
+    text, source = company_profile_with_source(job, fetcher=fetcher)
+    assert "mitgestalten" in text
+    assert "raphael-sg.ch" in source
+
+
+def test_search_without_a_matching_page_invents_nothing() -> None:
+    def fetcher(url: str) -> str:
+        if "bing.com/search" in url:
+            return _rss("https://fremd.example/")
+        if "fremd.example" in url:
+            return "<html><body><p>NW Natural Gas in The Dalles.</p></body></html>"
+        return ""
+
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        city="Heerbrugg",
+        contact_email="",
+        raw={},
+    )
+    assert company_profile_with_source(job, fetcher=fetcher) == ("", "")
+
+
+def test_blocked_search_service_does_not_stall_the_draft() -> None:
+    calls: list[tuple[str, float]] = []
+
+    def fetcher(url: str, timeout: float) -> str:
+        # Ein blockierter Dienst antwortet nicht; urlopen gibt nach der Frist auf.
+        calls.append((url, timeout))
+        raise TimeoutError("Zeit abgelaufen")
+
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        city="Heerbrugg",
+        contact_email="",
+        raw={},
+    )
+    started = monotonic()
+    assert company_profile_with_source(job, fetcher=fetcher) == ("", "")
+    assert monotonic() - started < 1.0
+    # Nur die Suche wird gefragt, und zwar mit eigener kurzer Frist.
+    assert len(calls) == 1
+    assert calls[0][1] <= SEARCH_TIMEOUT < TIMEOUT
+
+
+def test_search_checks_at_most_two_candidates() -> None:
+    calls: list[tuple[str, float]] = []
+
+    def fetcher(url: str, timeout: float) -> str:
+        calls.append((url, timeout))
+        if "bing.com/search" in url:
+            return _rss(
+                "https://eins.example/",
+                "https://zwei.example/",
+                "https://drei.example/",
+                "https://vier.example/",
+            )
+        raise TimeoutError("Zeit abgelaufen")
+
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        city="Heerbrugg",
+        contact_email="",
+        raw={},
+    )
+    assert search_company_site(job, fetcher) == ("", "")
+    visits = [url for url, _ in calls if "bing.com/search" not in url]
+    assert visits == ["https://eins.example/", "https://zwei.example/"]
+    assert all(timeout <= SEARCH_TIMEOUT for _, timeout in calls)
+
+
+def test_search_path_stays_within_its_budget() -> None:
+    calls: list[str] = []
+
+    def fetcher(url: str, timeout: float) -> str:
+        calls.append(url)
+        # Jede Anfrage fuellt die Frist voll aus - wie ein haengender Dienst.
+        sleep(timeout)
+        if "bing.com/search" in url:
+            return _rss(
+                "https://eins.example/",
+                "https://zwei.example/",
+                "https://drei.example/",
+            )
+        return ""
+
+    job = _job(
+        company="Wohnheimgenossenschaft Raphael",
+        city="Heerbrugg",
+        contact_email="",
+        raw={},
+    )
+    started = monotonic()
+    found = search_company_site(job, fetcher, timeout=0.05, budget=0.12)
+    elapsed = monotonic() - started
+    assert found == ("", "")
+    # Das Budget deckelt den ganzen Pfad, nicht nur die einzelne Anfrage.
+    assert elapsed < 0.12 + 0.2
+    assert len(calls) >= 1
+
+
+def test_about_link_ignores_news_teasers() -> None:
+    # Kantonale Portale verlinken Meldungen mit dem ganzen Teaser als Linktext.
+    html = (
+        '<a href="/news/bodenpolitik.html">27.11.2026 Wirtschaftsstandort mit '
+        "aktiver Bodenpolitik stärken Unternehmen sollen im Kanton St.Gallen "
+        "künftig einfacher und schneller geeignete Flächen finden.</a>"
+    )
+    assert about_link(html, "https://www.sg.ch/") == ""
+
+
+def _portal() -> dict[str, str]:
+    return {
+        "https://sg.ch/": (
+            "<html><head><title>Portal Kanton St.Gallen | sg.ch</title>"
+            '<meta name="description" content="Website des Kantons St.Gallen">'
+            "</head><body>"
+            '<a href="/news/bodenpolitik.html">'
+            "27.11.2026 Wirtschaftsstandort mit aktiver Bodenpolitik stärken "
+            "Unternehmen sollen im Kanton St.Gallen künftig einfacher und "
+            "schneller geeignete Flächen für ihre Entwicklung finden.</a>"
+            "<p>Der Kanton St.Gallen fördert die aktive Bodenpolitik, um "
+            "Unternehmen schneller geeignete Flächen für ihre Entwicklung "
+            "anzubieten und damit den Wirtschaftsstandort zu stärken.</p>"
+            "</body></html>"
+        ),
+        "https://sg.ch/news/bodenpolitik.html": (
+            "<html><body><p>Der Kanton St.Gallen fördert die aktive "
+            "Bodenpolitik.</p></body></html>"
+        ),
+    }
+
+
+def test_unrelated_portal_news_is_no_company_profile() -> None:
+    # Die Domain sg.ch gehoert dem Kanton, die Stelle dem RAV Heerbrugg:
+    # dessen Meldungen sagen nichts ueber den Job.
+    job = _job(
+        title="Personalberater RAV Heerbrugg",
+        company="RAV Heerbrugg",
+        city="Heerbrugg",
+        contact_email="info@sg.ch",
+        raw={},
+    )
+    pages = _portal()
+    assert company_profile_with_source(job, fetcher=lambda url: pages.get(url, "")) == (
+        "",
+        "",
+    )
+
+
+def test_portal_news_yields_to_the_unit_page_of_the_job() -> None:
+    job = _job(
+        title="Personalberater RAV Heerbrugg",
+        company="RAV Heerbrugg",
+        city="Heerbrugg",
+        contact_email="info@sg.ch",
+        raw={},
+    )
+    pages = _portal()
+    pages["https://sg.ch/"] = pages["https://sg.ch/"].replace(
+        "</body>",
+        '<a href="/rav/heerbrugg.html">RAV Heerbrugg</a></body>',
+    )
+    pages["https://sg.ch/rav/heerbrugg.html"] = (
+        "<html><body><p>Die RAV unterstuetzen Stellensuchende bei der "
+        "Stellensuche und beraten sie persoenlich.</p></body></html>"
+    )
+    text, source = company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    )
+    assert "RAV unterstuetzen" in text
+    assert "Bodenpolitik" not in text
+    assert source == "https://sg.ch/rav/heerbrugg.html"
+
+
+def _urlset(*links: str) -> str:
+    urls = "".join(f"<url><loc>{link}</loc></url>" for link in links)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{urls}</urlset>"
+    )
+
+
+def _portal_job():
+    return _job(
+        title="Personalberater RAV Heerbrugg",
+        company="RAV Heerbrugg",
+        city="Heerbrugg",
+        contact_email="info@sg.ch",
+        raw={},
+    )
+
+
+def test_sitemap_finds_the_unit_page_of_a_portal() -> None:
+    pages = _portal()
+    pages["https://sg.ch/robots.txt"] = (
+        "User-agent: *\nDisallow: /g/\nSitemap: https://sg.ch/sitemap.xml\n"
+    )
+    pages["https://sg.ch/sitemap.xml"] = _urlset(
+        "https://sg.ch/news/bodenpolitik.html",
+        "https://sg.ch/heerbrugg.html",
+        "https://sg.ch/politik/rav-wil.html",
+        "https://sg.ch/politik/rav-heerbrugg.html",
+    )
+    pages["https://sg.ch/politik/rav-heerbrugg.html"] = (
+        "<html><body><p>Die RAV Heerbrugg unterstuetzen Stellensuchende bei "
+        "der Stellensuche und beraten sie persoenlich.</p></body></html>"
+    )
+    text, source = company_profile_with_source(
+        _portal_job(), fetcher=lambda url: pages.get(url, "")
+    )
+    assert "RAV Heerbrugg unterstuetzen" in text
+    assert "Bodenpolitik" not in text
+    assert source == "https://sg.ch/politik/rav-heerbrugg.html"
+
+
+def test_sitemap_page_without_evidence_changes_nothing() -> None:
+    pages = _portal()
+    pages["https://sg.ch/robots.txt"] = "Sitemap: https://sg.ch/sitemap.xml\n"
+    pages["https://sg.ch/sitemap.xml"] = _urlset(
+        "https://sg.ch/heerbrugg.html",
+        "https://sg.ch/politik/rav-heerbrugg.html",
+    )
+    # Die blosse Ortsseite traegt nur den Ort, die RAV-Seite nennt den RAV nicht.
+    pages["https://sg.ch/heerbrugg.html"] = (
+        "<html><body><p>Heerbrugg ist ein Dorf im St.Galler Rheintal.</p>"
+        "</body></html>"
+    )
+    pages["https://sg.ch/politik/rav-heerbrugg.html"] = (
+        "<html><body><p>Der Kanton St.Gallen fördert die aktive "
+        "Bodenpolitik.</p></body></html>"
+    )
+    assert company_profile_with_source(
+        _portal_job(), fetcher=lambda url: pages.get(url, "")
+    ) == ("", "")
+
+
+def test_sitemap_checks_at_most_two_pages() -> None:
+    pages = _portal()
+    calls: list[str] = []
+    pages["https://sg.ch/robots.txt"] = "Sitemap: https://sg.ch/sitemap.xml\n"
+    names = ["rav-heerbrugg", "rav-wil", "rav-wattwil", "rav-sargans"]
+    pages["https://sg.ch/sitemap.xml"] = _urlset(
+        *[f"https://sg.ch/politik/{name}.html" for name in names]
+    )
+    for name in names:
+        pages[f"https://sg.ch/politik/{name}.html"] = (
+            "<html><body><p>Der Kanton St.Gallen informiert hier über ein "
+            "Amt und seine Dienstleistungen.</p></body></html>"
+        )
+
+    def fetcher(url: str) -> str:
+        calls.append(url)
+        return pages.get(url, "")
+
+    assert company_profile_with_source(_portal_job(), fetcher=fetcher) == ("", "")
+    visited = [url for url in calls if "/politik/" in url]
+    assert len(visited) == UNIT_CANDIDATES
+
+
+def test_sitemap_path_stays_within_its_budget() -> None:
+    calls: list[str] = []
+
+    def fetcher(url: str, timeout: float) -> str:
+        calls.append(url)
+        # Ein haengendes Portal: jede Anfrage fuellt die Frist voll aus.
+        sleep(timeout)
+        return ""
+
+    html = _portal()["https://sg.ch/"]
+    started = monotonic()
+    found = sitemap_unit(
+        _portal_job(), html, "https://sg.ch", fetcher, timeout=0.05, budget=0.12
+    )
+    elapsed = monotonic() - started
+    assert found == ("", "")
+    # robots.txt, Sitemap und Kandidaten bleiben im Budget.
+    assert elapsed < 0.12 + 0.2
+    assert len(calls) >= 1

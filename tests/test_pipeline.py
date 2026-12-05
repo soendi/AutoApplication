@@ -2056,7 +2056,10 @@ def test_company_website_is_read_once_for_the_same_firm(tmp_path) -> None:
 
     def fetcher(url: str) -> str:
         seen.append(url)
-        return "<html><body>Wir lagern Zollware.</body></html>"
+        return (
+            "<html><head><title>Muster Logistik AG</title></head>"
+            "<body>Wir lagern Zollware.</body></html>"
+        )
 
     pipeline, _, _, _ = _pipeline(
         tmp_path, ai=ResearchAI(), company_fetcher=fetcher

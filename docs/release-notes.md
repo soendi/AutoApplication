@@ -1,3 +1,33 @@
+## AutoApplication 1.0.73
+
+### Neu
+
+- **Firmen-Auszug nur mit Bezug zur Stelle.** In den Auszug kommt nur Text,
+  der die Firma, die Einheit aus dem Stellentitel oder den Ort nennt. Die
+  Startseite eines Kantons erzählt so nicht mehr von der Bodenpolitik, wenn
+  die Stelle beim RAV Heerbrugg ist; bleibt nichts Zutreffendes übrig,
+  entstehen keine Aussagen über die Firma.
+- **Einheitenseite über die Sitemap.** Verlinkt ein Portal (Kanton, Gemeinde)
+  seine Einheiten nicht auf der Startseite, sucht die App sie in der Sitemap
+  der Domain und prüft höchstens zwei Adressen, deren Pfad die Begriffe des
+  Stellentitels trägt. Beim Kanton St.Gallen führt das auf
+  `rav-heerbrugg.html` statt auf eine Medienmitteilung.
+
+### Geändert
+
+- **Websuche mit kurzen Fristen.** Suche und Kandidatenseiten laufen mit
+  eigener Frist (2,5 s je Anfrage, 5 s insgesamt) und höchstens zwei
+  Kandidaten. Ein blockierter Suchdienst bremst den Entwurf damit nur wenige
+  Sekunden; die Sitemap-Suche hat dasselbe Budget (4 s je Anfrage, 6 s
+  insgesamt, zwei Seiten).
+- **Menüpunkte statt Teaser.** «Über uns» und die Einheitenseite werden nur
+  noch aus kurzen Linktexten oder dem Pfad erkannt. Ein Anker, dessen Linktext
+  eine ganze Meldung ist, macht die Meldung nicht mehr zur Firmenseite.
+- **`robots.txt` und Sitemap lesbar.** Der Abruf fragt bei `.txt` und `.xml`
+  nach Text und XML statt nach HTML; strenge Server antworten nicht mehr mit
+  «406 Not Acceptable».
+- **Adressen mit und ohne «www»** gelten als dieselbe Website.
+
 ## AutoApplication 1.0.72
 
 ### Neu
