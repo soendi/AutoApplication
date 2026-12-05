@@ -145,6 +145,31 @@ def test_cover_letter_prompt_does_not_repeat_the_stations(tmp_path) -> None:
     assert "Kein Absatz wiederholt einen anderen" in system
 
 
+def test_cover_letter_prompt_connects_the_requirement_sentences(tmp_path) -> None:
+    # Die Anforderungen standen als abgehackte Folge «Die … habe ich …»
+    # da; der Prompt verlangt verbundene, wechselnd gebaute Saetze.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering('{"anschreiben": "Sehr geehrte Damen und Herren"}', calls),
+    )
+
+    client.cover_letter(
+        {
+            "vorname": "Dominik",
+            "nachname": "Kung",
+            "werdegang": "2014–2026: Shipping Officer, Beispiel AG",
+        },
+        _job(),
+    )
+
+    system = calls[0]["messages"][0]["content"]
+    assert "nicht als Folge gleich gebauter Saetze" in system
+    assert "zweimal hintereinander «Die <Taetigkeit> habe ich" in system
+    assert "Wechsle auch den Satzbau" in system
+    assert "zwei hintereinander nicht" in system
+
+
 def test_groq_defaults_and_profile_hints(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json")
     settings.set("ai.enabled", True)

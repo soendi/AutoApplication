@@ -1,3 +1,16 @@
+## AutoApplication 1.0.78
+
+### Geändert
+
+- **Anschreiben verbindet die Anforderungen.** Der Absatz zu den Anforderungen
+  reiht nicht mehr gleich gebaute Sätze aneinander («Die … habe ich … Das …
+  habe ich …»), sondern fasst sie zu fliessenden Sätzen zusammen: zwei
+  Anforderungen stehen in einem Satz oder sind mit «und», «sowie»,
+  «ausserdem», «ebenso», «weil» oder «da» verbunden, und der Satzbau wechselt
+  – mal steht die Tätigkeit vorn, mal die Anforderung, mal der Bezug auf die
+  frühere Stelle. Auch der übrige Brief folgt diesem Rhythmus: Gedanken, die
+  zusammengehören, stehen in einem Satz statt in einer Kette kurzer Sätze.
+
 ## AutoApplication 1.0.77
 
 ### Geändert
