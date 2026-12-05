@@ -98,6 +98,53 @@ def test_proofread_prompt_forbids_transliteration(tmp_path) -> None:
     assert "nicht «Gruesse»" in system
 
 
+def test_cover_letter_prompt_varies_the_station_sentences(tmp_path) -> None:
+    # Die Stationen standen immer im gleichen Muster «Von … bis …» am
+    # Satzanfang; der Prompt verlangt jetzt wechselnde Satzanfaenge.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering('{"anschreiben": "Sehr geehrte Damen und Herren"}', calls),
+    )
+
+    client.cover_letter(
+        {
+            "vorname": "Dominik",
+            "nachname": "Kung",
+            "werdegang": "2014–2026: Shipping Officer, Beispiel AG",
+        },
+        _job(),
+    )
+
+    system = calls[0]["messages"][0]["content"]
+    assert "hoechstens ein Satz beginnt mit einem Zeitraum" in system
+    assert "zwei Saetze " in system and "beginnen nicht mit derselben" in system
+
+
+def test_cover_letter_prompt_does_not_repeat_the_stations(tmp_path) -> None:
+    # Der Anforderungs-Absatz erzaehlte die Stationen ein zweites Mal;
+    # der Prompt verbietet die Wiederholung.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering('{"anschreiben": "Sehr geehrte Damen und Herren"}', calls),
+    )
+
+    client.cover_letter(
+        {
+            "vorname": "Dominik",
+            "nachname": "Kung",
+            "werdegang": "2014–2026: Shipping Officer, Beispiel AG",
+        },
+        _job(),
+    )
+
+    system = calls[0]["messages"][0]["content"]
+    assert "Wiederhole dabei Abschnitt 3 nicht" in system
+    assert "Nenne jede Station genau einmal" in system
+    assert "Kein Absatz wiederholt einen anderen" in system
+
+
 def test_groq_defaults_and_profile_hints(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json")
     settings.set("ai.enabled", True)

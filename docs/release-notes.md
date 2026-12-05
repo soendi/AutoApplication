@@ -1,3 +1,20 @@
+## AutoApplication 1.0.77
+
+### Geändert
+
+- **Anschreiben fasst die Stationen zusammen.** Der Werdegang wird nicht mehr
+  zweimal erzählt: Die Stationen stehen einmal, jede mit einem Satz, und ihre
+  Aufgaben bleiben knapp statt als Aufzählung. Der Abschnitt zu den
+  Anforderungen nennt die Stationen nicht erneut, sondern bezieht sich mit
+  «dort», «in dieser Rolle» oder «dabei» auf das, was schon dasteht – so
+  klingt der Brief kürzer und weniger nach einer Abschrift des Lebenslaufs.
+  Kein Absatz wiederholt einen anderen, auch nicht mit anderen Worten.
+- **Abwechslungsreiche Sätze zu den Stationen.** Im Anschreiben beginnt
+  höchstens ein Satz mit einem Zeitraum («Von 2014 bis 2026 …»); die übrigen
+  Stationen werden mit «davor», «zuvor», «anschliessend» oder über die
+  Tätigkeit eingeführt. Zwei Sätze hintereinander beginnen nicht mit derselben
+  Wendung und nicht mit demselben Wort.
+
 ## AutoApplication 1.0.76
 
 ### Geändert
