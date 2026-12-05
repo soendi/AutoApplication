@@ -87,6 +87,7 @@ from .text import (
     parse_date,
     salutation,
     short,
+    source_label,
     strip_html,
 )
 from .tracking import find_code, new_code
@@ -1697,14 +1698,19 @@ class Pipeline:
     ) -> tuple[str, str, str]:
         """Betreff, kurze Mail und Anschreiben - per KI, sonst aus der Vorlage.
 
-        Die Mail bleibt kurz: Stelle, Verweis auf das Anschreiben und die
-        beiliegenden Unterlagen. Der ganze Brief steht im Anschreiben, das als
-        PDF mitgeht.
+        Die Mail bleibt kurz: Fundort, passende Anforderungen, Anhang und
+        Grussformel. Der ganze Brief steht im Anschreiben, das als PDF mitgeht.
+        Bei einem Jobvermittler bleiben Mail und Brief die Vorlage, denn seine
+        Website wird nicht gelesen.
         """
         labels = list(attachments or [])
         anrede = salutation(digest.contact_name or job.contact_name)
         profile = self.settings.profile()
-        # Was die Firma macht, von ihrer Website - nur wenn die KI schreibt.
+        # Jobvermittler bekommen weder KI-Brief noch KI-Mail: es bleibt bei der
+        # Vorlage (Brief) und der kurzen Mail darunter.
+        broker = self._broker_company(job)
+        # Was die Firma macht, von ihrer Website - fuer das Anschreiben; die
+        # kurze Mail nennt die Firma nicht.
         company_info = self._company_research(job)
         template_subject, template_body = render_mail(
             template,
@@ -1741,7 +1747,7 @@ class Pipeline:
         subject = ""
         body = ""
         method = getattr(self._ai, "write_application", None)
-        if callable(method):
+        if callable(method) and not broker:
             try:
                 written = method(
                     template,
@@ -1749,7 +1755,6 @@ class Pipeline:
                     job,
                     digest,
                     attachments=", ".join(labels),
-                    company_info=company_info,
                     template_text=mail_style,
                 )
             except Exception as exc:  # noqa: BLE001 - Vorlage als Rueckfall
@@ -1774,50 +1779,86 @@ class Pipeline:
         anrede: str,
         labels: list[str],
     ) -> str:
-        """Kurze Mail: Stelle, Verweis auf Anschreiben und Unterlagen."""
+        """Kurze Mail: Fundort, passende Anforderungen, Anhang, Grussformel."""
         profile = self.settings.profile()
         name = " ".join(
             part
             for part in (profile.get("vorname"), profile.get("nachname"))
             if part
         ).strip()
-        title = (digest.title or job.title or "").strip()
+        title = (
+            digest.title or job.title or ""
+        ).strip() or "die ausgeschriebene Stelle"
         company = (job.company or "").strip()
         where = f" bei {company}" if company else ""
-        lines = [
-            anrede,
-            "",
-            f"Ihre Ausschreibung als {title or 'die ausgeschriebene Stelle'}"
-            f"{where} spricht mich an: Die Aufgabe passt zu meiner Erfahrung, "
-            "und ich stelle mich Ihnen gerne persönlich vor.",
-        ]
-        notes: list[str] = []
-        if "Anschreiben" in labels:
-            notes.append("Im beigefügten Anschreiben gehe ich auf die Stelle ein.")
-        papers = [label for label in labels if label != "Anschreiben"]
-        if papers:
-            listed = (
-                papers[0]
-                if len(papers) == 1
-                else ", ".join(papers[:-1]) + " und " + papers[-1]
+        source = source_label(job.source)
+        if source:
+            intro = (
+                f"Über {source} bin ich auf Ihre Ausschreibung als {title}"
+                f"{where} aufmerksam geworden; das Angebot hat mich "
+                "angesprochen."
             )
-            notes.append(
-                f"{listed} {'liegen' if len(papers) > 1 else 'liegt'} bei."
+        else:
+            intro = f"Ihre Ausschreibung als {title}{where} hat mich angesprochen."
+        # Der Satz zu den Anforderungen steht nur, wenn die Anzeige welche
+        # nennt - ohne Beschreibung waere die Behauptung nicht belegt.
+        applies = "Ich bewerbe mich gerne auf diese Stelle."
+        if (digest.description or "").strip():
+            applies = (
+                "Da die Anforderungen meine Fähigkeiten treffen, bewerbe ich "
+                "mich gerne auf diese Stelle."
             )
-        if notes:
-            lines.extend(["", " ".join(notes)])
+        lines = [anrede, "", intro, "", applies]
+        paper = self._paper_phrase(labels)
+        if paper:
+            lines.extend(["", paper])
         lines.extend(["", "Freundliche Grüsse", "", name])
         return "\n".join(lines).strip()
+
+    @staticmethod
+    def _paper_phrase(labels: list[str]) -> str:
+        """«Im Anhang finden Sie …» mit den Beilagen, die wirklich mitgehen."""
+        phrases = {
+            "Anschreiben": "mein Anschreiben",
+            "Lebenslauf": "meinen Lebenslauf",
+            "Zeugnisse": "meine Zeugnisse",
+        }
+        found = list(
+            dict.fromkeys(
+                phrases[label] for label in labels if label in phrases
+            )
+        )
+        if not found:
+            return ""
+        listed = (
+            found[0]
+            if len(found) == 1
+            else ", ".join(found[:-1]) + " und " + found[-1]
+        )
+        return f"Im Anhang finden Sie {listed}."
+
+    def _broker_company(self, job: Job) -> bool:
+        """Steht der Empfaenger in der Liste der Jobvermittler?"""
+        name = normalize(job.company or "")
+        if not name:
+            return False
+        return any(
+            normalize(broker) == name for broker in self.settings.job_brokers()
+        )
 
     def _company_research(self, job: Job) -> str:
         """Firmenwebsite lesen und als Auszug fuer die KI liefern.
 
         Nur mit eingerichteter KI: ohne sie bleibt der Vorlagentext, dann waere
         der Netzzugriff ohne Wirkung. Fehler ergeben einen leeren Auszug, der
-        Text entsteht dann ohne Aussagen ueber die Firma.
+        Text entsteht dann ohne Aussagen ueber die Firma. Jobvermittler werden
+        nicht gelesen: ihre Website sagt nur, dass sie Stellen vermitteln.
         """
         ready = getattr(self._ai, "available", None)
         if not callable(ready) or not ready():
+            return ""
+        if self._broker_company(job):
+            log.info("Firmenwebsite nicht gelesen (Jobvermittler): %s", job.company)
             return ""
         try:
             text, source = company_profile_with_source(
@@ -1850,9 +1891,13 @@ class Pipeline:
 
         Die gerenderte Briefvorlage geht als Stil mit, damit der Brief ihren
         Aufbau, Ton und Schluss weiterfuehrt und der Firmenbezug sich nahtlos
-        in ihre Saetze fuegt - nicht als eigener Absatz danebensteht.
+        in ihre Saetze fuegt - nicht als eigener Absatz danebensteht. Bei einem
+        Jobvermittler bleibt es bei der Vorlage in ihrer Rueckfall-Fassung: ein
+        Text ueber den Vermittler selbst hilft in der Bewerbung nicht weiter.
         """
         anrede = salutation(digest.contact_name or job.contact_name)
+        if self._broker_company(job):
+            return self._with_salutation(fallback, anrede)
         method = getattr(self._ai, "cover_letter", None)
         if callable(method):
             try:

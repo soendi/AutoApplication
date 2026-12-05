@@ -1,4 +1,4 @@
-# AutoApplication 1.0.75
+# AutoApplication 1.0.76
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -29,9 +29,15 @@ stillen Updates.
    Trefferquote. Passende Stellen werden nur vorgemerkt.
 4. **Entwurf auf Klick.** Erst wenn du eine Stelle in der Liste auswählst und
    **„E-Mail vorbereiten“** wählst, schreibt die KI eine kurze Mail und ein
-   Anschreiben. Die Mail bleibt kurz und knackig: sie nennt die Stelle und
-   verweist auf das Anschreiben sowie auf Lebenslauf und Zeugnisse, soweit sie
-   beiliegen. Das Anschreiben steht im PDF-Anhang. Vor dem Entwurf erscheint
+   Anschreiben. Die Mail bleibt kurz und knackig: sie nennt, auf welcher
+   Plattform du die Ausschreibung gefunden hast und dass dich das Angebot
+   angesprochen hat, dass die Anforderungen deine Fähigkeiten treffen (nur wenn
+   sie es tun) und was im Anhang liegt – Anschreiben, Lebenslauf und Zeugnisse,
+   soweit sie beiliegen. Das Anschreiben steht im PDF-Anhang. Ist der Empfänger
+   als **Jobvermittler** eingetragen, schreibt die KI weder Mail noch
+   Anschreiben: beide bleiben die Vorlage (die Mail als kurze Fassung mit
+   Fundort, Anforderungen und Grussformel), weil dort keine Firmenwebsite
+   gelesen wird. Vor dem Entwurf erscheint
    ein breites Fenster mit zwei Hälften: links Empfänger, Betreff und Mailtext,
    rechts die Anschrift im Brief, die Anrede und der ganze Brief nach der
    Briefvorlage. Beide Texte lassen sich ändern; der Knopf
@@ -162,7 +168,9 @@ findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
 blendet alle Stellen aus, die in der Spalte **F** markiert sind. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
 Ostjob → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
-die Firma der markierten oder angehakten Zeilen in diese Liste auf.
+die Firma der markierten oder angehakten Zeilen in diese Liste auf. Für
+Einträge dieser Liste wird keine Firmenwebsite gelesen – der Brief bleibt die
+Vorlage (siehe unten).
 Ein **Rechtsklick** auf eine Zeile bietet **Daten neu aus dem Internet holen**:
 AutoApplication ruft die Anzeige noch einmal bei ostjob.ch ab und ersetzt Titel,
 Firma, Ort, Adresse, Pensum, Datum, Beschreibung und Kontakt durch die neuen
@@ -218,7 +226,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.75-Setup.exe` von der
+`AutoApplication-1.0.76-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -347,7 +355,7 @@ Mit Schlüssel übernimmt die KI vier Aufgaben:
 | --- | --- |
 | Anzeige auslesen | sauberer Titel (männliche Form, ohne `(m/w/d)`, `(gn*)`, IDs), bereinigte Beschreibung, Bewerbungsadresse |
 | Stichworte | Grundlage für die Wahl der Vorlage |
-| Mailtext | kurze Mail mit Betreff, Bezug auf die Stelle und Verweis auf Anschreiben und Unterlagen |
+| Mailtext | kurze Mail mit Betreff: Fundort und Anlass, passende Anforderungen, Verweis auf Anschreiben und Unterlagen |
 | Anschreiben | der ganze Brief für das PDF im Ordner `anschreiben`, wird als erster Anhang mitgeschickt |
 
 Ohne KI bleibt alles nutzbar: Titel und Beschreibung werden lokal bereinigt,
@@ -464,7 +472,11 @@ Alle Vorlagen folgen demselben Aufbau: Einleitung mit Plattform des Inserats,
 bisherige Stationen, Fähigkeiten aus früheren Stellen mit dem
 Anforderungs-Auszug der Anzeige, zum Schluss Verfügbarkeit, Team und Einladung
 zum Gespräch. Was die Firma macht, steht nur dort, wo die KI die Firmenwebsite
-gelesen hat – im Absatz nach der Einleitung, nie am Briefanfang.
+gelesen hat – im Absatz nach der Einleitung, nie am Briefanfang. Ist der
+Empfänger als Jobvermittler eingetragen, wird seine Website nicht gelesen und
+der Brief bleibt die Vorlage in ihrer Rückfall-Fassung: eine Vermittlungsfirma
+beschreibt dort nur, dass sie Stellen vermittelt, und das gehört nicht in die
+Bewerbung.
 Wo eine Branche neu ist, sagt die Vorlage offen, was vorhanden ist, und bietet
 an, eine geforderte Ausbildung zu machen. Beim ersten Start nach einem Update
 werden mitgelieferte Vorlagen nachgezogen und neue ergänzt; eigene Vorlagen

@@ -131,10 +131,11 @@ def test_write_application_uses_ai(tmp_path) -> None:
     assert "Ich disponiere" in body
     prompt = calls[0][1]["messages"]
     assert "Faehigkeiten: Disposition, SAP" in prompt[1]["content"]
-    assert "Werdegang (Stationen mit Zeitraum und Aufgabe)" in prompt[1]["content"]
-    assert "Escatec AG" in prompt[1]["content"]
-    assert "Keller & Dürr" not in prompt[1]["content"]
-    assert "Werdegang" in prompt[0]["content"]
+    assert "Quelle (Plattform des Inserats): ostjob.ch" in prompt[1]["content"]
+    # Die kurze Mail braucht weder Werdegang noch Firmenwebsite.
+    assert "Werdegang" not in prompt[1]["content"]
+    assert "Escatec AG" not in prompt[1]["content"]
+    assert "Keine Stationen aus dem Werdegang" in prompt[0]["content"]
 
 
 def test_write_application_ignores_placeholders(tmp_path) -> None:
@@ -188,7 +189,7 @@ def test_company_website_reaches_the_ai_prompt(tmp_path) -> None:
     assert "nie am Briefanfang" in system["content"]
 
 
-def test_mail_text_fits_the_template(tmp_path) -> None:
+def test_mail_prompt_follows_the_three_parts(tmp_path) -> None:
     calls: list = []
     settings = _settings(tmp_path)
     client = AiClient(
@@ -201,18 +202,26 @@ def test_mail_text_fits_the_template(tmp_path) -> None:
             calls,
         ),
     )
-    template = load_defaults()[0]
     client.write_application(
-        template,
+        load_defaults()[0],
         PROFILE,
         _job(),
         None,
-        company_info="Website: Zollware.",
+        attachments="Anschreiben, Lebenslauf",
+        template_text="Sehr geehrte Damen und Herren\n\nFreundliche Grüsse\nErika Muster",
     )
     system, user = calls[0][1]["messages"]
-    assert "Zollware" in user["content"]
-    assert "nahtlos in die Vorlage" in system["content"]
-    assert "kein eigener Absatz" in system["content"]
+    # Der Fundort und die Beilagen stehen im Auftrag ...
+    assert "Quelle (Plattform des Inserats): ostjob.ch" in user["content"]
+    assert "Beilagen: Anschreiben, Lebenslauf" in user["content"]
+    # ... und die drei Teile samt Anhang in der Anweisung.
+    assert "drei Teile" in system["content"]
+    assert "Im Anhang finden Sie" in system["content"]
+    assert "Freundliche Gruesse" in system["content"]
+    assert (
+        "Die Briefvorlage gibt nur Anrede und Schlussformel vor"
+        in system["content"]
+    )
 
 
 def test_without_company_info_the_prompt_stays_general(tmp_path) -> None:
@@ -307,7 +316,6 @@ def test_mail_prompt_gets_the_rendered_template(tmp_path) -> None:
         PROFILE,
         _job(),
         None,
-        company_info="Website: Zollware.",
         template_text=style,
     )
     system, user = calls[0][1]["messages"]
@@ -317,10 +325,14 @@ def test_mail_prompt_gets_the_rendered_template(tmp_path) -> None:
     excerpt = user["content"].split("Briefvorlage", 1)[1]
     assert "{titel}" not in excerpt and "{firma}" not in excerpt
     assert "Sehr geehrte Damen und Herren" in excerpt
-    assert "nahtlos in die Vorlage" in system["content"]
+    # Der Aufbau des Briefes gilt fuer die Mail nicht.
+    assert (
+        "Die Briefvorlage gibt nur Anrede und Schlussformel vor"
+        in system["content"]
+    )
 
 
-def test_mail_company_sentence_needs_a_link_to_the_applicant(tmp_path) -> None:
+def test_mail_promises_matching_requirements_only_when_they_fit(tmp_path) -> None:
     calls: list = []
     client = AiClient(
         _settings(tmp_path),
@@ -332,17 +344,14 @@ def test_mail_company_sentence_needs_a_link_to_the_applicant(tmp_path) -> None:
             calls,
         ),
     )
-    client.write_application(
-        load_defaults()[0], PROFILE, _job(), None, company_info="Website: Zollware."
-    )
+    client.write_application(load_defaults()[0], PROFILE, _job(), None)
     system = calls[0][1]["messages"][0]["content"]
-    # Ein Firmensatz ohne Bezug zum Bewerber ist ausdruecklich falsch.
-    assert "aussen vor laesst" in system
-    assert "allgemeine Lexikonsaetze" in system
-    assert "lass den Firmensatz ganz weg" in system
-    # Die Mail begruendet mit einer Anforderung, nicht mit dem Werdegang.
-    assert "Anforderung aus der Ausschreibung" in system
-    assert "keine Stationen aus dem Werdegang" in system
+    # Der Satz zu den Anforderungen steht nur, wenn sie wirklich passen.
+    assert "nur, wenn die Anforderungen" in system
+    assert "passt keine, schreibst du nur" in system
+    # Die Mail bleibt kurz: keine Stationen und kein Satz ueber die Firma.
+    assert "Keine Stationen aus dem Werdegang" in system
+    assert "keine Aussagen ueber die Firma" in system
 
 
 def test_cover_letter_follows_the_letter_sections(tmp_path) -> None:

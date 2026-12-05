@@ -336,10 +336,32 @@ def test_short_mail_names_the_attachments(tmp_path) -> None:
     pipeline.run_search()
     preview = pipeline.draft_preview(MATCHING.id)
     body = preview["body"]
+    assert body.startswith("Sehr geehrte")
     assert "Muster Logistik AG" in body
-    assert "Anschreiben" in body
-    assert "Lebenslauf" in body and "Zeugnisse" in body
+    # Fundort und Anlass, passende Anforderungen, Anhang, Grussformel.
+    assert "Über ostjob.ch bin ich auf Ihre Ausschreibung als" in body
+    assert "das Angebot hat mich angesprochen" in body
+    assert "Da die Anforderungen meine Fähigkeiten treffen" in body
+    assert (
+        "Im Anhang finden Sie mein Anschreiben, meinen Lebenslauf und meine "
+        "Zeugnisse." in body
+    )
+    assert "Freundliche Grüsse" in body
     assert preview["attachments"] == ["Anschreiben", "Lebenslauf", "Zeugnisse"]
+
+
+def test_short_mail_without_papers_and_description_stays_short(tmp_path) -> None:
+    pipeline, _store, _outlook, _ = _pipeline(tmp_path)
+    body = pipeline._short_mail(
+        MATCHING,
+        JobDigest("Speditionskaufmann", ""),
+        "Sehr geehrte Damen und Herren",
+        [],
+    )
+    # Ohne Beilagen kein Anhang-Satz, ohne Beschreibung keine Behauptung.
+    assert "Im Anhang" not in body
+    assert "Fähigkeiten treffen" not in body
+    assert "Ich bewerbe mich gerne auf diese Stelle." in body
 
 
 def test_preview_lists_documents_and_only_chosen_files_go_with_it(tmp_path) -> None:
@@ -1991,7 +2013,7 @@ def test_apply_contact_cleans_the_address(tmp_path) -> None:
     assert row["contact_name"] == ""
 
 
-def test_company_website_flows_into_mail_and_letter(tmp_path) -> None:
+def test_company_website_flows_into_the_letter(tmp_path) -> None:
     calls: dict[str, str] = {}
 
     class ResearchAI(WritingAI):
@@ -2033,8 +2055,9 @@ def test_company_website_flows_into_mail_and_letter(tmp_path) -> None:
     pipeline.run_search()
     pipeline.prepare_application(MATCHING.id)
 
-    assert "Zollware" in calls["mail"]
+    # Die Firmenwebsite geht ins Anschreiben, nicht in die kurze Mail.
     assert "Zollware" in calls["letter"]
+    assert "Zollware" not in calls["mail"]
     # Die Mail bekommt die Vorlage gerendert, nicht mit Platzhaltern.
     assert "Ihre Ausschreibung als Speditionskaufmann" in calls["mail_template"]
     assert "Muster Logistik AG" in calls["mail_template"]
@@ -2083,6 +2106,77 @@ def test_without_ai_the_company_site_is_not_read(tmp_path) -> None:
     pipeline.run_search()
     assert pipeline._company_research(MATCHING) == ""
     assert seen == []
+
+
+def test_broker_keeps_the_template_and_is_not_researched(tmp_path) -> None:
+    seen: list[str] = []
+    calls: list[str] = []
+
+    class ResearchAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+        def cover_letter(
+            self, profile, job, digest=None, company_info="", template_text=""
+        ):
+            calls.append(company_info)
+            return (
+                "Sehr geehrte Damen und Herren,\n\n"
+                + "Anschreiben zur Stelle. " * 12
+            )
+
+    def fetcher(url: str) -> str:
+        seen.append(url)
+        return (
+            "<html><head><title>Muster Logistik AG</title></head>"
+            "<body>Wir vermitteln Stellen in der Logistik.</body></html>"
+        )
+
+    pipeline, _store, _outlook, settings = _pipeline(
+        tmp_path, ai=ResearchAI(), company_fetcher=fetcher
+    )
+    # Der Empfaenger steht in der Liste - auch in anderer Schreibweise.
+    settings.set("search.job_brokers", ["muster logistik ag"])
+    template = pipeline.templates()[0]
+
+    subject, body, letter = pipeline._write_mail(
+        template, MATCHING, local_digest(MATCHING)
+    )
+
+    # Keine Website, keine KI-Texte: Mail und Brief bleiben die Vorlage.
+    assert seen == []
+    assert calls == []
+    assert pipeline._company_research(MATCHING) == ""
+    assert subject
+    assert "Ich disponiere" not in body
+    assert "Über ostjob.ch bin ich auf Ihre Ausschreibung als" in body
+    assert "Freundliche Grüsse" in body
+    assert letter.startswith("Sehr geehrte")
+    assert "Wir vermitteln" not in letter
+    assert "Anschreiben zur Stelle" not in letter
+
+
+def test_only_listed_brokers_skip_the_company_website(tmp_path) -> None:
+    seen: list[str] = []
+
+    class ResearchAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+    def fetcher(url: str) -> str:
+        seen.append(url)
+        return (
+            "<html><head><title>Muster Logistik AG</title></head>"
+            "<body>Wir lagern Zollware.</body></html>"
+        )
+
+    pipeline, _store, _outlook, settings = _pipeline(
+        tmp_path, ai=ResearchAI(), company_fetcher=fetcher
+    )
+    settings.set("search.job_brokers", ["Andere Personal AG"])
+
+    assert "Zollware" in pipeline._company_research(MATCHING)
+    assert seen == ["https://muster-logistik.ch/"]
 
 
 def test_letter_ai_gets_the_rendered_template(tmp_path) -> None:

@@ -1,3 +1,24 @@
+## AutoApplication 1.0.76
+
+### Geändert
+
+- **Knackiger Mailtext.** Die Mail folgt jetzt einem kurzen, festen Aufbau:
+  zuerst, wo du die Ausschreibung gefunden hast («Über ostjob.ch bin ich auf
+  Ihre Ausschreibung als … aufmerksam geworden; das Angebot hat mich
+  angesprochen.»), dann – nur wenn die Anzeige Anforderungen nennt – «Da die
+  Anforderungen meine Fähigkeiten treffen, bewerbe ich mich gerne auf diese
+  Stelle.», danach «Im Anhang finden Sie …» mit den Beilagen, die wirklich
+  mitgehen, und zum Schluss «Freundliche Grüsse» mit deinem Namen. Stationen
+  aus dem Werdegang und Aussagen über die Firma stehen nur noch im
+  Anschreiben, nicht in der Mail; die KI schreibt nach derselben Vorgabe.
+- **Jobvermittler: keine Firmenwebsite, Mail und Brief bleiben die Vorlage.**
+  Steht der Empfänger in der Liste **Einstellungen → Ostjob → Jobvermittler**,
+  liest AutoApplication seine Website nicht mehr – dort stünde ohnehin nur,
+  dass die Firma Stellen vermittelt. Stattdessen bleiben Mail und Anschreiben
+  die Vorlage: die kurze Mail mit Fundort, Anforderungen und Grussformel, der
+  Brief in seiner Rückfall-Fassung. Bei allen anderen Firmen wird die Website
+  weiterhin gelesen, und der Auszug fliesst ins Anschreiben ein.
+
 ## AutoApplication 1.0.75
 
 ### Neu

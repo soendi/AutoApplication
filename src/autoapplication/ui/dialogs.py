@@ -358,7 +358,7 @@ class ContactChoiceDialog(QDialog):
 class DraftPreviewDialog(QDialog):
     """Mail links, Anschreiben rechts - vor dem Entwurf.
 
-    Die Mail ist kurz und verweist auf das Anschreiben und die Unterlagen.
+    Die Mail ist kurz: Fundort, passende Anforderungen und die Beilagen.
     Rechts steht der ganze Brief nach der Briefvorlage: Anschrift, Anrede und
     Text. Beide Texte lassen sich ändern; der Knopf «Rechtschreibprüfung»
     prüft sie per KI, ohne am Inhalt zu rütteln.
