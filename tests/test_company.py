@@ -13,6 +13,7 @@ from autoapplication.core.company import (
     company_domain,
     company_profile,
     company_profile_with_source,
+    describe,
     page_summary,
     readable,
     search_company_site,
@@ -606,3 +607,410 @@ def test_sitemap_path_stays_within_its_budget() -> None:
     # robots.txt, Sitemap und Kandidaten bleiben im Budget.
     assert elapsed < 0.12 + 0.2
     assert len(calls) >= 1
+
+
+def _pages_fetcher(pages: dict[str, str]):
+    """Fetcher mit genau einem Argument - sonst gilt ein zweites als Frist."""
+
+    def fetch(url: str) -> str:
+        return pages.get(url, "")
+
+    return fetch
+
+
+def _index(*links: str) -> str:
+    entries = "".join(f"<sitemap><loc>{link}</loc></sitemap>" for link in links)
+    return (
+        '<?xml version="1.0" encoding="UTF-8"?>'
+        '<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">'
+        f"{entries}</sitemapindex>"
+    )
+
+
+def test_sitemap_reads_the_page_that_carries_the_unit() -> None:
+    # Basel-Stadt schneidet seine Sitemap in 14 Seiten; das RAV steht auf
+    # Seite 3, die ersten beiden nennen es nur in einer Meldung.
+    pages = _portal()
+    pages["https://bs.ch/"] = (
+        "<html><head><title>Startseite | Kanton Basel-Stadt</title>"
+        '<meta name="description" content="Website des Kantons Basel-Stadt">'
+        "</head><body><p>Der Kanton Basel-Stadt informiert über seine "
+        "Verwaltung und ihre Dienstleistungen.</p></body></html>"
+    )
+    pages["https://bs.ch/robots.txt"] = "Sitemap: https://bs.ch/sitemap.xml\n"
+    pages["https://bs.ch/sitemap.xml"] = _index(
+        *[f"https://bs.ch/sitemap.xml?page={n}" for n in range(1, 15)]
+    )
+    pages["https://bs.ch/sitemap.xml?page=1"] = _urlset(
+        "https://bs.ch/news/rav-am-hr-festival.html"
+    )
+    pages["https://bs.ch/sitemap.xml?page=2"] = _urlset(
+        "https://bs.ch/wsu/steuern.html"
+    )
+    pages["https://bs.ch/sitemap.xml?page=3"] = _urlset(
+        "https://bs.ch/wsu/awa/awa-abteilungen/rav",
+        "https://bs.ch/wsu/awa/awa-abteilungen/rav/soziale-beratung",
+    )
+    pages["https://bs.ch/wsu/awa/awa-abteilungen/rav"] = (
+        "<html><body><p>Das RAV Basel vermittelt Stellensuchende und berät "
+        "Arbeitgeber bei der Personalsuche.</p></body></html>"
+    )
+    job = _job(
+        title="Personalberater/in RAV Basel",
+        company="RAV Basel-Stadt",
+        city="Basel",
+        contact_email="info@bs.ch",
+        raw={},
+    )
+    text, source = company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    )
+    assert "Das RAV Basel vermittelt" in text
+    assert source == "https://bs.ch/wsu/awa/awa-abteilungen/rav"
+
+
+def test_sitemap_reads_a_wide_index_before_the_whole_domain() -> None:
+    # Der Kanton Zuerich verteilt seine Sitemap auf viele Karten; die RAV-Seite
+    # steht in der Karte der Volkswirtschaftsdirektion, die Karte der ganzen
+    # Domain nennt nur eine Anmeldeseite.
+    pages = _portal()
+    pages["https://zh.ch/"] = (
+        "<html><head><title>Startseite | Kanton Zuerich</title>"
+        '<meta name="description" content="Website des Kantons Zuerich">'
+        "</head><body><p>Der Kanton Zuerich informiert über seine "
+        "Verwaltung und ihre Dienstleistungen.</p></body></html>"
+    )
+    areas = [f"https://zh.ch/de/bereich{n}.zhweb-sitemap.xml" for n in range(1, 9)]
+    pages["https://zh.ch/robots.txt"] = "Sitemap: https://zh.ch/sitemap.xml\n"
+    pages["https://zh.ch/sitemap.xml"] = _index(
+        "https://zh.ch/de.zhweb-sitemap.xml",
+        *areas,
+        "https://zh.ch/de/volkswirtschaftsdirektion.zhweb-sitemap.xml",
+    )
+    pages["https://zh.ch/de.zhweb-sitemap.xml"] = _urlset(
+        "https://zh.ch/de/wirtschaft-arbeit/anmeldung-rav-arbeitslosenkasse.html"
+    )
+    for number, area in enumerate(areas, start=1):
+        pages[area] = _urlset(f"https://zh.ch/de/bereich{number}/seite.html")
+    pages["https://zh.ch/de/volkswirtschaftsdirektion.zhweb-sitemap.xml"] = _urlset(
+        "https://zh.ch/de/volkswirtschaftsdirektion/amt-fuer-arbeit/"
+        "rav-im-kanton-zuerich.html"
+    )
+    pages[
+        "https://zh.ch/de/volkswirtschaftsdirektion/amt-fuer-arbeit/"
+        "rav-im-kanton-zuerich.html"
+    ] = (
+        "<html><body><p>Die Regionalen Arbeitsvermittlungszentren (RAV) "
+        "beraten Stellensuchende und unterstützen Arbeitgeber bei der "
+        "Besetzung offener Stellen.</p></body></html>"
+    )
+    job = _job(
+        title="Personalberater/in RAV Zürich",
+        company="Amt für Arbeit Kanton Zürich",
+        city="Zürich",
+        contact_email="info@zh.ch",
+        raw={},
+    )
+    text, source = company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    )
+    assert "Regionalen Arbeitsvermittlungszentren (RAV)" in text
+    assert source.endswith("/rav-im-kanton-zuerich.html")
+
+
+def test_sitemap_index_stays_within_its_budget() -> None:
+    calls: list[str] = []
+    pages = _portal()
+    pages["https://sg.ch/robots.txt"] = "Sitemap: https://sg.ch/sitemap.xml\n"
+    pages["https://sg.ch/sitemap.xml"] = _index(
+        *[f"https://sg.ch/sitemap.xml?page={n}" for n in range(1, 15)]
+    )
+
+    def fetcher(url: str, timeout: float) -> str:
+        calls.append(url)
+        if url in pages:
+            return pages[url]
+        # Ein haengendes Portal: jede fehlende Seite fuellt die Frist aus.
+        sleep(timeout)
+        return ""
+
+    started = monotonic()
+    found = sitemap_unit(
+        _portal_job(),
+        pages["https://sg.ch/"],
+        "https://sg.ch",
+        fetcher,
+        timeout=0.2,
+        budget=0.15,
+    )
+    elapsed = monotonic() - started
+    assert found == ("", "")
+    assert elapsed < 0.15 + 0.25
+    # Die 14 Teilkarten werden nicht alle abgefragt.
+    assert len([url for url in calls if "page=" in url]) <= 6
+
+
+def test_sitemap_finds_the_unit_pages_of_gl_and_nw() -> None:
+    # gl.ch und nw.ch: die Einheitenseite steht direkt in der Sitemap.
+    cases = [
+        (
+            "Kanton Glarus",
+            "info@gl.ch",
+            "Glarus",
+            "https://gl.ch/verwaltung/volkswirtschaft-und-inneres/"
+            "wirtschaft-und-arbeit/regionales-arbeitsvermittlungs-zentrum-rav.html/994",
+        ),
+        ("Kanton Nidwalden", "info@nw.ch", "Stans", "https://nw.ch/rav"),
+    ]
+    for company, mail, city, unit in cases:
+        base = "https://" + unit.split("/")[2]
+        pages = {
+            f"{base}/": (
+                f"<html><head><title>Startseite | {company}</title>"
+                f'<meta name="description" content="Website {company}">'
+                "</head><body><p>Die Verwaltung informiert über ihre "
+                "Dienstleistungen und ihre Organisation.</p></body></html>"
+            ),
+            f"{base}/robots.txt": f"Sitemap: {base}/sitemap.xml\n",
+            f"{base}/sitemap.xml": _urlset(unit),
+            unit: (
+                "<html><body><p>Das Regionale Arbeitsvermittlungszentrum "
+                "(RAV) berät Stellensuchende persönlich und unterstützt "
+                "Arbeitgeber bei der Suche nach geeigneten "
+                "Arbeitskräften.</p></body></html>"
+            ),
+        }
+        job = _job(
+            title="Sachbearbeiter/in RAV",
+            company=company,
+            city=city,
+            contact_email=mail,
+            raw={},
+        )
+        text, source = company_profile_with_source(
+            job, fetcher=_pages_fetcher(pages)
+        )
+        assert source == unit, (company, source)
+        assert "Regionale Arbeitsvermittlungszentrum" in text, company
+
+
+def test_sitemap_is_not_read_for_a_company_title_with_abbreviation() -> None:
+    # «Konstrukteur CAD» bei einer GmbH: kein Portal, also keine Sitemap -
+    # der Pfad wuerde nur Sekunden kosten und dort nichts finden.
+    calls: list[str] = []
+    pages = {
+        "https://muster-logistik.ch/": (
+            "<html><head><title>Muster Logistik AG</title>"
+            '<meta name="description" content="Transport und Lager">'
+            "</head><body><h1>Muster Logistik AG</h1>"
+            "<p>Die Muster Logistik AG lagert Zollware und organisiert "
+            "Transporte für Handelsbetriebe.</p></body></html>"
+        ),
+        "https://muster-logistik.ch/robots.txt": (
+            "Sitemap: https://muster-logistik.ch/sitemap.xml\n"
+        ),
+        "https://muster-logistik.ch/sitemap.xml": _urlset(
+            "https://muster-logistik.ch/unternehmen/cad-arbeitsplaetze.html"
+        ),
+        "https://muster-logistik.ch/unternehmen/cad-arbeitsplaetze.html": (
+            "<html><body><p>Unsere CAD-Arbeitsplätze betreuen die "
+            "Konstruktion aller Standorte.</p></body></html>"
+        ),
+    }
+
+    def fetcher(url: str) -> str:
+        calls.append(url)
+        return pages.get(url, "")
+
+    job = _job(
+        title="Konstrukteur CAD",
+        company="Muster Logistik AG",
+        city="St.Gallen",
+        contact_email="info@muster-logistik.ch",
+        raw={},
+    )
+    text, source = company_profile_with_source(job, fetcher=fetcher)
+    assert not [url for url in calls if "sitemap" in url or "robots" in url]
+    assert source == "https://muster-logistik.ch/"
+    assert "Zollware" in text
+
+
+def test_sitemap_runs_for_a_canton_with_a_technical_title() -> None:
+    # Derselbe Titel bei einer Behoerde: dort fuehrt die Sitemap zur Einheit.
+    unit = "https://gl.ch/verwaltung/hochbau/cad-arbeitsplaetze.html"
+    pages = {
+        "https://gl.ch/": (
+            "<html><head><title>Startseite | Kanton Glarus</title>"
+            '<meta name="description" content="Website des Kantons Glarus">'
+            "</head><body><p>Die Verwaltung informiert über ihre "
+            "Dienstleistungen und ihre Organisation.</p></body></html>"
+        ),
+        "https://gl.ch/robots.txt": "Sitemap: https://gl.ch/sitemap.xml\n",
+        "https://gl.ch/sitemap.xml": _urlset(unit),
+        unit: (
+            "<html><body><p>Der Kanton Glarus führt den Hochbau mit eigenen "
+            "CAD-Arbeitsplätzen und eigener Konstruktion.</p></body></html>"
+        ),
+    }
+
+    def fetcher(url: str) -> str:
+        return pages.get(url, "")
+
+    job = _job(
+        title="Konstrukteur CAD",
+        company="Kanton Glarus",
+        city="Glarus",
+        contact_email="info@gl.ch",
+        raw={},
+    )
+    text, source = company_profile_with_source(job, fetcher=fetcher)
+    assert source == unit
+    assert "CAD-Arbeitsplätzen" in text
+
+
+def test_procedure_lines_are_dropped_from_the_excerpt() -> None:
+    # Amtsseiten stellen Anmeldung, eService und Oeffnungszeiten zuoberst.
+    text = (
+        "Die RAV beraten Stellensuchende persoenlich und begleiten sie bei "
+        "der Stellensuche.\n"
+        "Nutzen Sie fuer die Anmeldung unseren eService www.job-room.ch.\n"
+        "Mo-Di, Do: 8:00-11:30 Uhr / 13:30-16:00 Uhr\n"
+        "Nutzen Sie fuer die Anmeldung unseren eService www.job-room.ch.\n"
+    )
+    excerpt = describe(text, 400)
+    assert "Die RAV beraten" in excerpt
+    assert "job-room" not in excerpt
+    assert "Uhr" not in excerpt
+    # Wiederholter Verfahrenstext steht einmal im Auszug, nicht viermal.
+    assert excerpt.count("Nutzen Sie") == 0
+
+
+def test_describe_cuts_at_a_sentence_end() -> None:
+    text = "Erster Satz ueber die Arbeit. Zweiter Satz ueber das Team."
+    assert describe(text, 32) == "Erster Satz ueber die Arbeit."
+
+
+def _contact_page(*, section: str = "", parent: str = "") -> dict[str, str]:
+    """Ein kantonales Portal: Startseite, RAV-Standortseite, Abteilung darueber."""
+    base = (
+        "https://sg.ch/politik-verwaltung/departemente-und-staatskanzlei/"
+        "volkswirtschaftsdepartement/amt-fuer-wirtschaft-und-arbeit"
+    )
+    pages = _portal()
+    pages["https://sg.ch/robots.txt"] = "Sitemap: https://sg.ch/sitemap.xml\n"
+    pages["https://sg.ch/sitemap.xml"] = _urlset(
+        f"{base}/arbeitslosenversicherung/rav-heerbrugg.html"
+    )
+    pages[f"{base}/arbeitslosenversicherung/rav-heerbrugg.html"] = (
+        "<html><head><title>RAV Heerbrugg | sg.ch</title></head><body>"
+        "<p>Regionales Arbeitsvermittlungszentrum</p>"
+        "<p>Nutzen Sie fuer die Anmeldung zur Arbeitsvermittlung (RAV) unseren "
+        "eService www.job-room.ch. Wir kontaktieren Sie werktags innert 24 "
+        "Stunden telefonisch.</p>"
+        "<p>An folgenden Tagen sind wir nicht erreichbar. Nutzen Sie die "
+        "eServices unter https://www.job-room.ch neues Fenster.</p>"
+        "</body></html>"
+    )
+    if parent:
+        pages[f"{base}/arbeitslosenversicherung.html"] = (
+            "<html><body><p>Regionales Arbeitsvermittlungszentrum Postfach 2 "
+            "9001 St.Gallen</p><p>Mo-Di, Do: 8:00-11:30 Uhr / 13:30-16:00 "
+            "Uhr</p></body></html>"
+        )
+    if section:
+        pages[f"{base}.html"] = (
+            "<html><body><p>Als Amt fuer Wirtschaft und Arbeit sind wir "
+            "zustaendig fuer die Anliegen der Arbeitgeber. Ebenso sind wir "
+            "Ansprechpartner in Fragen zu Arbeitslosigkeit und "
+            "Arbeitsbedingungen.</p></body></html>"
+        )
+    return pages
+
+
+def test_contact_page_yields_to_the_description_of_the_section() -> None:
+    # Die RAV-Seite nennt nur das Verfahren; die Aufgaben stehen beim Amt.
+    pages = _contact_page(section="ja", parent="ja")
+    calls: list[str] = []
+
+    def fetcher(url: str) -> str:
+        calls.append(url)
+        return pages.get(url, "")
+
+    text, source = company_profile_with_source(_portal_job(), fetcher=fetcher)
+    assert "Als Amt fuer Wirtschaft und Arbeit" in text
+    assert "job-room" not in text
+    assert "erreichbar" not in text
+    assert source.endswith("/amt-fuer-wirtschaft-und-arbeit.html")
+    # Standortseite, dann die Ebene darueber - und nicht die falsche Ebene.
+    unit = next(url for url in calls if url.endswith("/rav-heerbrugg.html"))
+    assert calls.index(unit) < calls.index(source)
+
+
+def test_contact_page_without_a_description_stays_empty() -> None:
+    # Kein beschreibender Text weit und breit: lieber nichts als Verfahrenssaetze.
+    pages = _contact_page()
+    text, source = company_profile_with_source(
+        _portal_job(), fetcher=lambda url: pages.get(url, "")
+    )
+    assert (text, source) == ("", "")
+
+
+def test_descriptive_unit_page_needs_no_section() -> None:
+    pages = _contact_page(section="ja")
+    pages[
+        "https://sg.ch/politik-verwaltung/departemente-und-staatskanzlei/"
+        "volkswirtschaftsdepartement/amt-fuer-wirtschaft-und-arbeit/"
+        "arbeitslosenversicherung/rav-heerbrugg.html"
+    ] = (
+        "<html><body><p>Das RAV Heerbrugg unterstuetzt Stellensuchende bei der "
+        "Stellensuche und beraten sie persoenlich.</p>"
+        "<p>Nutzen Sie fuer die Anmeldung unseren eService www.job-room.ch.</p>"
+        "</body></html>"
+    )
+    calls: list[str] = []
+
+    def fetcher(url: str) -> str:
+        calls.append(url)
+        return pages.get(url, "")
+
+    text, source = company_profile_with_source(_portal_job(), fetcher=fetcher)
+    assert "Das RAV Heerbrugg unterstuetzt" in text
+    assert "job-room" not in text
+    assert source.endswith("/rav-heerbrugg.html")
+    assert not any(url.endswith("amt-fuer-wirtschaft-und-arbeit.html") for url in calls)
+
+
+def test_cantonal_start_page_is_no_description_of_the_unit() -> None:
+    # Die Startseite des Kantons nennt weder RAV noch das Amt: kein Auszug.
+    pages = {
+        "https://zh.ch/": (
+            "<html><head><title>Startseite | Kanton Zuerich</title>"
+            '<meta name="description" content="Offizielle Website des Kantons">'
+            "</head><body><p>Ein Inhaftierter versuchte am Montagmorgen aus dem "
+            "Gefaengnis zu fluechten.</p></body></html>"
+        )
+    }
+    job = _job(
+        title="Personalberater RAV Zuerich",
+        company="Amt fuer Arbeit Kanton Zuerich",
+        city="Zuerich",
+        contact_email="info@zh.ch",
+        raw={},
+    )
+    assert company_profile_with_source(
+        job, fetcher=lambda url: pages.get(url, "")
+    ) == ("", "")
+
+
+def test_company_page_that_names_the_firm_keeps_working_with_an_acronym() -> None:
+    # Ein Kuerzel im Titel darf die eigene Firmenseite nicht verdraengen.
+    pages = {
+        "https://muster-logistik.ch/": (
+            "<html><head><title>Muster Logistik AG</title></head><body>"
+            "<p>Wir lagern Zollware und disponieren Transporte fuer Kunden in "
+            "der ganzen Schweiz.</p></body></html>"
+        )
+    }
+    job = _job(title="SAP Berater", contact_email="bewerbung@muster-logistik.ch")
+    text = company_profile(job, fetcher=lambda url: pages.get(url, ""))
+    assert "Zollware" in text

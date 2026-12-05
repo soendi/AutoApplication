@@ -11,6 +11,7 @@ import inspect
 import logging
 import re
 import urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from time import monotonic
 from typing import Callable
@@ -36,9 +37,21 @@ SEARCH_CANDIDATES = 2
 SITEMAP_TIMEOUT = 4.0
 SITEMAP_BUDGET = 6.0
 SITEMAP_BYTES = 2_000_000
+# Ein Index kann die Website in viele Teilkarten schneiden (Kanton Zuerich:
+# 44). Gelesen werden hoechstens so viele Karten, in Gruppen von sechs -
+# sechs Anfragen gleichzeitig holen ein breites Verzeichnis in wenigen
+# Sekunden, statt es der Reihe nach abzufragen.
+SITEMAP_PARTS = 24
+SITEMAP_WORKERS = 6
 UNIT_CANDIDATES = 2
 # Ein Kuerzel wie RAV oder drei gewoehnliche Titelbegriffe im Pfad.
 UNIT_SCORE = 3
+# Reine Standort- und Kontaktseiten beschreiben die Arbeit nicht; die
+# Abteilung darueber tut es. Geprueft werden hoechstens zwei Ebenen.
+SECTION_CANDIDATES = 2
+SECTION_TIMEOUT = 4.0
+# So lang ist ein ganzer Satz; kuerzere Zeilen sind Menue und Teaser.
+SENTENCE_MIN = 40
 PAGE_BYTES = 400_000
 # So viel Text geht an die KI: genug fuer Profil und Produkte, kein Menuebrei.
 TEXT_LIMIT = 1800
@@ -121,6 +134,42 @@ _LEGAL_WORDS = {
     "schweiz",
     "swiss",
 }
+# Verfahrenstext beschreibt die Arbeit der Einheit nicht: Anmeldung, eService,
+# Oeffnungszeiten und Kontakt stehen auf Amtsseiten aber meist zuoberst.
+_PROCEDURE_WORDS = (
+    "job-room",
+    "jobroom",
+    "arbeit.swiss",
+    "eservice",
+    "anmeld",
+    "registrierung",
+    "termin",
+    "erreichbar",
+    "telefonisch",
+    "oeffnungszeiten",
+    "öffnungszeiten",
+    "geschlossen",
+    "kontaktformular",
+    "klicken sie",
+    "vorlesen",
+    "noch offene fragen",
+    "neues fenster",
+    "postfach",
+    "hotline",
+    "newsletter",
+    "broschüre",
+    "formulare",
+    "zuständig für den inhalt",
+    "bedienelemente",
+    "fehler aufgetreten",
+    "melden sie sich",
+    "kontaktieren sie uns",
+    "mehr erfahren",
+    "weitere informationen",
+    "externer link",
+    "neuen fenster",
+    "neuer link",
+)
 # Anmelde- und Formularseiten beschreiben die Organisation nicht.
 _UNIT_SKIP = (
     "anmeldung",
@@ -380,6 +429,14 @@ def without_lists(text: str, min_run: int = 3) -> str:
     return re.sub(r"\n{3,}", "\n\n", result).strip()
 
 
+def description_of(html: str) -> str:
+    """Beschreibung aus dem Seitenkopf - dort steht oft das Profil."""
+    match = _DESCRIPTION_RE.search(html or "")
+    if not match:
+        return ""
+    return " ".join(readable(match.group(1)).split())
+
+
 def page_summary(html: str) -> str:
     """Titel und Beschreibung aus dem Seitenkopf - oft das Firmenprofil."""
     if not html:
@@ -388,12 +445,71 @@ def page_summary(html: str) -> str:
     match = _TITLE_RE.search(html)
     if match:
         title = " ".join(readable(match.group(1)).split())
-    description = ""
-    match = _DESCRIPTION_RE.search(html)
-    if match:
-        description = " ".join(readable(match.group(1)).split())
-    parts = [part for part in (title, description) if part]
+    parts = [part for part in (title, description_of(html)) if part]
     return " - ".join(parts)
+
+
+def describing_text(html: str) -> str:
+    """Seitenkopf und lesbarer Text einer Seite, ohne Menue und Listen."""
+    return "\n".join(
+        part
+        for part in (description_of(html), without_lists(readable(html)))
+        if part
+    )
+
+
+def _procedure(line: str) -> bool:
+    """Satz gehoert zum Verfahren (Anmeldung, Oeffnungszeiten, Kontakt)."""
+    hay = line.casefold()
+    if any(word in hay for word in _PROCEDURE_WORDS):
+        return True
+    if re.search(r"\buhr\b", hay):
+        return True
+    # Telefon- und Mailangaben sind Kontakt, keine Beschreibung.
+    return bool(re.search(r"\+41|\S+@\S+\.\w{2,}|\b0\d{2}\s+\d{3}", line))
+
+
+def _describing(text: str) -> bool:
+    """Ob der Text wirklich beschreibt - mindestens ein ganzer Satz."""
+    return any(len(line) >= SENTENCE_MIN for line in (text or "").splitlines())
+
+
+def _sentence_cut(text: str, limit: int) -> str:
+    """An der letzten Satzgrenze vor der Grenze kuerzen."""
+    if len(text) <= limit:
+        return text
+    cut = text[:limit]
+    end = max(cut.rfind(". "), cut.rfind("! "), cut.rfind("? "))
+    if end >= limit // 2:
+        return cut[: end + 1]
+    return cut.rstrip()
+
+
+def describe(text: str, limit: int) -> str:
+    """Beschreibender Text einer Seite: ohne Verfahrenssaetze, ohne Doppelungen.
+
+    Amtsseiten stellen Anmeldung, eService, Oeffnungszeiten und Kontakt
+    zuoberst; das beschreibt die Arbeit der Einheit nicht und taugt nicht fuer
+    ein Anschreiben. Solche Saetze fallen weg, der beschreibende Rest der
+    gleichen Zeile bleibt.
+    """
+    lines: list[str] = []
+    seen: set[str] = set()
+    for line in (text or "").splitlines():
+        item = " ".join(line.split())
+        if not item or item in seen:
+            continue
+        seen.add(item)
+        # Absaetze mischen Beschreibung und Verfahren; Satz fuer Satz trennen.
+        kept = [
+            part
+            for part in re.split(r"(?<=[.!?])\s+", item)
+            # Ein Rest wie «) in Hergiswil.» gehoert zum entfernten Satz.
+            if part and not part.startswith((")", "»")) and not _procedure(part)
+        ]
+        if kept:
+            lines.append(" ".join(kept))
+    return _sentence_cut("\n".join(lines), limit)
 
 
 def canonical_url(html: str, base: str) -> str:
@@ -432,6 +548,35 @@ def company_tokens(company: str) -> list[str]:
         if word not in result:
             result.append(word)
     return result
+
+
+def _names_unit(title: str) -> bool:
+    """Traegt der Titel ein Kuerzel wie RAV, HR oder IT?"""
+    return any(weight >= UNIT_SCORE for weight in title_terms(title).values())
+
+
+# Behoerden nennen ihre Einheiten in der Sitemap ihres Portals; eine Firma mit
+# einem Kuerzel im Titel («Konstrukteur CAD») hat ihre Seite auf der eigenen
+# Website. Erkannt wird die Behoerde am Firmennamen und am Kopf der Anzeige.
+_AUTHORITY_RE = re.compile(
+    r"\b(kanton\w*|stadt\w*|städte|gemeinde\w*|amt\w*|direktion\w*|"
+    r"departement\w*|bund\w*|rav)\b"
+)
+AUTHORITY_CHARS = 600
+
+
+def _authority(job: Job) -> bool:
+    """Ob der Arbeitgeber eine Behoerde ist - nur dort hilft die Sitemap.
+
+    «Kanton Glarus», «Amt fuer Arbeit Kanton Zuerich» oder «RAV Basel-Stadt»
+    fuehren ihre Einheiten im Portal. Geprueft werden der Firmenname und der
+    Kopf der Anzeige, nicht der ganze Anzeigentext: eine beilaeufige Erwaehnung
+    des Kantons in den Aufgaben macht aus einer Firma keine Behoerde, und der
+    Sitemap-Pfad soll nur laufen, wo er etwas finden kann.
+    """
+    head = " ".join((job.company or "").split())
+    ad = " ".join(strip_html(job.description or "").split())[:AUTHORITY_CHARS]
+    return bool(_AUTHORITY_RE.search(f"{head} {ad}".casefold()))
 
 
 def _profile_terms(job: Job, domain: str) -> dict[str, int]:
@@ -580,6 +725,56 @@ def sitemap_links(text: str) -> list[str]:
     ]
 
 
+def _part_order(links: list[str], terms: dict[str, int]) -> list[str]:
+    """Teil-Sitemaps in sinnvoller Reihenfolge.
+
+    Ein Portal verteilt seine Einheiten auf viele Karten (Kanton Zuerich: 44)
+    oder schneidet eine Liste in Seiten (Basel-Stadt: 14, RAV auf Seite 3).
+    Zuerst kommt, was die Titelbegriffe im Pfad traegt; dann eine Karte eines
+    Bereichs vor der Karte der ganzen Domain; paginierte Karten in der
+    Reihenfolge ihrer Seiten. Sonst bleibt die Reihenfolge der Vorlage.
+    """
+
+    def rank(item: str) -> tuple[int, int, int]:
+        page = re.search(r"[?&]page=(\d+)", item)
+        folder = urlparse(item).path.rsplit("/", 1)[0].strip("/")
+        return (
+            -slug_score(item, terms),
+            0 if folder else 1,
+            int(page.group(1)) if page else 0,
+        )
+
+    return sorted(links, key=rank)
+
+
+def _unit_picks(
+    urls: list[str], terms: dict[str, int], domain: str
+) -> list[tuple[int, str]]:
+    """Adressen mit genug Beleg im Pfad, die beste zuerst."""
+    picks: list[tuple[int, str]] = []
+    for url in urls:
+        if not _same_site(domain_of(url), domain) or not _unit_path(url):
+            continue
+        score = slug_score(url, terms)
+        if score < UNIT_SCORE:
+            continue
+        picks.append((score, url))
+    # Der beste Pfad zuerst; bei Gleichstand die kuerzere Adresse.
+    picks.sort(key=lambda item: (-item[0], len(item[1])))
+    return picks
+
+
+def _read_parts(
+    batch: list[str], fetch: Callable[[str, int], str]
+) -> list[str]:
+    """Teilkarten gleichzeitig lesen - ein breiter Index bleibt so kurz."""
+    if len(batch) == 1:
+        return [fetch(batch[0], SITEMAP_BYTES)]
+    with ThreadPoolExecutor(max_workers=SITEMAP_WORKERS) as pool:
+        futures = [pool.submit(fetch, item, SITEMAP_BYTES) for item in batch]
+        return [future.result() for future in futures]
+
+
 def slug_score(url: str, terms: dict[str, int]) -> int:
     """Wie stark der Pfad einer Adresse die Begriffe des Stellentitels traegt.
 
@@ -610,10 +805,14 @@ def sitemap_unit(
     """Einheitenseite aus der Sitemap der Portaldomain - nur mit Beleg.
 
     Kantonale und kommunale Portale verlinken ihre Einheiten selten auf der
-    Startseite, ihre Sitemap nennt sie aber. Geprueft werden hoechstens zwei
-    Adressen, deren Pfad die Begriffe des Stellentitels traegt; uebernommen
-    wird nur eine Seite, die die Einheit auch wirklich nennt. So kommt kein
-    fremder Text in den Auszug, nur weil die Domain weitlaeufig ist.
+    Startseite, ihre Sitemap nennt sie aber. Ist sie in Teilkarten geschnitten,
+    werden diese nach Beleg geordnet und in kleinen Gruppen gelesen, bis eine
+    Seite die Einheit nennt - eine Seite weiter hinten (Basel-Stadt) oder in
+    einer von vielen Bereichskarten (Kanton Zuerich) kostet damit nur wenige
+    Sekunden. Geprueft werden hoechstens zwei Adressen, deren Pfad die Begriffe
+    des Stellentitels traegt; uebernommen wird nur eine Seite, die die Einheit
+    auch wirklich nennt. So kommt kein fremder Text in den Auszug, nur weil
+    die Domain weitlaeufig ist.
     """
     terms = title_terms(job.title)
     if not terms:
@@ -635,36 +834,89 @@ def sitemap_unit(
     if not link:
         sources.extend(robots_sitemaps(fetch(urljoin(base, "/robots.txt"))))
     sources.extend(urljoin(base, path) for path in ("/sitemap.xml", "/sitemap_index.xml"))
+    # Eine Sitemap wird gelesen; ein Index liefert Teilkarten, eine Liste die
+    # Adressen selbst.
+    cards: list[list[str]] = []
     found: list[str] = []
     for source in sources:
         text = fetch(source, SITEMAP_BYTES)
         if not text:
             continue
-        found = sitemap_links(text)
-        if found and "<sitemapindex" in text.casefold():
-            # Ein Index nennt Teil-Sitemaps; zwei davon genuegen.
-            parts: list[str] = []
-            for child in found[:2]:
-                parts.extend(sitemap_links(fetch(child, SITEMAP_BYTES)))
-            found = parts
-        if found:
-            break
-    picks: list[tuple[int, str]] = []
-    for url in found:
-        if not _same_site(domain_of(url), domain) or not _unit_path(url):
+        links = sitemap_links(text)
+        if not links:
             continue
-        score = slug_score(url, terms)
-        if score < UNIT_SCORE:
-            continue
-        picks.append((score, url))
-    # Der beste Pfad zuerst; bei Gleichstand die kuerzere Adresse.
-    picks.sort(key=lambda item: (-item[0], len(item[1])))
+        if "<sitemapindex" in text.casefold():
+            ordered = _part_order(links, terms)[:SITEMAP_PARTS]
+            cards = [
+                ordered[start : start + SITEMAP_WORKERS]
+                for start in range(0, len(ordered), SITEMAP_WORKERS)
+            ]
+        else:
+            found = links
+        break
     profile_terms = _profile_terms(job, domain)
-    for _, url in picks[:UNIT_CANDIDATES]:
-        page = fetch(url)
-        unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
-        if unit_text and _mentions(unit_text, profile_terms):
-            return url, unit_text
+    picks: list[tuple[int, str]] = []
+    tried: set[str] = set()
+    # Zuerst eine Liste, dann die Teilkarten in ihren Gruppen.
+    for group in [None, *cards]:
+        urls = list(found)
+        if group:
+            for text in _read_parts(group, fetch):
+                urls.extend(sitemap_links(text))
+        picks.extend(_unit_picks(urls, terms, domain))
+        picks.sort(key=lambda item: (-item[0], len(item[1])))
+        for _, url in picks:
+            if len(tried) >= UNIT_CANDIDATES:
+                break
+            if url in tried:
+                continue
+            tried.add(url)
+            page = fetch(url)
+            unit_text = without_lists(readable(page)) if page else ""
+            if unit_text and _mentions(unit_text, profile_terms):
+                return url, unit_text
+        if len(tried) >= UNIT_CANDIDATES or monotonic() >= deadline:
+            break
+    return "", ""
+
+
+def section_text(
+    unit: str,
+    fetcher: Callable[..., str] = fetch_site,
+    limit: int = UNIT_LIMIT,
+) -> tuple[str, str]:
+    """Beschreibung der Abteilung ueber einer reinen Standortseite.
+
+    Kantonale Portale fuehren ihre RAV als Standort- und Kontaktseiten: dort
+    stehen nur Anmeldung, eService und Oeffnungszeiten. Die Aufgaben stehen
+    eine oder zwei Ebenen hoeher, auf der Seite der Abteilung. Uebernommen
+    wird nur Text derselben Website und nur, was wirklich beschreibt; ohne
+    solchen Text bleibt der Auszug leer statt voller Verfahrenssaetze.
+    """
+    parsed = urlparse(unit)
+    path = parsed.path.rstrip("/")
+    # Die Schreibweise der Einheit gilt auch fuer die Seiten darueber:
+    # «…/rav-heerbrugg.html» liegt neben «…/arbeitslosenversicherung.html».
+    suffix = path.rsplit("/", 1)[-1].rpartition(".")[2]
+    suffix = suffix if suffix.isalnum() and len(suffix) <= 5 else ""
+    for _ in range(SECTION_CANDIDATES):
+        if path.count("/") <= 1:
+            break
+        stem = path.rsplit("/", 1)[0]
+        path = stem
+        names = [f"{stem}.{suffix}", stem + "/"] if suffix else [stem + "/"]
+        for name in names:
+            url = f"{parsed.scheme}://{parsed.netloc}{name}"
+            if not _unit_path(url) or _job_ad(url):
+                continue
+            page = _timed_fetch(fetcher, url, SECTION_TIMEOUT)
+            if not page:
+                # Andere Schreibweise derselben Ebene einmal versuchen.
+                continue
+            text = describe(describing_text(page), limit)
+            if _describing(text):
+                return text, url
+            break
     return "", ""
 
 
@@ -714,6 +966,19 @@ def _anchor_label(label: str) -> str:
     return text if len(text) <= _LABEL_LIMIT else ""
 
 
+def _about_hint(text: str) -> bool:
+    """Ob ein Link auf eine Seite ueber die Firma zeigt - nur ganze Woerter.
+
+    «kurzportrait-regierungsrat» ist kein Firmenportrait, «unternehmen» in
+    einem Menue der Kantonsverwaltung keine Seite ueber die Firma.
+    """
+    hay = " ".join(text.casefold().replace("-", " ").replace("/", " ").split())
+    return any(
+        re.search(r"\b%s\b" % re.escape(word.replace("-", " ")), hay)
+        for word in _ABOUT_WORDS
+    )
+
+
 def about_link(html: str, base: str) -> str:
     """Erster Verweis auf eine Seite ueber die Firma, auf derselben Domain."""
     domain = domain_of(base)
@@ -721,9 +986,7 @@ def about_link(html: str, base: str) -> str:
         target = href.strip()
         if not target or target.startswith(("#", "mailto:", "tel:", "javascript:")):
             continue
-        words = _anchor_label(label).lower()
-        hint = target.lower()
-        if not any(word in hint or word in words for word in _ABOUT_WORDS):
+        if not (_about_hint(target) or _about_hint(_anchor_label(label))):
             continue
         url = _link_url(target, base)
         if not url or _same_page(url, base) or _job_ad(url):
@@ -806,10 +1069,26 @@ def _read_company(
     if domain and cache is not None and domain in cache:
         return cache[domain]
     terms = _profile_terms(job, domain)
+    company = {token: 1 for token in company_tokens(job.company)}
+    subject = {
+        term: weight
+        for term, weight in title_terms(job.title).items()
+        if weight >= UNIT_SCORE
+    }
 
     def related(text: str) -> bool:
-        """Gehoert der Text zur Stelle? Ohne Anhaltspunkte bleibt er stehen."""
-        return not terms or _mentions(text, terms)
+        """Gehoert der Text zur Stelle? Ohne Anhaltspunkte bleibt er stehen.
+
+        Ein Kuerzel wie RAV benennt die Stelle. Nennt eine Seite weder dieses
+        Kuerzel noch die Firma, beschreibt sie einen anderen Arbeitgeber - die
+        Startseite eines Kantons etwa die Aufgaben der ganzen Verwaltung.
+        """
+        if not terms:
+            return True
+        if subject and not _mentions(text, subject):
+            if not company or not all(_mentions(text, {term: 1}) for term in company):
+                return False
+        return _mentions(text, terms)
 
     html = ""
     base = f"https://{domain}" if domain else ""
@@ -838,10 +1117,8 @@ def _read_company(
         # Nur was Firma, Einheit oder Ort nennt, gehoert in den Auszug: die
         # Startseite eines Kantons erzaehlt sonst von der Bodenpolitik statt
         # vom RAV. Nennt die Seite im Titel ihre Firma, ist ihr Text ihrer.
-        head = page_summary(html)
+        head = describe(page_summary(html), TEXT_LIMIT)
         head_ok = bool(head) and related(head)
-        if head_ok:
-            parts.append(head)
         # Die Einheit aus dem Titel (RAV, HR, IT) hat oft ihre eigene Seite und
         # beschreibt sich dort genauer als die allgemeine Homepage. Eine
         # gefundene «Über uns»-Seite schlaegt sie aber, solange die Einheit nur
@@ -854,35 +1131,50 @@ def _read_company(
             about = ""
         # Ohne Verweis auf der Startseite nennt die Sitemap der Portaldomain
         # ihre Einheiten («rav-heerbrugg»). Auch dort gilt: nur der Pfad mit
-        # Titelbegriffen und ein Text, der die Einheit wirklich nennt.
-        # Nur wenn die Seite sich nicht selbst als Firma zu erkennen gibt:
-        # eine gewoehnliche Firmenseite braucht keine Sitemap-Abfrage.
+        # Titelbegriffen und ein Text, der die Einheit wirklich nennt. Die
+        # Abfrage lohnt nur bei einer Behoerde mit Kuerzel im Titel: eine Firma
+        # hat ihre Seite auf der eigenen Website, und ein Portal mit vielen
+        # Teilkarten kostet Sekunden.
         page_text = ""
-        if not unit and not about and not head_ok:
+        if not unit and _names_unit(job.title) and _authority(job):
             unit, page_text = sitemap_unit(job, html, base, fetcher)
         unit_text = ""
         if unit:
             if page_text:
-                unit_text = page_text
+                unit_text = describe(page_text, UNIT_LIMIT)
             else:
                 page = fetcher(unit)
-                unit_text = without_lists(readable(page))[:UNIT_LIMIT] if page else ""
-            if unit_text and not related(unit_text):
+                unit_text = (
+                    describe(describing_text(page), UNIT_LIMIT) if page else ""
+                )
+            if not _describing(unit_text) or not related(unit_text):
                 unit_text = ""
+            if not unit_text:
+                # Reine Standort- und Kontaktseite (etwa ein RAV): die Arbeit
+                # der Einheit steht auf der Seite der Abteilung darueber.
+                unit_text, section = section_text(unit, fetcher)
+                if unit_text:
+                    unit = section
             if unit_text:
                 parts.append(unit_text)
                 chosen = unit
+        # Die Einheitenseite beschreibt den Arbeitgeber genauer als der Kopf
+        # der Startseite («Startseite | Kanton Zuerich»).
+        if head_ok and not unit_text:
+            parts.insert(0, head)
         # Mit eigener Seite der Einheit braucht die KI die allgemeinen
         # Neuigkeiten der Startseite nicht.
         text = without_lists(readable(html))
         if text and not unit_text and (head_ok or related(text)):
-            parts.append(text[:TEXT_LIMIT])
+            parts.append(describe(text, TEXT_LIMIT))
         # Ohne eigene Seite der Einheit ist «Über uns» die beste Beschreibung.
         if not unit_text:
             about = about_link(html, base)
             if about:
                 page = fetcher(about)
-                about_text = without_lists(readable(page))[:ABOUT_LIMIT] if page else ""
+                about_text = (
+                    describe(describing_text(page), ABOUT_LIMIT) if page else ""
+                )
                 if (
                     about_text
                     and (head_ok or related(about_text))

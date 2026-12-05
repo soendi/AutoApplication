@@ -1,3 +1,29 @@
+## AutoApplication 1.0.74
+
+### Neu
+
+- **Sitemap-Pfad nur für Behörden.** Nur wenn der Firmenname (oder der Kopf
+  der Anzeige) Kanton, Stadt, Gemeinde, Amt, Direktion, Departement, Bund oder
+  RAV nennt, sucht die App die Einheitenseite in der Sitemap des Portals. Eine
+  GmbH mit «Konstrukteur CAD» im Stellentitel spart sich diese Anfragen; ihr
+  Auszug kommt wie bisher von der eigenen Website.
+- **Portale mit vielen Teilkarten.** Verteilt ein Kanton seine Sitemap auf
+  Dutzende Karten, liest die App sie geordnet in Gruppen von sechs, prüft nach
+  jeder Gruppe und hört nach 24 Karten auf. Die RAV-Seite auf Seite 3 von 14
+  bei Basel-Stadt und die Bereichskarte unter den 44 Karten von Zürich werden
+  so gefunden.
+
+### Geändert
+
+- **Bereichskarte vor Domain-Karte.** Trägt eine Karte die Titelbegriffe im
+  Pfad, wird sie zuerst gelesen; die grosse Karte der ganzen Domain kommt erst
+  danach. Beim Kanton Zürich liegt die RAV-Seite in der Karte der
+  Volkswirtschaftsdirektion, nicht in der Domain-Karte. Fristen und Grenzen
+  bleiben: 4 s je Anfrage, 6 s insgesamt, höchstens 24 Karten und zwei
+  Einheitenseiten.
+- **Auszug ohne Beleg bleibt leer.** Findet auch der weitere Pfad keinen Text,
+  der Firma, Einheit oder Ort nennt, entstehen keine Aussagen über die Firma.
+
 ## AutoApplication 1.0.73
 
 ### Neu
