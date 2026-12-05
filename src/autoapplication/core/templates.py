@@ -18,6 +18,7 @@ from .text import (
     job_requirements,
     normalize,
     salutation,
+    source_label,
     split_terms,
     werdegang_values,
 )
@@ -27,7 +28,7 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 11
+TEMPLATES_VERSION = 13
 
 
 def _ss(value: str) -> str:
@@ -363,16 +364,18 @@ def context_for(
                 "ort": job.city,
                 "pensum": job.workload,
                 "stellen_id": job.source_id,
-                "quelle": "ostjob.ch" if job.source == "ostjob" else job.source,
+                "quelle": source_label(job.source) or "ostjob.ch",
                 "anrede": salutation(job.contact_name),
                 "ansprechperson": job.contact_name,
             }
         )
         # Ganzer Satz mit fuehrendem Leerzeichen, damit die Vorlage ihn direkt
         # an den vorigen Satz haengen kann; ohne Beschreibung bleibt er leer.
+        # «Gefragt sind» nennt die Anzeige, ohne mit einem Verweis wie «Dort»
+        # auf die Einleitung zu zeigen - der Brief nennt sie schon einmal.
         requirements = job_requirements(job.description)
         values["anforderungen"] = (
-            f" Dort heisst es unter anderem: {requirements}."
+            f" Gefragt sind unter anderem: {requirements}."
             if requirements
             else ""
         )
@@ -396,8 +399,14 @@ def render_mail(
     # Ohne Namen im Profil bleibt sonst ein Strich am Ende des Betreffs stehen.
     subject = re.sub(r"[\s\u2013-]+$", "", subject).strip()
     body = render(template.body, values).strip()
-    # Leere Platzhalter duerfen keinen Einzug am Absatzanfang hinterlassen.
+    # Leere Platzhalter duerfen keinen Einzug am Absatzanfang hinterlassen;
+    # am Absatzende bleibt sonst ein Leerzeichen vor der Leerzeile stehen.
     body = re.sub(r"(?m)^[ \t]+", "", body)
+    body = re.sub(r"(?m)[ \t]+$", "", body)
+    # Fehlt ein Wert mitten im Satz, bleibt sonst ein doppeltes Leerzeichen
+    # stehen - etwa «Ich bin  verfügbar», wenn keine Verfuegbarkeit im Profil
+    # steht. Die Woerter selbst bleiben unveraendert.
+    body = re.sub(r"[ \t]{2,}", " ", body)
     return subject, body
 
 

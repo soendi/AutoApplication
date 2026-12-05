@@ -808,6 +808,19 @@ def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     }
 
 
+def source_label(source: str | None) -> str:
+    """Plattform, auf der das Inserat stand - fuer den ersten Satz des Briefs.
+
+    ``ostjob`` ist das Portal selbst; jede andere Quelle steht so, wie sie
+    kommt. Ohne Quelle bleibt der Wert leer, dann nennt der Brief keine
+    Plattform.
+    """
+    value = (source or "").strip()
+    if not value:
+        return ""
+    return "ostjob.ch" if value.casefold() == "ostjob" else value
+
+
 def salutation(contact: str | None) -> str:
     """Anrede aus "Herr Müller"/"Frau Meier"; sonst allgemein.
 

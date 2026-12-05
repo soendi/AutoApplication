@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 11
+    assert payload["version"] == 13
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -343,7 +343,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 11
+    assert loaded.revision == 13
 
 
 def test_templates_never_use_sharp_s() -> None:
@@ -440,7 +440,7 @@ def test_old_ausbildung_template_is_upgraded_to_the_schema(tmp_path) -> None:
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "ausbildung")
-    assert loaded.revision == 11
+    assert loaded.revision == 13
     assert (
         "Heute arbeite ich als {letzte_stelle}. "
         "Meine bisherigen Stationen: {stationen}."
@@ -473,14 +473,71 @@ def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
         "werdegang": "seit 2024: Techniker, Muster AG",
     }
     _subject, body = render_mail(template, profile, _job_with_requirements())
+    # Der Anforderungs-Auszug steht im Faehigkeits-Absatz, nach den Stationen.
     assert (
-        "Dort heisst es unter anderem: Erfahrung in der Logistik, "
-        "gute Deutschkenntnisse. Heute arbeite ich als Techniker bei Muster AG."
+        "Gefragt sind unter anderem: Erfahrung in der Logistik, "
+        "gute Deutschkenntnisse. Ich habe Sendungen"
         in body
     )
+    assert body.index("Heute arbeite ich als Techniker") < body.index(
+        "Gefragt sind unter anderem"
+    )
+    # Kein zweiter Verweis («Dort heisst es ... In diesen Stellen ...»).
+    assert "Dort heisst es" not in body
+    assert "In diesen Stellen" not in body
     assert "(m/w/d)" not in body
-    # Der Einleitungssatz nennt «Ihre Ausschreibung» bereits einmal.
-    assert body.count("Ihre Ausschreibung") == 1
+    # Einleitung und Faehigkeits-Absatz nennen die Ausschreibung je einmal.
+    assert body.count("Ausschreibung") == 2
+
+
+def test_every_letter_starts_with_the_intro_and_ends_with_the_invitation() -> None:
+    # Erst die Einleitung mit der Plattform, dann die Stationen im eigenen
+    # Absatz, zum Schluss Verfuegbarkeit, Team und Einladung zum Gespraech.
+    profile = {
+        "vorname": "Lukas",
+        "nachname": "Sonderegger",
+        "verfuegbar": "ab sofort",
+        "werdegang": "seit 2024: Techniker, Muster AG – Installation",
+    }
+    for template in load_defaults():
+        if template.follow_up:
+            continue
+        _subject, body = render_mail(template, profile, _job())
+        paragraphs = body.split("\n\nFreundliche Grüsse")[0].split("\n\n")
+        assert len(paragraphs) == 5, template.id
+        # 1. Einleitung mit der Plattform, nie eine Aussage ueber die Firma.
+        assert paragraphs[1].startswith("Über ostjob.ch"), template.id
+        # 2. bisherige Stationen als eigener Abschnitt.
+        assert paragraphs[2].startswith("Heute arbeite ich als"), template.id
+        # 3. Faehigkeiten aus frueheren Stellen, mit dem Anforderungs-Auszug.
+        assert paragraphs[3].startswith(
+            "Die in Ihrer Ausschreibung geforderten Fähigkeiten"
+        ), template.id
+        # Der Satz behauptet nur, was zu den frueheren Aufgaben passte.
+        assert (
+            "soweit sie zu meinen damaligen Aufgaben gehörten" in paragraphs[3]
+        ), template.id
+        # 4. Verfuegbarkeit, Team und Einladung zum Gespraech.
+        assert paragraphs[4].startswith("Ich bin ab sofort verfügbar"), template.id
+        assert (
+            "Für ein persönliches Gespräch bin ich bereit und freue mich "
+            "über eine Einladung dazu."
+            in paragraphs[4]
+        ), template.id
+
+
+def test_missing_availability_leaves_no_double_space() -> None:
+    # Ohne Verfuegbarkeit im Profil bleibt «Ich bin verfuegbar» stehen -
+    # aber ohne das doppelte Leerzeichen des leeren Platzhalters.
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "vorname": "Lukas",
+        "nachname": "Sonderegger",
+        "werdegang": "seit 2024: Techniker, Muster AG",
+    }
+    _subject, body = render_mail(template, profile, _job())
+    assert "Ich bin verfügbar und freue mich darauf" in body
+    assert "  " not in body
 
 
 def test_anforderungen_stays_empty_without_a_description() -> None:

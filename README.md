@@ -1,4 +1,4 @@
-# AutoApplication 1.0.74
+# AutoApplication 1.0.75
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -218,7 +218,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.74-Setup.exe` von der
+`AutoApplication-1.0.75-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -460,6 +460,11 @@ eine Nachfrage-Vorlage:
 Die Texte nennen keine Firmen und keine Jahre aus dem Lebenslauf mehr: an
 dieser Stelle setzen sie `{stationen}` ein, also die Stationen aus dem Feld
 **Werdegang**. So bleibt jeder Brief richtig, wenn sich der Werdegang ändert.
+Alle Vorlagen folgen demselben Aufbau: Einleitung mit Plattform des Inserats,
+bisherige Stationen, Fähigkeiten aus früheren Stellen mit dem
+Anforderungs-Auszug der Anzeige, zum Schluss Verfügbarkeit, Team und Einladung
+zum Gespräch. Was die Firma macht, steht nur dort, wo die KI die Firmenwebsite
+gelesen hat – im Absatz nach der Einleitung, nie am Briefanfang.
 Wo eine Branche neu ist, sagt die Vorlage offen, was vorhanden ist, und bietet
 an, eine geforderte Ausbildung zu machen. Beim ersten Start nach einem Update
 werden mitgelieferte Vorlagen nachgezogen und neue ergänzt; eigene Vorlagen
@@ -474,6 +479,7 @@ Platzhalter in Betreff und Text:
 | `{titel}` | Stellentitel |
 | `{firma}` | Firmenname |
 | `{ort}` | Arbeitsort |
+| `{quelle}` | Plattform des Inserats (z. B. `ostjob.ch`) |
 | `{pensum}` | Pensum aus der Anzeige |
 | `{stellen_id}` | Inseratsnummer |
 | `{datum}` | heutiges Datum |

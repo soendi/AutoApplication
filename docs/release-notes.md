@@ -1,3 +1,36 @@
+## AutoApplication 1.0.75
+
+### Neu
+
+- **Fester Aufbau für jedes Anschreiben.** Der Brief folgt jetzt immer
+  derselben Reihenfolge: Einleitung, was die Firma macht, die bisherigen
+  Stationen, die in der Stelle geforderten Fähigkeiten und zum Schluss
+  Verfügbarkeit und Einladung zum Gespräch. Die Einleitung nennt, warum die
+  Stelle passt, und die Plattform, auf der das Inserat stand («Über ostjob.ch
+  bin ich auf Ihre Ausschreibung … aufmerksam geworden»). Die KI schreibt nach
+  diesem Aufbau, die mitgelieferten Vorlagen ebenso.
+- **Fähigkeiten-Abschnitt in den Vorlagen.** Jede Vorlage sagt offen, dass die
+  geforderten Fähigkeiten aus den früheren Stellen kommen – mit dem Vorbehalt
+  «soweit sie zu meinen damaligen Aufgaben gehörten». Der Auszug aus der
+  Anzeige steht in diesem Abschnitt («Gefragt sind unter anderem: …») und
+  nicht mehr in der Einleitung.
+
+### Geändert
+
+- **Die Firma steht nie am Briefanfang.** Was der Arbeitgeber macht, kommt
+  nach der Einleitung und in eigenen Worten – nie wörtlich von der Website
+  übernommen; ohne Auszug der Firmenwebsite fällt der Absatz weg. Der
+  KI-Prompt verlangt diese Reihenfolge ausdrücklich.
+- **Platzhalter `{quelle}`.** Er nennt die Plattform des Inserats (etwa
+  `ostjob.ch`) für Einleitung und eigene Vorlagen; die Beschreibung der
+  Platzhalter im README führt ihn auf.
+- **Vorlagen sprachlich geglättet.** Doppelte Verweise wie «Dort heisst es …
+  In diesen Stellen …» sind weg, ebenso das doppelte «In meiner heutigen
+  Tätigkeit»; die Stationen stehen in allen 30 Vorlagen in einem eigenen
+  Absatz.
+- **Kein doppeltes Leerzeichen.** Fehlt die Verfügbarkeit im Profil, heisst
+  es «Ich bin verfügbar …» statt «Ich bin  verfügbar …». Fehlt ein anderer
+  Wert mitten im Satz, gilt dasselbe; die Wörter bleiben unverändert.
 ## AutoApplication 1.0.74
 
 ### Neu

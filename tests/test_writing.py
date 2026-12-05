@@ -183,9 +183,9 @@ def test_company_website_reaches_the_ai_prompt(tmp_path) -> None:
     # Die KI darf nur Belegtes ueber die Firma schreiben.
     assert "Firmenwebsite" in system["content"]
     assert "erfinde keine produkte" in system["content"].lower()
-    # Der Brief setzt die Vorlage fort; kein Block zur Firma daneben.
-    assert "Fortsetzung der Briefvorlage" in system["content"]
-    assert "nicht als eigener Absatz" in system["content"]
+    # Der Auszug ist nur Inhalt, und die Firma steht nie am Briefanfang.
+    assert "Inhalt ueber die Firma" in system["content"]
+    assert "nie am Briefanfang" in system["content"]
 
 
 def test_mail_text_fits_the_template(tmp_path) -> None:
@@ -275,12 +275,11 @@ def test_letter_continues_the_letter_template(tmp_path) -> None:
     )
     system, user = calls[0][1]["messages"]
     # Die Vorlage selbst steht im Prompt ...
-    assert "Briefvorlage (Stil und Aufbau" in user["content"]
+    assert "Briefvorlage (Ton, Anrede und Schlussformel" in user["content"]
     assert "bei Muster Logistik AG in Balgach" in user["content"]
-    # ... und der Brief setzt sie fort, statt daneben einen Block zu setzen.
-    assert "Fortsetzung der Briefvorlage" in system["content"]
-    assert "nahtlos und logisch" in system["content"]
-    assert "nicht als eigener Absatz" in system["content"]
+    # ... und ihre Vorgaben gelten, die Reihenfolge der Absaetze aber immer.
+    assert "Ton, Anrede und Schlussformel" in system["content"]
+    assert "Reihenfolge der Absaetze oben gilt immer" in system["content"]
     assert template.id  # die Vorlage bleibt die Grundlage des Briefs
 
 
@@ -346,7 +345,7 @@ def test_mail_company_sentence_needs_a_link_to_the_applicant(tmp_path) -> None:
     assert "keine Stationen aus dem Werdegang" in system
 
 
-def test_cover_letter_weaves_stations_and_requirements_into_sentences(tmp_path) -> None:
+def test_cover_letter_follows_the_letter_sections(tmp_path) -> None:
     calls: list = []
     client = AiClient(
         _settings(tmp_path),
@@ -356,15 +355,24 @@ def test_cover_letter_weaves_stations_and_requirements_into_sentences(tmp_path) 
         ),
     )
     client.cover_letter(PROFILE, _job(), None, company_info="Website: Zollware.")
-    system = calls[0][1]["messages"][0]["content"]
-    # Firma und Anforderungen gehoeren ausdruecklich in den Brief.
-    assert "die Firma ausdruecklich" in system
-    assert "zwei bis drei konkrete" in system
-    # Der Werdegang wird erzaehlt, nicht aufgezaehlt.
-    assert "als <Funktion> bei <Firma>" in system
-    assert "Meine bisherigen Stationen" in system
-    assert "keine Semikolon" in system
-    # Erst was der Arbeitgeber tut (Website), dann der eigene Beitrag.
-    assert "Das RAV bietet arbeitslosen Personen" in system
-    assert "Ich moechte meinen Teil dazu beitragen" in system
-    assert "nie aus der Stellenbeschreibung" in system
+    system, user = calls[0][1]["messages"]
+    unterricht = system["content"]
+    # 1. Einleitung mit der Plattform; die Firma steht nie am Briefanfang.
+    assert "1. Einleitung" in unterricht
+    assert "Plattform" in unterricht and "«Quelle»" in unterricht
+    assert "nie am Briefanfang" in unterricht
+    # 2. Firma in eigenen Worten, nie woertlich von der Website.
+    assert "2. Firma" in unterricht
+    assert "in eigenen Saetzen" in unterricht
+    assert "nie woertlich" in unterricht
+    # 3. Stationen, dann 4. Anforderungen mit Bezug zu frueheren Stellen.
+    assert "3. Stationen" in unterricht
+    assert "4. Anforderungen" in unterricht
+    assert "wirklich verbinden lassen" in unterricht
+    # 5. Verfuegbarkeit, Team, Gespraech, Einladung, Schlussformel.
+    assert "5. Abschluss" in unterricht
+    assert "unter Beweis stellen" in unterricht
+    assert "Einladung" in unterricht
+    assert "Freundliche Grüsse" in unterricht
+    # Die Plattform steht im Inhalt, den die KI liest.
+    assert "Quelle (Plattform des Inserats): ostjob.ch" in user["content"]
