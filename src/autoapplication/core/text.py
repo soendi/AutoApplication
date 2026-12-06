@@ -770,9 +770,10 @@ def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
 
     ``{werdegang}`` gibt alle Stationen untereinander. Für den Brief sind die
     Platzhalter kürzer: ``{letzte_stelle}`` nennt die aktuelle Stelle (Funktion
-    und Firma, ohne Zeitraum), ``{stationen}`` die drei jüngsten Stationen davor
+    und Firma, ohne Zeitraum), ``{stationen}`` die zwei jüngsten Stationen davor
     als fliessenden Text («2014–2026 als Rolle bei Firma, davor arbeitete ich
-    drei Jahre bei Firma X als Rolle», ohne Aufgaben).
+    drei Jahre bei Firma X als Rolle», ohne Aufgaben). Mit der aktuellen Stelle
+    nennt der Brief damit die drei jüngsten Stationen; ältere fallen weg.
 
     Gibt es keine frühere Station, nennt der Satz die aktuelle nicht noch
     einmal; er hält nur den Zeitraum fest („seit 07/2026 – davor keine weitere
@@ -786,13 +787,9 @@ def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     if lines[1:]:
         clauses = [
             _station_phrase(line, position)
-            for position, line in enumerate(lines[1:4])
+            for position, line in enumerate(lines[1:3])
         ]
-        stationen = clauses[0]
-        if len(clauses) == 2:
-            stationen += f", {clauses[1]}"
-        elif len(clauses) > 2:
-            stationen += f", {clauses[1]}, {clauses[2]}"
+        stationen = ", ".join(clauses)
     elif lines:
         # Keine frühere Station: die aktuelle steht schon in {letzte_stelle}.
         span = _station_span(lines[0])

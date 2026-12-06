@@ -121,6 +121,33 @@ def test_cover_letter_prompt_varies_the_station_sentences(tmp_path) -> None:
     assert "zwei Saetze " in system and "beginnen nicht mit derselben" in system
 
 
+def test_cover_letter_prompt_names_only_the_three_youngest_stations(tmp_path) -> None:
+    # Der Werdegang kann lang sein; der Brief nennt nur die drei juengsten
+    # Stationen und laesst die aelteren weg.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering('{"anschreiben": "Sehr geehrte Damen und Herren"}', calls),
+    )
+
+    client.cover_letter(
+        {
+            "vorname": "Dominik",
+            "nachname": "Kung",
+            "werdegang": "2014–2026: Shipping Officer, Beispiel AG",
+        },
+        _job(),
+    )
+
+    system = calls[0]["messages"][0]["content"]
+    assert "nur die drei juengsten Stationen aus dem Werdegang" in system
+    assert "aeltere Stationen erwaehnst du nicht" in system
+    assert (
+        "aeltere Stationen, ihre Firmen und Zeitraeume erwaehnst du nirgends"
+        in system
+    )
+
+
 def test_cover_letter_prompt_does_not_repeat_the_stations(tmp_path) -> None:
     # Der Anforderungs-Absatz erzaehlte die Stationen ein zweites Mal;
     # der Prompt verbietet die Wiederholung.

@@ -308,6 +308,26 @@ def test_stations_come_from_the_werdegang() -> None:
     )
 
 
+def test_letter_names_only_the_three_youngest_stations() -> None:
+    # Der Brief nennt die aktuelle Stelle und die zwei davor; aeltere
+    # Stationen aus einem langen Werdegang bleiben weg.
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": (
+            "seit 2024: Lagerist, Muster AG – Kommissionierung\n"
+            "2018–2024: Sachbearbeiter, Beispiel GmbH – Versand\n"
+            "2012–2018: Kommissionierer, Alt AG – Lager\n"
+            "2005–2012: Helfer, Alt2 AG – Produktion"
+        ),
+    }
+    _subject, body = render_mail(template, profile, _job())
+    assert "Heute arbeite ich als Lagerist bei Muster AG." in body
+    assert "Beispiel GmbH" in body
+    assert "Alt AG" in body
+    assert "Alt2 AG" not in body
+
+
 def test_single_station_is_named_only_once() -> None:
     template = next(item for item in load_defaults() if item.id == "spedition")
     profile = {

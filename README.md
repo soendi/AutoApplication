@@ -1,4 +1,4 @@
-# AutoApplication 1.0.78
+# AutoApplication 1.0.79
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -226,7 +226,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.78-Setup.exe` von der
+`AutoApplication-1.0.79-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -276,9 +276,11 @@ ein Hinweis mit dem Grund.
 Das Feld **Werdegang** nimmt die Stationen auf, eine pro Zeile im Muster
 `Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für das
 Anschreiben und den Mailtext und darf Firmen, Jahre und Aufgaben nur von dort
-übernehmen. Die Vorlagen nennen keine Firmen mehr: sie setzen die aktuelle
-Stelle (`{letzte_stelle}`) und die drei jüngsten Stationen davor
-(`{stationen}`) aus diesem Feld ein; `{werdegang}` gibt alle Stationen aus.
+übernehmen; im Anschreiben nennt sie nur die drei jüngsten Stationen. Die
+Vorlagen nennen keine Firmen mehr: sie setzen die aktuelle Stelle
+(`{letzte_stelle}`) und die zwei jüngsten Stationen davor (`{stationen}`) aus
+diesem Feld ein, zusammen also die drei jüngsten Stationen; `{werdegang}` gibt
+alle Stationen aus.
 Wer den Werdegang ändert, ändert damit auch jeden Brief. Ein weiteres Feld nennt die
 Erfahrung in Worten: **Jahre Erfahrung gesamt** (`{erfahrung}`, Standard
 `über zwanzig`).
@@ -497,7 +499,7 @@ Platzhalter in Betreff und Text:
 | `{datum}` | heutiges Datum |
 | `{vorname}`, `{nachname}`, `{strasse}`, `{plz}`, `{wohnort}`, `{telefon}`, `{email}` | Angaben aus dem Profil |
 | `{erfahrung}` | Jahre Erfahrung aus dem Profil (Standard: `über zwanzig`) |
-| `{stationen}` | die drei jüngsten Stationen davor, in einem Satz mit «; » getrennt |
+| `{stationen}` | die zwei jüngsten Stationen davor, in einem Satz; mit `{letzte_stelle}` sind es die drei jüngsten |
 | `{werdegang}` | alle Werdegang-Stationen untereinander, eine pro Zeile |
 | `{letzte_stelle}` | aktuelle Stelle aus dem Werdegang (Funktion und Firma, ohne Zeitraum) |
 | `{verfuegbar}` | Verfügbarkeit aus dem Profil |

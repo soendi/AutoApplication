@@ -1,3 +1,14 @@
+## AutoApplication 1.0.79
+
+### Geändert
+
+- **Anschreiben nennt nur die drei jüngsten Stationen.** Der Werdegang kann
+  beliebig lang sein; im Brief stehen trotzdem nur die aktuelle Stelle und die
+  zwei davor. Ältere Stationen bleiben mit ihren Firmen und Zeiträumen weg,
+  damit der Abschnitt knapp bleibt und sich auf das konzentriert, was für die
+  Stelle zählt. Das gilt für den Text der KI wie für die Vorlagen:
+  `{stationen}` liefert nur noch die zwei Stationen vor der aktuellen.
+
 ## AutoApplication 1.0.78
 
 ### Geändert

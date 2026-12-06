@@ -115,7 +115,7 @@ def test_werdegang_values_for_templates() -> None:
     }
 
 
-def test_werdegang_stationen_are_shortened_to_the_three_youngest() -> None:
+def test_werdegang_names_only_the_three_youngest_stations() -> None:
     values = werdegang_values(
         {
             "werdegang": (
@@ -127,12 +127,14 @@ def test_werdegang_stationen_are_shortened_to_the_three_youngest() -> None:
             )
         }
     )
+    # Mit der aktuellen Stelle nennt der Brief drei Stationen; die vierte und
+    # alle aelteren fallen weg.
     assert values["letzte_stelle"] == "Techniker bei Muster AG"
-    assert values["stationen"].startswith(
+    assert values["stationen"] == (
         "2014–2026 als Shipping Officer bei Beispiel AG, davor arbeitete ich "
-        "drei Jahre bei Alt AG als Sachbearbeiter, zuvor war ich sieben Jahre "
-        "als Export bei Alt2 AG tätig"
+        "drei Jahre bei Alt AG als Sachbearbeiter"
     )
+    assert "Alt2" not in values["stationen"]
     assert "Alt3" not in values["stationen"]
     # Ohne frühere Stationen bleibt der Satz gefüllt, ohne die Stelle zu
     # wiederholen.
