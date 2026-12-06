@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .models import Job
-from .text import application_email, clean_email, parse_date
+from .text import application_email, clean_email, now_iso, parse_date
 
 # Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle»,
 # eine ignorierte nur noch unter «Alle». Die Liste unter «Neu» und deren
@@ -839,10 +839,11 @@ class Store:
     # Protokoll und Zustand
     # ------------------------------------------------------------------
     def log(self, kind: str, message: str, at: str = "") -> None:
+        """Einen Protokolleintrag schreiben; ohne Angabe mit dem jetzigen Zeitpunkt."""
         with self._db() as db:
             db.execute(
                 "INSERT INTO events (at, kind, message) VALUES (?, ?, ?)",
-                (at, kind, message),
+                (at or now_iso(), kind, message),
             )
 
     def events(self, limit: int = 200) -> list[dict[str, Any]]:

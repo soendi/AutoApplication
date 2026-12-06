@@ -224,6 +224,10 @@ def test_meta_and_events(tmp_path) -> None:
     assert store.meta_get("letzter_lauf").startswith("2026-11-18")
     store.log("lauf", "Test")
     assert store.events()[0]["message"] == "Test"
+    # Ohne eigenen Zeitpunkt bekommt der Eintrag den jetzigen.
+    assert store.events()[0]["at"].startswith("20")
+    store.log("lauf", "Alt", at="2026-11-18T07:30:00+00:00")
+    assert store.events()[0]["at"] == "2026-11-18T07:30:00+00:00"
 
 
 def test_old_info_replies_get_the_answer_status(tmp_path) -> None:

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont
+from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -365,6 +365,7 @@ class DraftPreviewDialog(QDialog):
     """
 
     proofreadRequested = Signal()
+    rewriteRequested = Signal()
 
     def __init__(
         self,
@@ -394,6 +395,10 @@ class DraftPreviewDialog(QDialog):
         self._original_letter = letter
         # Text, wie er zur Rechtschreibprüfung ging (je Bereich).
         self._checked_text: dict[str, str] = {}
+        # Markierung, die gerade umformuliert wird: Bereich, Text, Anfang,
+        # Ende und der ganze Text beim Klick.
+        self._rewrite: tuple[str, str, int, int, str] | None = None
+        self._last_editor: QPlainTextEdit | None = None
         self._has_letter = bool(letter.strip())
         self._letter_pdf = letter_pdf
         self._tasks: list[Task] = []
@@ -491,6 +496,9 @@ class DraftPreviewDialog(QDialog):
             "die beiliegenden Unterlagen."
         )
         mail.addWidget(self.text, 1)
+        self.text.selectionChanged.connect(
+            lambda editor=self.text: self._remember_editor(editor)
+        )
 
         if self._has_letter:
             self._add_attachment_controls(mail)
@@ -542,6 +550,9 @@ class DraftPreviewDialog(QDialog):
                 "der Mail mit."
             )
             letter_column.addWidget(self.letter, 1)
+            self.letter.selectionChanged.connect(
+                lambda editor=self.letter: self._remember_editor(editor)
+            )
             columns.addLayout(letter_column, 1)
 
         layout.addLayout(columns, 1)
@@ -559,6 +570,13 @@ class DraftPreviewDialog(QDialog):
         )
         self.proofread_button.clicked.connect(self.proofreadRequested.emit)
         buttons.addWidget(self.proofread_button)
+        self.rewrite_button = QPushButton("Umformulieren")
+        self.rewrite_button.setToolTip(
+            "Schreibt nur den markierten Text neu – an derselben Stelle und "
+            "mit demselben Sinn. Ohne Markierung passiert nichts."
+        )
+        self.rewrite_button.clicked.connect(self.rewriteRequested.emit)
+        buttons.addWidget(self.rewrite_button)
         buttons.addStretch(1)
         cancel = QPushButton("Abbrechen")
         cancel.clicked.connect(self.reject)
@@ -731,6 +749,79 @@ class DraftPreviewDialog(QDialog):
         return list(self._attachment_paths)
 
     # ------------------------------------------------------------------
+    def _remember_editor(self, editor: QPlainTextEdit) -> None:
+        """Zuletzt markierter Bereich – dort setzt «Umformulieren» ein."""
+        self._last_editor = editor
+
+    def _selection_editor(self) -> QPlainTextEdit | None:
+        """Der Bereich mit der Markierung; der zuletzt markierte zählt."""
+        candidates = [self.text]
+        letter = getattr(self, "letter", None)
+        if letter is not None:
+            candidates.append(letter)
+        if self._last_editor in candidates:
+            if self._last_editor.textCursor().hasSelection():
+                return self._last_editor
+        for editor in candidates:
+            if editor.textCursor().hasSelection():
+                return editor
+        return None
+
+    def rewrite_selection(self) -> tuple[str, str] | None:
+        """Bereich und markierter Text fürs Umformulieren.
+
+        Ohne Markierung gibt es nichts zu ersetzen; der Hinweis sagt das.
+        """
+        empty = "Bitte zuerst den Text markieren, der neu formuliert werden soll."
+        editor = self._selection_editor()
+        if editor is None:
+            self.set_status(empty)
+            return None
+        cursor = editor.textCursor()
+        # selectedText() trennt Absätze mit U+2029; im Text steht ein Umbruch.
+        text = cursor.selectedText().replace("\u2029", "\n")
+        if not text.strip():
+            self.set_status(empty)
+            return None
+        kind = "letter" if editor is getattr(self, "letter", None) else "mail"
+        self._rewrite = (
+            kind,
+            text,
+            cursor.selectionStart(),
+            cursor.selectionEnd(),
+            editor.toPlainText(),
+        )
+        return kind, text
+
+    def apply_rewrite(self, text: str) -> None:
+        """Neu formulierten Text genau an die markierte Stelle setzen.
+
+        Verglichen wird mit dem Text beim Klick: Hat der Nutzer während des
+        Umformulierens getippt, bleibt sein Text stehen - die neue Fassung
+        würde sonst an der falschen Stelle landen.
+        """
+        if self._rewrite is None:
+            return
+        kind, _source, start, end, original = self._rewrite
+        rewritten = (text or "").strip()
+        if not rewritten:
+            self.set_status("Umformulieren ohne Ergebnis.")
+            return
+        editor = self.letter if kind == "letter" else self.text
+        if editor.toPlainText() != original:
+            self.set_status(
+                "Text wurde während des Umformulierens geändert – bitte die "
+                "Stelle neu markieren."
+            )
+            return
+        cursor = editor.textCursor()
+        cursor.setPosition(start)
+        cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        cursor.insertText(rewritten)
+        editor.setTextCursor(cursor)
+        self._rewrite = None
+        self.set_status("Markierter Text neu formuliert.")
+
     def proofread_texts(self) -> list[tuple[str, str]]:
         """Texte für die Rechtschreibprüfung als Paare (Bereich, Text)."""
         items = [("mail", self.text.toPlainText())]

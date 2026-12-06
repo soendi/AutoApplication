@@ -15,7 +15,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.text import format_date
+from ..core.text import format_datetime
 
 
 class LogPage(QWidget):
@@ -26,13 +26,13 @@ class LogPage(QWidget):
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(10)
 
-        self.table = QTableWidget(0, 3)
-        self.table.setHorizontalHeaderLabels(["Zeit", "Art", "Meldung"])
+        self.table = QTableWidget(0, 4)
+        self.table.setHorizontalHeaderLabels(["Datum", "Zeit", "Art", "Meldung"])
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.table.verticalHeader().setVisible(False)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
-        self.table.horizontalHeader().setSectionResizeMode(2, QHeaderView.Stretch)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
         self.table.setWordWrap(True)
         layout.addWidget(self.table, 1)
 
@@ -48,8 +48,15 @@ class LogPage(QWidget):
         self.table.setRowCount(len(events))
         for row, event in enumerate(events):
             stamp = str(event.get("at") or "")
-            time_text = f"{format_date(stamp)} {stamp[11:16]}".strip()
-            values = (time_text, str(event.get("kind") or ""), str(event.get("message") or ""))
+            # Datum und Zeit getrennt: «06.12.2026» neben «09:46».
+            moment = format_datetime(stamp)
+            datum, _, zeit = moment.partition(" ")
+            values = (
+                datum,
+                zeit,
+                str(event.get("kind") or ""),
+                str(event.get("message") or ""),
+            )
             for column, value in enumerate(values):
                 self.table.setItem(row, column, QTableWidgetItem(value))
             self.table.setRowHeight(row, 26)

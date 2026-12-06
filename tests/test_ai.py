@@ -70,6 +70,36 @@ def test_proofread_keeps_umlauts(tmp_path) -> None:
     )
 
 
+def test_rewrite_keeps_umlauts(tmp_path) -> None:
+    # Auch beim Umformulieren wird keine Umschrift übernommen.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering("Gruesse aus der Schweiz fuer Herrn Mueller", calls),
+    )
+
+    assert (
+        client.rewrite("Grüsse aus der Schweiz für Herrn Müller")
+        == "Grüsse aus der Schweiz für Herrn Müller"
+    )
+
+
+def test_rewrite_prompt_keeps_the_meaning(tmp_path) -> None:
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering("Auf diese Stelle bewerbe ich mich gerne.", calls),
+    )
+
+    assert client.rewrite("Ich bewerbe mich gerne.") == (
+        "Auf diese Stelle bewerbe ich mich gerne."
+    )
+    system = calls[0]["messages"][0]["content"]
+    assert "Der Sinn bleibt genau gleich" in system
+    assert "nur mit dem neu formulierten Text" in system
+    assert "Umlaute bleiben Umlaute" in system
+
+
 def test_proofread_repairs_transliterated_words(tmp_path) -> None:
     # Auch wenn das Modell nebenher korrigiert: die Umschrift geht zurück.
     calls: list = []

@@ -2474,13 +2474,21 @@ class Pipeline:
             ],
         }
 
-    def proofread_available(self) -> bool:
-        """Ist eine KI für die Rechtschreibprüfung eingerichtet?"""
-        method = getattr(self._ai, "proofread", None)
+    def _ai_action_available(self, name: str) -> bool:
+        """Bietet die KI diesen Zusatz an, und ist sie eingerichtet?"""
+        method = getattr(self._ai, name, None)
         if not callable(method):
             return False
         available = getattr(self._ai, "available", None)
         return bool(available()) if callable(available) else True
+
+    def proofread_available(self) -> bool:
+        """Ist eine KI für die Rechtschreibprüfung eingerichtet?"""
+        return self._ai_action_available("proofread")
+
+    def rewrite_available(self) -> bool:
+        """Ist eine KI fürs Umformulieren eingerichtet?"""
+        return self._ai_action_available("rewrite")
 
     def proofread(self, text: str) -> str:
         """Rechtschreibung prüfen; ohne KI bleibt der Text unverändert."""
@@ -2494,6 +2502,18 @@ class Pipeline:
             return text
         # Im geprüften Text steht nie ein «ß», sondern immer «ss».
         return str(corrected or "").replace("ß", "ss").strip() or text
+
+    def rewrite(self, text: str) -> str:
+        """Einen markierten Abschnitt neu formulieren; ohne KI unverändert."""
+        method = getattr(self._ai, "rewrite", None)
+        if not callable(method) or not (text or "").strip():
+            return text
+        try:
+            rewritten = method(text)
+        except Exception as exc:  # noqa: BLE001 - Umformulieren ist ein Zusatz
+            log.warning("Umformulieren fehlgeschlagen: %s", exc)
+            return text
+        return str(rewritten or "").replace("ß", "ss").strip() or text
 
     def duplicate_application(self, job_id: str) -> dict[str, Any] | None:
         """Bewerbung auf dieselbe Stelle - auch ueber eine andere Anzeige.

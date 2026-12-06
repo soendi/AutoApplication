@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.pipeline import next_run_at
-from ..core.text import format_date
+from ..core.text import format_date, format_datetime
 from .jobs import passende_jobs
 
 # Ab dieser Breite bleibt eine Kachel lesbar; darunter bricht die Reihe um.
@@ -441,9 +441,9 @@ class OverviewPage(QWidget):
         for event in store.events(20):
             kind = str(event.get("kind") or "").strip()
             message = str(event.get("message") or "").strip()
-            stamp = str(event.get("at") or "")[11:16]
-            prefix = f"{format_date(str(event.get('at') or ''))} {stamp}".strip()
-            item = f"{prefix}  {message}"
+            # Datum und Uhrzeit stehen vor dem Ereignis: wann es passiert ist.
+            prefix = format_datetime(str(event.get("at") or ""))
+            item = f"{prefix}  {message}".strip()
             if kind in {"fehler", "hinweis"}:
                 item = f"⚠ {item}"
             self.events.addItem(item)

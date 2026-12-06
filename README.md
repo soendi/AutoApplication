@@ -1,4 +1,4 @@
-# AutoApplication 1.0.79
+# AutoApplication 1.0.80
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -42,7 +42,9 @@ stillen Updates.
    rechts die Anschrift im Brief, die Anrede und der ganze Brief nach der
    Briefvorlage. Beide Texte lassen sich ändern; der Knopf
    **„Rechtschreibprüfung“** prüft sie per KI auf Rechtschreibung und
-   Zeichensetzung, ohne den Inhalt zu verändern. Das PDF sieht aus wie ein
+   Zeichensetzung, ohne den Inhalt zu verändern; **„Umformulieren“** schreibt
+   nur den markierten Abschnitt neu und setzt ihn an derselben Stelle wieder
+   ein, mit demselben Sinn. Das PDF sieht aus wie ein
    normaler Brief: Absenderadresse oben links in Textgrösse und schwarz, die
    Empfängeradresse links auf der Höhe des Fenstercouverts (rund 4,6 cm unter
    dem oberen Rand), Datum rechts, fetter Betreff, Grussformel mit Namen – ohne
@@ -226,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.79-Setup.exe` von der
+`AutoApplication-1.0.80-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -406,7 +408,9 @@ Das Fenster vor dem Entwurf ist zweigeteilt. Rechts steht unter
 **„Anschrift im Anschreiben“** der Empfängerblock so, wie er im PDF steht:
 Firma, Strasse, PLZ und Ort; darunter Anrede und der ganze Brief, links die
 kurze Mail mit Empfänger und Betreff. Beide Texte sind änderbar, unten prüft
-**„Rechtschreibprüfung“** sie per KI. Unter dem Mailtext stehen die Häkchen
+**„Rechtschreibprüfung“** sie per KI, und **„Umformulieren“** formuliert nur
+den markierten Abschnitt neu – an derselben Stelle im Text. Unter dem Mailtext
+stehen die Häkchen
 **„Lebenslauf anhängen“** und **„Zeugnisse anhängen“** – angehakt, wenn die
 passende Datei im Unterlagenordner liegt – und darunter die Liste der
 Anhänge: **„Zusätzliche Datei anhängen“** nimmt Dateien von aussen auf (auch

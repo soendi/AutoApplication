@@ -736,6 +736,9 @@ class MainWindow(QMainWindow):
         dialog.proofreadRequested.connect(
             lambda: self._start_proofreading(dialog)
         )
+        dialog.rewriteRequested.connect(
+            lambda: self._start_rewriting(dialog)
+        )
         if not dialog.exec():
             self.statusBar().showMessage("Bewerbung nicht angelegt.", 8000)
             return
@@ -809,6 +812,30 @@ class MainWindow(QMainWindow):
             dialog.track(task)
             task.start()
 
+    def _start_rewriting(self, dialog: DraftPreviewDialog) -> None:
+        """Nur den markierten Text neu formulieren, an derselben Stelle einsetzen.
+
+        Der markierte Bereich wird im Hauptthread abgeholt; der Auftrag läuft
+        in einem eigenen Thread und darf kein Widget anfassen.
+        """
+        if not self.pipeline.rewrite_available():
+            dialog.set_status("Ohne KI kein Umformulieren.")
+            return
+        selected = dialog.rewrite_selection()
+        if selected is None:
+            return
+        _kind, text = selected
+        dialog.set_status("Markierter Text wird neu formuliert …")
+        task = Task(lambda: self.pipeline.rewrite(text), self)
+        task.done.connect(dialog.apply_rewrite)
+        task.failed.connect(
+            lambda message: dialog.set_status(
+                f"Umformulieren fehlgeschlagen: {message}"
+            )
+        )
+        dialog.track(task)
+        task.start()
+
     def _show_follow_up_preview(self, application_id: int, preview: Any) -> None:
         """Nachfrage zeigen, rechtschreiben lassen und erst dann anlegen."""
         dialog = DraftPreviewDialog(
@@ -828,6 +855,9 @@ class MainWindow(QMainWindow):
         )
         dialog.proofreadRequested.connect(
             lambda: self._start_proofreading(dialog)
+        )
+        dialog.rewriteRequested.connect(
+            lambda: self._start_rewriting(dialog)
         )
         if not dialog.exec():
             self.statusBar().showMessage("Nachfrage nicht angelegt.", 8000)

@@ -3,6 +3,7 @@ from __future__ import annotations
 import pytest
 
 try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
+    from PySide6.QtGui import QTextCursor
     from PySide6.QtWidgets import QApplication, QDialog
 
     from autoapplication.ui.dialogs import DraftPreviewDialog
@@ -78,6 +79,81 @@ def test_proofreading_without_corrections_says_so(app) -> None:
 
     assert dialog.text.toPlainText() == text
     assert dialog.status.text() == "Keine Korrekturen nötig."
+
+
+def _select(editor, start: int, end: int) -> None:
+    """Einen Bereich im Textfeld markieren."""
+    cursor = editor.textCursor()
+    cursor.setPosition(start)
+    cursor.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+    editor.setTextCursor(cursor)
+
+
+def test_rewrite_replaces_only_the_selected_text(app) -> None:
+    # Nur die Markierung wird ersetzt; der Rest des Briefes bleibt Zeichen
+    # für Zeichen stehen.
+    dialog = _bewerbung()
+    original = dialog.text.toPlainText()
+    start = original.index("kurz")
+    _select(dialog.text, start, start + len("kurz"))
+
+    assert dialog.rewrite_selection() == ("mail", "kurz")
+    dialog.apply_rewrite("knapp und freundlich")
+
+    assert (
+        dialog.text.toPlainText()
+        == "Sehr geehrter Herr Grob,\n\nknapp und freundlich."
+    )
+    assert dialog.letter.toPlainText() == "Sehr geehrter Herr Grob,\n\nDer ganze Brief."
+    assert dialog.status.text() == "Markierter Text neu formuliert."
+
+
+def test_rewrite_in_the_letter_leaves_the_mail_alone(app) -> None:
+    dialog = _bewerbung()
+    original = dialog.letter.toPlainText()
+    start = original.index("ganze")
+    _select(dialog.letter, start, start + len("ganze"))
+
+    assert dialog.rewrite_selection() == ("letter", "ganze")
+    dialog.apply_rewrite("vollständige")
+
+    assert dialog.letter.toPlainText().endswith("Der vollständige Brief.")
+    assert dialog.text.toPlainText() == "Sehr geehrter Herr Grob,\n\nkurz."
+
+
+def test_rewrite_without_selection_asks_for_one(app) -> None:
+    dialog = _bewerbung()
+
+    assert dialog.rewrite_selection() is None
+    assert "markieren" in dialog.status.text()
+
+    # Ohne Markierung darf ein Ergebnis nichts überschreiben.
+    dialog.apply_rewrite("etwas")
+    assert dialog.text.toPlainText() == "Sehr geehrter Herr Grob,\n\nkurz."
+
+
+def test_rewrite_keeps_text_typed_during_the_call(app) -> None:
+    dialog = _bewerbung()
+    original = dialog.text.toPlainText()
+    start = original.index("kurz")
+    _select(dialog.text, start, start + len("kurz"))
+    dialog.rewrite_selection()
+
+    dialog.text.setPlainText("Sehr geehrter Herr Grob,\n\nneuer Absatz.")
+    dialog.apply_rewrite("knapp")
+
+    assert dialog.text.toPlainText().endswith("neuer Absatz.")
+    assert "während des Umformulierens" in dialog.status.text()
+
+
+def test_rewrite_selection_lists_every_paragraph(app) -> None:
+    # selectedText() liefert U+2029 statt Zeilenumbrüchen; die KI soll echte
+    # Umbrüche sehen.
+    dialog = _bewerbung()
+    start = dialog.letter.toPlainText().index("Der")
+    _select(dialog.letter, start, len(dialog.letter.toPlainText()))
+
+    assert dialog.rewrite_selection() == ("letter", "Der ganze Brief.")
 
 
 def test_confirm_closes_the_draft_dialog(app) -> None:

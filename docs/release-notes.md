@@ -1,3 +1,20 @@
+## AutoApplication 1.0.80
+
+### Neu
+
+- **«Umformulieren» im Entwurfsfenster.** Neben der Rechtschreibprüfung
+  steht ein Knopf, der nur den markierten Text neu formuliert – in der Mail
+  wie im Anschreiben. Die neue Fassung setzt sich genau an die markierte
+  Stelle zurück; Sinn, Namen, Zahlen und Zeiträume bleiben gleich. Ohne
+  Markierung sagt ein Hinweis, dass zuerst markiert werden muss, und wird
+  während des Umformulierens getippt, bleibt der eigene Text stehen.
+- **Datum und Zeit bei den Ereignissen.** Die Übersicht stellt jedem Eintrag
+  unter «Letzte Ereignisse» Datum und Uhrzeit voran. Das Protokoll hat neu
+  eine Spalte **Datum** vor **Zeit**; beide werden beim Schreiben eines
+  Eintrags festgehalten und in Ortszeit angezeigt. Bisher blieben sie leer,
+  weil der Zeitpunkt gar nicht gespeichert wurde; Einträge von vorher haben
+  deshalb weiterhin kein Datum.
+
 ## AutoApplication 1.0.79
 
 ### Geändert

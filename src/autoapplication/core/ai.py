@@ -763,6 +763,32 @@ class AiClient:
         # ausschliesslich «ss».
         return corrected.replace("ß", "ss") or text
 
+    def rewrite(self, text: str) -> str:
+        """Einen markierten Abschnitt neu formulieren, Sinn unverändert.
+
+        Ohne eingerichtete KI kommt der Text unverändert zurück.
+        """
+        value = (text or "").strip()
+        if not value or not self.available():
+            return text
+        system = (
+            "Du formulierst einen Ausschnitt aus einem deutschen "
+            "Bewerbungsschreiben neu. Der Sinn bleibt genau gleich: dieselben "
+            "Angaben, Namen, Firmen, Zeitraeume und Zahlen, dieselbe Person "
+            "und dieselbe Zeitform. Nur der Satzbau und die Wortwahl aendern "
+            "sich, und der Abschnitt bleibt etwa gleich lang. Schreibe "
+            "fliessende, natuerliche Saetze ohne Floskeln und ohne "
+            "Aufzaehlungen. Hat der Ausschnitt Zeilenumbrueche, behalte sie. "
+            "Einzige Schreibvorgabe: statt «ß» steht «ss». Umlaute bleiben "
+            "Umlaute und werden nie umschrieben: aus «für» wird nicht "
+            "«fuer», aus «Grüsse» nicht «Gruesse». Antworte nur mit dem neu "
+            "formulierten Text, ohne Kommentar und ohne Anfuehrungszeichen."
+        )
+        rewritten = self._chat(system, value, temperature=0.7).strip()
+        # Auch beim Umformulieren keine Umschrift: Umlaute bleiben Umlaute.
+        rewritten = _restore_umlauts(value, rewritten)
+        return rewritten.replace("ß", "ss") or text
+
     def write_application(
         self,
         template: Template,
