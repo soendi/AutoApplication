@@ -6,7 +6,8 @@ try:  # Qt braucht je nach Rechner zusaetzliche Systembibliotheken
     from PySide6.QtWidgets import QApplication
 
     from autoapplication.core.pipeline import ContactCandidate, ContactChoice
-    from autoapplication.ui.dialogs import ContactChoiceDialog
+    from autoapplication.core.ostjob import PlaceOption
+    from autoapplication.ui.dialogs import ContactChoiceDialog, PlaceChoiceDialog
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
@@ -14,6 +15,32 @@ except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+def test_place_choice_offers_each_field_and_ok_takes_the_pick(app) -> None:
+    # Zwei gefundene Orte: jedes Feld bietet seine Werte an.
+    dialog = PlaceChoiceDialog(
+        None,
+        [
+            PlaceOption("Buchs 9470 (SG)", "buchs-sg-9470"),
+            PlaceOption("Buchs 8107 (ZH)", "buchs-zh-8107"),
+        ],
+    )
+    places = [dialog.place.itemText(i) for i in range(dialog.place.count())]
+    codes = [dialog.code.itemText(i) for i in range(dialog.code.count())]
+    assert places == ["Buchs 9470 (SG)", "Buchs 8107 (ZH)"]
+    assert codes == ["buchs-sg-9470", "buchs-zh-8107"]
+
+    # Mit dem Ort wandern Kennung und Ortswert mit.
+    dialog.place.setCurrentIndex(1)
+    assert dialog.chosen() == {
+        "place": "Buchs 8107 (ZH)",
+        "code": "buchs-zh-8107",
+        "value": "Buchs 8107 (ZH)",
+    }
+    # Jedes Feld bleibt einzeln waehlbar.
+    dialog.code.setCurrentIndex(0)
+    assert dialog.chosen()["code"] == "buchs-sg-9470"
 
 
 def _values(options) -> list[str]:

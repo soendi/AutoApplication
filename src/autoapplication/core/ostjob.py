@@ -37,6 +37,9 @@ log = logging.getLogger(__name__)
 
 BASE = "https://api.ostjob.ch/frontend"
 SEARCH_PATH = "/vacancy/search"
+# Ortsvorschlaege: liefert Ort, Kennung, Ortswert und Koordinaten zu einem
+# Suchwort; die Suchfelder der Einstellungen fuellen sich daraus.
+PLACE_PATH = "/autocomplete/place"
 # Eine einzelne Anzeige; die Antwort schreibt die Felder snake_case.
 DETAIL_PATH = "/vacancy/{source_id}"
 WEB_BASE = "https://www.ostjob.ch"
@@ -54,6 +57,21 @@ HEADERS = {
 
 class OstjobError(RuntimeError):
     """Stellenabruf fehlgeschlagen - Meldung fuer die Oberflaeche."""
+
+
+@dataclass
+class PlaceOption:
+    """Ein Ortsvorschlag von ostjob.ch fuer die Suchfelder."""
+
+    place: str
+    code: str = ""
+    latitude: str = ""
+    longitude: str = ""
+
+    @property
+    def value(self) -> str:
+        """Der Ortswert (placeValue) ist derselbe Text wie der Ort."""
+        return self.place
 
 
 @dataclass
@@ -289,6 +307,49 @@ class OstjobClient:
             raise OstjobError("ostjob.ch lieferte ein unerwartetes Format.")
         return payload
 
+    def places(self, term: str, limit: int = 12) -> list[PlaceOption]:
+        """Orte zu einem Suchwort holen - fuer Ort, Kennung und Ortswert.
+
+        Kantone und Bezirke nennt das Portal ohne Kennung; sie taugen nicht
+        fuer die Suchfelder und fallen weg. Ohne Treffer bleibt die Liste leer.
+        """
+        text = (term or "").strip()
+        if not text:
+            return []
+        params = urllib.parse.urlencode(
+            {"term": text, "limit": max(1, min(50, int(limit)))}
+        )
+        url = f"{BASE}{PLACE_PATH}?{params}"
+        try:
+            raw = self.fetch(url, self.timeout)
+        except urllib.error.HTTPError as exc:
+            raise OstjobError(f"ostjob.ch antwortet mit Fehler {exc.code}.") from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise OstjobError(f"ostjob.ch ist nicht erreichbar: {exc}") from exc
+        try:
+            payload = json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError as exc:
+            raise OstjobError("ostjob.ch lieferte keine verwertbare Antwort.") from exc
+        if not isinstance(payload, list):
+            raise OstjobError("ostjob.ch lieferte ein unerwartetes Format.")
+        options: list[PlaceOption] = []
+        for item in payload:
+            if not isinstance(item, dict):
+                continue
+            place = str(item.get("place") or "").strip()
+            code = str(item.get("placeCode") or "").strip()
+            if not place or not code:
+                continue
+            options.append(
+                PlaceOption(
+                    place=place,
+                    code=code,
+                    latitude=_coordinate(item.get("latitude")),
+                    longitude=_coordinate(item.get("longitude")),
+                )
+            )
+        return options
+
     def vacancy(self, source_id: str | int) -> dict[str, Any]:
         """Eine einzelne Anzeige samt Beschreibung und Kontaktblock holen."""
         key = str(source_id or "").strip()
@@ -333,6 +394,15 @@ def _fetch_bytes(url: str, timeout: float) -> bytes:
     request = urllib.request.Request(url, headers=HEADERS)
     with urllib.request.urlopen(request, timeout=timeout) as response:
         return response.read()
+
+
+def _coordinate(value: Any) -> str:
+    """Koordinate als Text, ohne ueberfluessige Nullen; sonst leer."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return ""
+    return f"{number:.6f}".rstrip("0").rstrip(".")
 
 
 def home_coordinates(settings: Settings) -> tuple[float, float] | None:

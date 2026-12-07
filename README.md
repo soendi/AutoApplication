@@ -1,4 +1,4 @@
-# AutoApplication 1.0.82
+# AutoApplication 1.0.83
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -228,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.82-Setup.exe` von der
+`AutoApplication-1.0.83-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -256,6 +256,11 @@ Unter **Einstellungen → Ostjob** eintragen:
 | Pensum von/bis | 60–100 lässt 80-%-Stellen zu, 100-%-Stellen fallen bei „bis 90“ heraus |
 | Kantone | Leer = alle; sonst z. B. `St. Gallen, Thurgau` |
 | Nicht anzeigen | Ausschluss-Stichworte, mit Komma getrennt |
+
+Sobald das Feld **Ort** verlassen wird, fragt AutoApplication die Ortsvorschläge
+von ostjob.ch ab und trägt Ort, Ortskennung, Ortswert und Koordinaten ein. Gibt
+es mehrere Treffer, erscheint ein Fenster, in dem sich für jedes Feld der
+passende Wert wählen lässt; **OK** übernimmt die Auswahl.
 
 ### Profil, Interessen und Fähigkeiten
 

@@ -11,8 +11,11 @@ from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
+    QComboBox,
     QDialog,
+    QDialogButtonBox,
     QFileDialog,
+    QFormLayout,
     QGroupBox,
     QHBoxLayout,
     QLabel,
@@ -27,6 +30,80 @@ from PySide6.QtWidgets import (
 )
 
 from .workers import Task
+
+
+class PlaceChoiceDialog(QDialog):
+    """Mehrere Ortsvorschlaege: je Feld eine Auswahl, OK uebernimmt sie."""
+
+    def __init__(self, parent: Any, options: list[Any]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Ort auswählen")
+        self.resize(560, 280)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        heading = QLabel("Mehrere Orte gefunden")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+        info = QLabel(
+            "Wählen Sie für jedes Feld den passenden Wert. «OK» trägt die "
+            "Auswahl in die Einstellungen ein."
+        )
+        info.setWordWrap(True)
+        info.setObjectName("Hint")
+        layout.addWidget(info)
+
+        form = QFormLayout()
+        self.place = QComboBox()
+        self.code = QComboBox()
+        self.value = QComboBox()
+        for field, values in (
+            (self.place, [str(getattr(item, "place", "")) for item in options]),
+            (self.code, [str(getattr(item, "code", "")) for item in options]),
+            (self.value, [str(getattr(item, "value", "")) for item in options]),
+        ):
+            # Derselbe Wert einmal: die Liste zeigt nur, was es wirklich gibt.
+            for text in dict.fromkeys(value for value in values if value):
+                field.addItem(text)
+        self._options = list(options)
+        # Wer den Ort wechselt, bekommt Kennung und Ortswert passend dazu;
+        # jedes Feld bleibt danach einzeln aenderbar.
+        self.place.currentIndexChanged.connect(self._sync_from_place)
+        form.addRow("Ort", self.place)
+        form.addRow("Ortskennung (placeCode)", self.code)
+        form.addRow("Ortswert (placeValue)", self.value)
+        layout.addLayout(form)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _sync_from_place(self) -> None:
+        """Kennung und Ortswert zum gewaehlten Ort nachfuehren."""
+        place = self.place.currentText()
+        match = next(
+            (item for item in self._options if item.place == place), None
+        )
+        if match is None:
+            return
+        if match.code:
+            self.code.setCurrentText(match.code)
+        if match.value:
+            self.value.setCurrentText(match.value)
+
+    def chosen(self) -> dict[str, str]:
+        """Die gewaehlten Werte, je Feld einzeln."""
+        return {
+            "place": self.place.currentText(),
+            "code": self.code.currentText(),
+            "value": self.value.currentText(),
+        }
 
 
 class DeviceLoginDialog(QDialog):

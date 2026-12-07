@@ -9,6 +9,7 @@ from autoapplication.core.models import Job
 from autoapplication.core.ostjob import (
     OstjobClient,
     OstjobError,
+    PlaceOption,
     SearchQuery,
     build_url,
     job_matches,
@@ -48,6 +49,55 @@ ITEM = {
         "houseNumber": "12",
     },
 }
+
+
+def test_places_reads_the_suggestions() -> None:
+    calls: list[str] = []
+    payload = json.dumps(
+        [
+            {
+                "place": "Balgach 9436 (SG)",
+                "placePure": "Balgach",
+                "placeCode": "balgach-sg-9436",
+                "latitude": 47.405549,
+                "longitude": 9.608726,
+                "type": "city",
+            },
+            # Kanton und Bezirk kommen ohne Kennung - fuer die Felder untauglich.
+            {"place": "Wil", "placePure": "Wil", "type": "district"},
+            {
+                "place": "Buchs 9470 (SG)",
+                "placeCode": "buchs-sg-9470",
+                "type": "city",
+            },
+        ]
+    ).encode("utf-8")
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        return payload
+
+    places = OstjobClient(fetch=fetch).places("Balgach")
+
+    assert calls and "/autocomplete/place?" in calls[0]
+    assert "term=Balgach" in calls[0] and "limit=12" in calls[0]
+    assert places == [
+        PlaceOption(
+            place="Balgach 9436 (SG)",
+            code="balgach-sg-9436",
+            latitude="47.405549",
+            longitude="9.608726",
+        ),
+        PlaceOption(place="Buchs 9470 (SG)", code="buchs-sg-9470"),
+    ]
+    assert places[0].value == "Balgach 9436 (SG)"
+
+
+def test_places_without_term_ask_nothing() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        raise AssertionError("ohne Suchwort darf keine Anfrage laufen")
+
+    assert OstjobClient(fetch=fetch).places("  ") == []
 
 
 def test_slug_and_web_url() -> None:

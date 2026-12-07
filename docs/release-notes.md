@@ -1,3 +1,20 @@
+## AutoApplication 1.0.83
+
+### Neu
+
+- **Ortsabfrage beim Ausfüllen.** Wer unter **Einstellungen → Ostjob** das
+  Feld **Ort** ausfüllt und verlässt, bekommt die Ortsangaben von ostjob.ch
+  direkt eingetragen: Ort, Ortskennung (`placeCode`), Ortswert (`placeValue`)
+  und die Koordinaten für Umkreis und Arbeitsweg. Beim Portal heisst der Ort
+  etwa `Balgach 9436 (SG)` statt bloss `Balgach` – diese Schreibweise setzt
+  das Programm jetzt selbst ein. Die übrigen Felder bleiben von Hand
+  änderbar.
+- **Auswahlfenster bei mehreren Treffern.** Gibt es mehrere Orte mit demselben
+  Namen (etwa Buchs SG, ZH und LU), erscheint ein Fenster mit je einer Liste
+  für Ort, Ortskennung und Ortswert. **OK** übernimmt die Auswahl, Abbrechen
+  lässt die Felder stehen. Wechselt man den Ort, wandern Kennung und Ortswert
+  passend mit.
+
 ## AutoApplication 1.0.82
 
 ### Neu

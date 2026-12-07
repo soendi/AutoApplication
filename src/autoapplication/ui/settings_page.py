@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
     QComboBox,
+    QDialog,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -41,8 +42,9 @@ from ..core.documents import (
     write_template_preview,
 )
 from ..core.imap_mail import GmailImapClient
+from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.text import werdegang_rows, werdegang_text
-from .dialogs import DeviceLoginDialog
+from .dialogs import DeviceLoginDialog, PlaceChoiceDialog
 from .workers import Task
 
 MAIL_PROVIDERS = (
@@ -108,6 +110,9 @@ class SettingsPage(QWidget):
         super().__init__()
         self.window = window
         self._tasks: list[Task] = []
+        # Ortsabfrage: der zuletzt gesuchte Text verhindert Doppelabfragen.
+        self._ostjob = OstjobClient()
+        self._place_term = ""
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 10, 18, 12)
@@ -345,6 +350,12 @@ class SettingsPage(QWidget):
         self.lat.setPlaceholderText("47.4055")
         self.lng = QLineEdit()
         self.lng.setPlaceholderText("9.6087")
+        # Beim Verlassen des Ortsfelds werden Ort, Kennung, Ortswert und
+        # Koordinaten bei ostjob.ch gesucht und eingetragen.
+        self.place_hint = QLabel("")
+        self.place_hint.setObjectName("Hint")
+        self.place_hint.setWordWrap(True)
+        self.place.editingFinished.connect(self._lookup_place)
         self.radius = QSpinBox()
         self.radius.setRange(0, 200)
         self.radius.setSuffix(" km")
@@ -393,6 +404,9 @@ class SettingsPage(QWidget):
             ("Anzeigen höchstens alt", self.max_age),
         ):
             search_form.addRow(label, field)
+            if field is self.place_value:
+                # Der Hinweis zur Ortsabfrage steht direkt unter den Ortsfeldern.
+                search_form.addRow("", self.place_hint)
         hint = QLabel(
             "Ohne Häkchen oben fragt AutoApplication die Stellen-API nicht ab – "
             "weder beim Start noch beim täglichen Lauf noch über „Jetzt Stellen "
@@ -813,6 +827,83 @@ class SettingsPage(QWidget):
             )
         if self.werdegang.rowCount() == 0:
             self._add_station_row()
+
+    def _lookup_place(self) -> None:
+        """Ort bei ostjob.ch nachschlagen, sobald das Feld verlassen wird."""
+        term = self.place.text().strip()
+        if not term:
+            self.place_hint.setText("")
+            return
+        if term == self._place_term:
+            return
+        self._place_term = term
+        self.place_hint.setText(f"Suche «{term}» auf ostjob.ch …")
+        client = self._ostjob
+        task = Task(lambda: client.places(term), self)
+        self._tasks.append(task)
+        task.done.connect(lambda options: self._place_found(term, options))
+        task.failed.connect(lambda message: self._place_failed(message))
+        task.finished.connect(
+            lambda: self._tasks.remove(task) if task in self._tasks else None
+        )
+        task.start()
+
+    def _place_found(self, term: str, options: Any) -> None:
+        """Einen Treffer gleich eintragen, mehrere zur Auswahl stellen."""
+        if term != self._place_term:
+            # Inzwischen wurde ein anderer Ort eingetippt: Antwort ist veraltet.
+            return
+        found = [item for item in options or [] if isinstance(item, PlaceOption)]
+        if not found:
+            self.place_hint.setText(f"Kein Ort für «{term}» gefunden.")
+            return
+        if len(found) == 1:
+            self._apply_place(found[0])
+            self.place_hint.setText(
+                f"Übernommen: {found[0].place} · {found[0].code}"
+            )
+            return
+        dialog = PlaceChoiceDialog(self, found)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self._apply_place_choice(dialog.chosen(), found)
+            self.place_hint.setText("Ort aus der Auswahl übernommen.")
+        else:
+            self.place_hint.setText(
+                f"{len(found)} Orte gefunden – Auswahl abgebrochen."
+            )
+
+    def _place_failed(self, message: str) -> None:
+        self.place_hint.setText(f"Ortsabfrage fehlgeschlagen: {message}")
+
+    def _apply_place(self, option: PlaceOption) -> None:
+        """Ort, Kennung, Ortswert und Koordinaten eines Vorschlags setzen."""
+        self.place.setText(option.place)
+        self.place_code.setText(option.code)
+        self.place_value.setText(option.value)
+        if option.latitude and option.longitude:
+            self.lat.setText(option.latitude)
+            self.lng.setText(option.longitude)
+
+    def _apply_place_choice(
+        self, chosen: dict[str, str], options: list[PlaceOption]
+    ) -> None:
+        """Die je Feld gewaehlten Werte setzen; Koordinaten vom passenden Ort."""
+        place = (chosen.get("place") or "").strip()
+        code = (chosen.get("code") or "").strip()
+        value = (chosen.get("value") or "").strip()
+        if place:
+            self.place.setText(place)
+        if code:
+            self.place_code.setText(code)
+        if value:
+            self.place_value.setText(value)
+        match = next(
+            (item for item in options if item.code == code),
+            next((item for item in options if item.place == place), None),
+        )
+        if match is not None and match.latitude and match.longitude:
+            self.lat.setText(match.latitude)
+            self.lng.setText(match.longitude)
 
     def _fill_brokers(self, names: list[str]) -> None:
         self.brokers.clear()
