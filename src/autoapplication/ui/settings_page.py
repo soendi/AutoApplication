@@ -8,12 +8,14 @@ from typing import Any
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QAbstractItemView,
     QCheckBox,
     QComboBox,
     QFileDialog,
     QFormLayout,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -22,6 +24,8 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSpinBox,
+    QTableWidget,
+    QTableWidgetItem,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -37,6 +41,7 @@ from ..core.documents import (
     write_template_preview,
 )
 from ..core.imap_mail import GmailImapClient
+from ..core.text import werdegang_rows, werdegang_text
 from .dialogs import DeviceLoginDialog
 from .workers import Task
 
@@ -135,8 +140,6 @@ class SettingsPage(QWidget):
         self.wohnort = QLineEdit()
         self.telefon = QLineEdit()
         self.email = QLineEdit()
-        self.erfahrung = QLineEdit()
-        self.erfahrung.setPlaceholderText("z. B. über zwanzig")
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
         # Mehrzeilige Felder: Beschriftung links, drei Zeilen Text daneben;
@@ -157,18 +160,47 @@ class SettingsPage(QWidget):
         self.kern_faehigkeiten.setPlaceholderText(
             "Nur diese zählen für die Quote – leer = alle Fähigkeiten"
         )
-        self.werdegang = QPlainTextEdit()
-        self.werdegang.setPlaceholderText(
-            "Eine Station pro Zeile: Zeitraum: Funktion, Firma – Aufgaben"
+        # Der Werdegang ist eine Tabelle: Zeitraum, Firma, Jobbezeichnung und
+        # Kernaufgaben je Zeile. Eine Zeile ohne «Bis» ist die aktuelle Stelle.
+        self.werdegang = QTableWidget(0, 5)
+        self.werdegang.setHorizontalHeaderLabels(
+            ["Von", "Bis", "Firma", "Jobbezeichnung", "Kernaufgaben"]
         )
-        for field in (
-            self.interessen,
-            self.faehigkeiten,
-            self.kern_interessen,
-            self.kern_faehigkeiten,
+        self.werdegang.verticalHeader().setVisible(False)
+        for column, tip in enumerate(
+            (
+                "Beginn der Station, z. B. 07/2026 oder 2020",
+                "Ende der Station; leer lassen, wenn die Stelle noch läuft",
+                "Arbeitgeber, z. B. Muster AG",
+                "Funktion, z. B. Techniker",
+                "Was Sie dort gemacht haben, mit Komma getrennt",
+            )
         ):
+            item = self.werdegang.horizontalHeaderItem(column)
+            if item is not None:
+                item.setToolTip(tip)
+        self.werdegang.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.werdegang.setMinimumHeight(160)
+        header = self.werdegang.horizontalHeader()
+        for column in (0, 1):
+            header.setSectionResizeMode(
+                column, QHeaderView.ResizeMode.ResizeToContents
+            )
+        header.setSectionResizeMode(4, QHeaderView.ResizeMode.Stretch)
+        self.werdegang.setColumnWidth(2, 210)
+        self.werdegang.setColumnWidth(3, 170)
+        self.add_station_button = QPushButton("Station hinzufügen")
+        self.add_station_button.clicked.connect(self._add_station_row)
+        self.remove_station_button = QPushButton("Zeile löschen")
+        self.remove_station_button.clicked.connect(self._remove_station_row)
+        # Interessen und Faehigkeiten haben doppelt so viel Platz wie die
+        # Kern-Listen: dort stehen meist mehr Stichworte.
+        _lines(self.interessen, 6)
+        _lines(self.faehigkeiten, 6)
+        for field in (self.kern_interessen, self.kern_faehigkeiten):
             _lines(field, 3)
-        _lines(self.werdegang, 6)
         # Alle einzeiligen Felder so hoch wie das erste (Vorname).
         line_height = self.vorname.sizeHint().height()
         for field in (
@@ -179,7 +211,6 @@ class SettingsPage(QWidget):
             self.wohnort,
             self.telefon,
             self.email,
-            self.erfahrung,
             self.verfuegbar,
         ):
             field.setFixedHeight(line_height)
@@ -216,13 +247,11 @@ class SettingsPage(QWidget):
             ("Ort", self.wohnort, None),
             ("Telefon", self.telefon, None),
             ("E-Mail", self.email, None),
-            ("Jahre Erfahrung gesamt (Wort)", self.erfahrung, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Kern-Interessen (Quote)", self.kern_interessen, None),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
             ("Kern-Fähigkeiten (Quote)", self.kern_faehigkeiten, None),
-            ("Werdegang (Stationen)", self.werdegang, None),
         ):
             row: QWidget = field
             if button is not None:
@@ -244,8 +273,44 @@ class SettingsPage(QWidget):
                 caption.setContentsMargins(0, 4, 0, 0)
                 caption.setBuddy(field)
                 person_form.addRow(caption, row)
-                continue
-            person_form.addRow(label, row)
+            else:
+                person_form.addRow(label, row)
+            if field is self.verfuegbar or field is self.kern_faehigkeiten:
+                # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
+                # Person von den Stichworten, Kern-Faehigkeiten den Werdegang.
+                gap = QWidget()
+                gap.setFixedHeight(14)
+                person_form.addRow(gap)
+        # Der Werdegang bekommt seine eigene Zeile: Beschriftung oben, darunter
+        # die Tabelle und die Knoepfe dafuer.
+        stations_caption = QLabel("Werdegang (Stationen)")
+        stations_caption.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+        )
+        stations_caption.setContentsMargins(0, 4, 0, 0)
+        stations_caption.setBuddy(self.werdegang)
+        stations = QWidget()
+        stations_layout = QVBoxLayout(stations)
+        stations_layout.setContentsMargins(0, 0, 0, 0)
+        stations_layout.setSpacing(6)
+        stations_layout.addWidget(self.werdegang)
+        station_buttons = QHBoxLayout()
+        station_buttons.setContentsMargins(0, 0, 0, 0)
+        station_buttons.setSpacing(6)
+        station_buttons.addWidget(self.add_station_button)
+        station_buttons.addWidget(self.remove_station_button)
+        station_buttons.addStretch(1)
+        stations_layout.addLayout(station_buttons)
+        person_form.addRow(stations_caption, stations)
+        station_examples = QLabel(
+            "Beispiel: Von 03/2023, Bis 06/2023, Firma Restaurant Leckerei, "
+            "Jobbezeichnung Küchenchef, Kernaufgaben Küche, Menüplanung, "
+            "Einkauf. Datum als MM/YYYY oder JJJJ; ohne «Bis» gilt die Station "
+            "als aktuelle Stelle."
+        )
+        station_examples.setObjectName("Hint")
+        station_examples.setWordWrap(True)
+        person_form.addRow("", station_examples)
         person_hint = QLabel(
             "Interessen und Fähigkeiten werden getrennt gespeichert und müssen "
             "sich nicht decken: Sie können etwas, interessieren sich aber eher "
@@ -693,6 +758,62 @@ class SettingsPage(QWidget):
         self._refresh_outlook_status()
         self._refresh_imap_status()
 
+    def _add_station_row(
+        self,
+        values: tuple[str, str, str, str, str] | None = None,
+    ) -> None:
+        """Eine Zeile fuer eine Station anhaengen; ohne Werte leer zum Fuellen."""
+        row = self.werdegang.rowCount()
+        self.werdegang.insertRow(row)
+        for column, value in enumerate(values or ("", "", "", "", "")):
+            self.werdegang.setItem(
+                row, column, QTableWidgetItem(str(value or ""))
+            )
+        if values is None:
+            self.werdegang.setCurrentCell(row, 0)
+
+    def _remove_station_row(self) -> None:
+        """Markierte Zeilen entfernen; bleibt keine, bleibt eine leere."""
+        rows = sorted(
+            {index.row() for index in self.werdegang.selectedIndexes()},
+            reverse=True,
+        )
+        if not rows and self.werdegang.currentRow() >= 0:
+            rows = [self.werdegang.currentRow()]
+        for row in rows:
+            self.werdegang.removeRow(row)
+        if self.werdegang.rowCount() == 0:
+            self._add_station_row()
+
+    def _station_rows(self) -> list[dict[str, str]]:
+        """Alle Zeilen der Tabelle als Stationen."""
+        rows: list[dict[str, str]] = []
+        for index in range(self.werdegang.rowCount()):
+            values = []
+            for column in range(self.werdegang.columnCount()):
+                item = self.werdegang.item(index, column)
+                values.append(item.text().strip() if item else "")
+            rows.append(
+                dict(zip(("von", "bis", "firma", "job", "aufgaben"), values))
+            )
+        return rows
+
+    def _load_stations(self, werdegang: str) -> None:
+        """Tabelle mit den gespeicherten Stationen fuellen."""
+        self.werdegang.setRowCount(0)
+        for entry in werdegang_rows(werdegang):
+            self._add_station_row(
+                (
+                    entry["von"],
+                    entry["bis"],
+                    entry["firma"],
+                    entry["job"],
+                    entry["aufgaben"],
+                )
+            )
+        if self.werdegang.rowCount() == 0:
+            self._add_station_row()
+
     def _fill_brokers(self, names: list[str]) -> None:
         self.brokers.clear()
         for name in names:
@@ -716,7 +837,7 @@ class SettingsPage(QWidget):
         self.wohnort.setText(settings.text("profile.wohnort"))
         self.telefon.setText(settings.text("profile.telefon"))
         self.email.setText(settings.text("profile.email"))
-        self.erfahrung.setText(settings.text("profile.erfahrung_jahre"))
+
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
@@ -728,7 +849,7 @@ class SettingsPage(QWidget):
         self.kern_faehigkeiten.setPlainText(
             ", ".join(stored) if isinstance(stored, list) else str(stored or "")
         )
-        self.werdegang.setPlainText(settings.text("profile.werdegang"))
+        self._load_stations(settings.text("profile.werdegang"))
 
         self.api_enabled.setChecked(settings.flag("search.api_enabled", False))
         self.queries.setPlainText("\n".join(settings.search_terms()))
@@ -802,7 +923,6 @@ class SettingsPage(QWidget):
         settings.set("profile.wohnort", self.wohnort.text().strip())
         settings.set("profile.telefon", self.telefon.text().strip())
         settings.set("profile.email", self.email.text().strip())
-        settings.set("profile.erfahrung_jahre", self.erfahrung.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
         settings.set(
@@ -816,7 +936,9 @@ class SettingsPage(QWidget):
             "profile.faehigkeiten_kern",
             _split_terms(self.kern_faehigkeiten.toPlainText()),
         )
-        settings.set("profile.werdegang", self.werdegang.toPlainText().strip())
+        settings.set(
+            "profile.werdegang", werdegang_text(self._station_rows()).strip()
+        )
 
         terms = [
             part.strip()

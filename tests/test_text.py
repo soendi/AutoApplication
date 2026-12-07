@@ -1,14 +1,19 @@
 from __future__ import annotations
 
+from datetime import date
+
 from autoapplication.core.text import (
     clean_email,
     contact_name,
+    experience_years,
     follows_street,
     job_requirements,
     name_near_email,
     contact_person,
     person_name,
     strip_html,
+    werdegang_rows,
+    werdegang_text,
     werdegang_values,
 )
 
@@ -93,6 +98,100 @@ def test_clean_email_removes_mailto_and_spaces() -> None:
     assert clean_email("Kontakt: dominik.kung@hilti.com") == "dominik.kung@hilti.com"
     assert clean_email("keine Adresse") == ""
     assert clean_email("") == ""
+
+
+def test_experience_years_come_from_the_werdegang() -> None:
+    today = date(2026, 12, 7)
+    # Die laufende Stelle reicht bis heute, die frühere bis Ende 2026.
+    assert (
+        experience_years(
+            "seit 07/2026: Techniker, Muster AG\n"
+            "2014–2026: Shipping Officer, Beispiel AG",
+            today,
+        )
+        == 13
+    )
+    # Lücken zählen nicht: vier Jahre plus drei Jahre.
+    assert experience_years("2010–2014: A\n2018–2020: B", today) == 8
+    # «seit 2024» sind bis Ende 2026 drei Jahre.
+    assert experience_years("seit 2024: A", today) == 3
+    # Ohne lesbaren Zeitraum gibt es keinen Wert.
+    assert experience_years("Techniker, Muster AG", today) is None
+    assert experience_years("", today) is None
+
+
+def test_werdegang_round_trip_from_the_table() -> None:
+    text = (
+        "seit 07/2026: Techniker, Muster AG – Betreuung, Schulung\n"
+        "2014–2026: Shipping Officer, Beispiel AG"
+    )
+    rows = werdegang_rows(text)
+    assert rows[0] == {
+        "von": "07/2026",
+        "bis": "",
+        "firma": "Muster AG",
+        "job": "Techniker",
+        "aufgaben": "Betreuung, Schulung",
+    }
+    assert (rows[1]["von"], rows[1]["bis"]) == ("2014", "2026")
+    assert (rows[1]["firma"], rows[1]["job"]) == ("Beispiel AG", "Shipping Officer")
+    assert werdegang_text(rows) == text
+
+
+def test_werdegang_without_end_is_the_current_station() -> None:
+    # Ohne «Bis» gilt die Zeile als laufende Stelle («seit …»).
+    assert (
+        werdegang_text(
+            [
+                {
+                    "von": "2024",
+                    "bis": "",
+                    "firma": "Muster AG",
+                    "job": "Techniker",
+                    "aufgaben": "",
+                }
+            ]
+        )
+        == "seit 2024: Techniker, Muster AG"
+    )
+    # Ein Zeitraum mit Monaten bleibt erhalten.
+    assert (
+        werdegang_text(
+            [
+                {
+                    "von": "03/2023",
+                    "bis": "06/2023",
+                    "firma": "",
+                    "job": "Sabbatical",
+                    "aufgaben": "",
+                }
+            ]
+        )
+        == "03/2023–06/2023: Sabbatical"
+    )
+
+
+def test_month_ranges_are_read_like_years() -> None:
+    # Auch ein Zeitraum mit Monaten («03/2023–06/2023») wird gelesen.
+    assert experience_years("01/2020–12/2020: A", date(2026, 1, 1)) == 1
+    assert (
+        experience_years(
+            "03/2023–06/2023: Sabbatical, keine Anstellung\n"
+            "07/2023–06/2024: Sachbearbeiter, Beispiel AG",
+            date(2026, 1, 1),
+        )
+        == 1
+    )
+
+
+def test_experience_years_count_overlaps_once() -> None:
+    # Zwei Stationen über dieselben Jahre ergeben nicht doppelt so viel.
+    assert (
+        experience_years(
+            "2014–2026: A\n2016–2026: B", date(2026, 12, 7)
+        )
+        == 13
+    )
 
 
 def test_werdegang_values_for_templates() -> None:

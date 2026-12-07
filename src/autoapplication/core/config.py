@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .text import normalize
+from .text import experience_years, normalize
 
 APP_DIR_NAME = "AutoApplication"
 
@@ -263,6 +263,12 @@ class Settings:
                 result[key] = str(value or "")
         for key in ("interessen", "faehigkeiten"):
             result[key] = ", ".join(self._terms(f"profile.{key}"))
+        # Die Jahre Erfahrung stehen nicht mehr von Hand im Profil: sie
+        # ergeben sich aus den Zeitraeumen im Werdegang. Nur wenn dort kein
+        # Zeitraum lesbar ist, gilt der gespeicherte Wert weiter.
+        years = experience_years(result.get("werdegang", ""))
+        if years is not None:
+            result["erfahrung_jahre"] = str(years)
         return result
 
     def search_terms(self) -> list[str]:

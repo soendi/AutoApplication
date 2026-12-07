@@ -1,3 +1,27 @@
+## AutoApplication 1.0.82
+
+### Neu
+
+- **Werdegang als Tabelle.** Statt eines Textfelds gibt es in «Persönliches»
+  eine Tabelle mit einer Zeile je Station: **Von**, **Bis**, **Firma**,
+  **Jobbezeichnung** und **Kernaufgaben**. Datum als `MM/YYYY` oder `JJJJ`,
+  **Bis** leer heisst «aktuelle Stelle». Dazu die Knöpfe **Station
+  hinzufügen** und **Zeile löschen** sowie ein Beispiel unter der Tabelle.
+  Bestehende Werdegänge werden beim Öffnen automatisch in Zeilen übertragen.
+- **Jahre Erfahrung aus dem Werdegang.** Der Wert wird nicht mehr von Hand
+  eingetragen, sondern aus den Zeiträumen der Stationen berechnet: eine
+  laufende Stelle zählt bis heute, Überschneidungen nur einmal, Lücken
+  zwischen Stationen gar nicht. Er steht weiterhin als `{erfahrung}` in Mails
+  und Briefen; ist kein Zeitraum lesbar, gilt der früher gespeicherte Wert.
+- **Erfahrungsfeld entfernt.** Das Eingabefeld «Jahre Erfahrung gesamt» samt
+  Beschriftung ist aus den Einstellungen verschwunden – der Wert ergibt sich
+  aus der Tabelle.
+- **Mehr Luft in «Persönliches».** Nach «Verfügbar» und nach
+  «Kern-Fähigkeiten» steht ein Abstand, und die Felder für Interessen und
+  Fähigkeiten sind doppelt so hoch wie bisher. So sind Personendaten,
+  Stichworte und Werdegang klarer getrennt, und längere Stichwortlisten
+  lassen sich ohne Scrollen erfassen.
+
 ## AutoApplication 1.0.81
 
 ### Neu

@@ -1,4 +1,4 @@
-# AutoApplication 1.0.81
+# AutoApplication 1.0.82
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -228,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.81-Setup.exe` von der
+`AutoApplication-1.0.82-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -275,17 +275,19 @@ werden übersprungen; ein Fenster bestätigt die Anzahl, übernommen wird die
 Liste erst mit **Speichern**. Ohne KI-Schlüssel oder bei einem Fehler erscheint
 ein Hinweis mit dem Grund.
 
-Das Feld **Werdegang** nimmt die Stationen auf, eine pro Zeile im Muster
-`Zeitraum: Funktion, Firma – Aufgaben`. Die KI erhält den Werdegang für das
+Der **Werdegang** ist eine Tabelle mit einer Zeile je Station: **Von**, **Bis**,
+**Firma**, **Jobbezeichnung** und **Kernaufgaben**. Die Daten stehen als `MM/YYYY`
+oder `JJJJ`; bleibt **Bis** leer, gilt die Station als aktuelle Stelle. Die KI erhält den Werdegang für das
 Anschreiben und den Mailtext und darf Firmen, Jahre und Aufgaben nur von dort
 übernehmen; im Anschreiben nennt sie nur die drei jüngsten Stationen. Die
 Vorlagen nennen keine Firmen mehr: sie setzen die aktuelle Stelle
 (`{letzte_stelle}`) und die zwei jüngsten Stationen davor (`{stationen}`) aus
 diesem Feld ein, zusammen also die drei jüngsten Stationen; `{werdegang}` gibt
 alle Stationen aus.
-Wer den Werdegang ändert, ändert damit auch jeden Brief. Ein weiteres Feld nennt die
-Erfahrung in Worten: **Jahre Erfahrung gesamt** (`{erfahrung}`, Standard
-`über zwanzig`).
+Wer den Werdegang ändert, ändert damit auch jeden Brief. Die **Jahre Erfahrung
+gesamt** (`{erfahrung}`) werden aus den Zeiträumen im Werdegang berechnet: Eine
+laufende Stelle zählt bis heute, Lücken zwischen Stationen zählen nicht. Ist im
+Werdegang kein Zeitraum lesbar, gilt der früher gespeicherte Wert weiter.
 
 ### E-Mail-Anbindung
 
@@ -502,7 +504,7 @@ Platzhalter in Betreff und Text:
 | `{stellen_id}` | Inseratsnummer |
 | `{datum}` | heutiges Datum |
 | `{vorname}`, `{nachname}`, `{strasse}`, `{plz}`, `{wohnort}`, `{telefon}`, `{email}` | Angaben aus dem Profil |
-| `{erfahrung}` | Jahre Erfahrung aus dem Profil (Standard: `über zwanzig`) |
+| `{erfahrung}` | Jahre Erfahrung, aus den Zeiträumen im Werdegang berechnet |
 | `{stationen}` | die zwei jüngsten Stationen davor, in einem Satz; mit `{letzte_stelle}` sind es die drei jüngsten |
 | `{werdegang}` | alle Werdegang-Stationen untereinander, eine pro Zeile |
 | `{letzte_stelle}` | aktuelle Stelle aus dem Werdegang (Funktion und Firma, ohne Zeitraum) |

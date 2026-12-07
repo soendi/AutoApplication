@@ -629,8 +629,14 @@ def person_name(value: str | None) -> str:
     return text
 
 
+# Ein Datum im Werdegang: Monat/Jahr oder bloss ein Jahr.
+_STATION_DATUM = r"(?:\d{1,2}/\d{4}|\d{4})"
+# Ein Zeitraum: Datum, optional bis zu einem zweiten Datum («2014–2026»,
+# «03/2023–06/2023», «seit 07/2026»).
+_STATION_SPAN = rf"{_STATION_DATUM}(?:\s*[-–/]\s*{_STATION_DATUM})?"
+
 _STATION_LEAD = re.compile(
-    r"^(seit\s+\d{2}/\d{4}|(?:seit\s+)?\d{4}(?:\s*[-–/]\s*\d{2,4})?)\s*:\s*",
+    rf"^(seit\s+{_STATION_DATUM}|(?:seit\s+)?{_STATION_SPAN})\s*:\s*",
     re.IGNORECASE,
 )
 
@@ -648,7 +654,7 @@ def _station_in_sentence(line: str) -> str:
 
 
 _STATION_DATE = re.compile(
-    r"^(?:seit\s+)?(?:\d{2}/\d{4}|\d{4}(?:\s*[-–/]\s*\d{2,4})?)\s+",
+    rf"^(?:seit\s+)?{_STATION_SPAN}\s+",
     re.IGNORECASE,
 )
 
@@ -711,6 +717,155 @@ def _duration_years(span: str) -> int | None:
             end += 100
     years = end - start + 1
     return years if 1 <= years <= 50 else None
+
+
+_SPAN_MONTHS = re.compile(
+    r"^(?:seit\s+)?(?:(?P<start_month>\d{1,2})/)?(?P<start>\d{4})"
+    r"(?:\s*[-–/]\s*(?:(?P<end_month>\d{1,2})/)?(?P<end>\d{2,4}))?$",
+    re.IGNORECASE,
+)
+
+
+def _span_months(span: str, today: date) -> tuple[int, int] | None:
+    """Zeitraum als Monatsindizes (Start, Ende) - oder None ohne Datum.
+
+    «seit 07/2026» laeuft bis heute, «2014–2026» bis zum Jahresende, aber nie
+    ueber heute hinaus. Ganze Jahre beginnen im Januar und enden im Dezember.
+    """
+    text = (span or "").strip()
+    match = _SPAN_MONTHS.match(text)
+    if match is None:
+        return None
+    start_year = int(match.group("start"))
+    first = start_year * 12 + int(match.group("start_month") or 1) - 1
+    running = text.lower().startswith("seit") or match.group("end") is None
+    if running:
+        last = today.year * 12 + today.month - 1
+    else:
+        end_year = int(match.group("end"))
+        if end_year < 100:
+            end_year += (start_year // 100) * 100
+            if end_year < start_year:
+                end_year += 100
+        end_month = int(match.group("end_month") or 12)
+        last = end_year * 12 + end_month - 1
+    if last < first:
+        return None
+    return first, last
+
+
+def _split_station_span(span: str) -> tuple[str, str]:
+    """Zeitraum in Von und Bis trennen; ohne Bis ist die Stelle aktuell."""
+    text = (span or "").strip()
+    match = _SPAN_MONTHS.match(text)
+    if match is None:
+        return text, ""
+    start = text
+    if match.group("start_month"):
+        start = f"{int(match.group('start_month')):02d}/{match.group('start')}"
+    else:
+        start = match.group("start")
+    if match.group("end") is None:
+        return start, ""
+    end = match.group("end")
+    if match.group("end_month"):
+        end = f"{int(match.group('end_month')):02d}/{end}"
+    return start, end
+
+
+def werdegang_rows(werdegang: str) -> list[dict[str, str]]:
+    """Werdegang-Text als Zeilen fuer die Tabelle.
+
+    Je Station: ``von``, ``bis`` (leer = aktuelle Stelle), ``firma``,
+    ``job`` und ``aufgaben``.
+    """
+    rows: list[dict[str, str]] = []
+    for raw in str(werdegang or "").splitlines():
+        line = " ".join(raw.split())
+        if not line:
+            continue
+        parts = re.split(r"\s+[–-]\s+", line, maxsplit=1)
+        head = parts[0].strip()
+        aufgaben = parts[1].strip() if len(parts) > 1 else ""
+        span = _station_span(line)
+        match = _STATION_LEAD.match(head) or _STATION_DATE.match(head)
+        rest = head[match.end():].strip() if match else head
+        job, separator, firma = rest.partition(", ")
+        von, bis = _split_station_span(span)
+        rows.append(
+            {
+                "von": von,
+                "bis": bis,
+                "firma": firma.strip() if separator else "",
+                "job": job.strip() if separator else rest.strip(),
+                "aufgaben": aufgaben,
+            }
+        )
+    return rows
+
+
+def werdegang_text(rows: list[dict[str, str]]) -> str:
+    """Tabellenzeilen als Werdegang-Text, wie ihn Briefe und KI lesen.
+
+    «Von» und «Bis» ergeben den Zeitraum; ohne «Bis» ist die Stelle aktuell
+    («seit 07/2026»). Zeilen ganz ohne Angaben fallen weg.
+    """
+    lines: list[str] = []
+    for row in rows:
+        von = str(row.get("von") or "").strip()
+        bis = str(row.get("bis") or "").strip()
+        firma = str(row.get("firma") or "").strip()
+        job = str(row.get("job") or "").strip()
+        aufgaben = str(row.get("aufgaben") or "").strip()
+        if not (von or bis or firma or job or aufgaben):
+            continue
+        if von and bis:
+            span = f"{von}–{bis}"
+        elif von:
+            span = f"seit {von}"
+        else:
+            span = ""
+        who = ", ".join(part for part in (job, firma) if part)
+        line = f"{span}: {who}" if span and who else (span or who)
+        if aufgaben:
+            line = f"{line} – {aufgaben}" if line else aufgaben
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def experience_years(werdegang: str, today: date | None = None) -> int | None:
+    """Berufserfahrung aus den Zeitraeumen im Werdegang, in ganzen Jahren.
+
+    Gezaehlt wird jeder Monat einmal: Ueberschneiden sich zwei Stationen,
+    zaehlt die gemeinsame Zeit nicht doppelt; Luecken zwischen Stationen
+    zaehlen nicht. Eine laufende Station («seit 07/2026») reicht bis heute.
+    Ohne lesbaren Zeitraum gibt es keinen Wert (``None``) - dann gilt der
+    bisher gespeicherte Wert.
+    """
+    now = today or date.today()
+    spans: list[tuple[int, int]] = []
+    for line in str(werdegang or "").splitlines():
+        if not line.strip():
+            continue
+        span = _station_span(line)
+        months = _span_months(span, now) if span else None
+        if months is not None:
+            spans.append(months)
+    if not spans:
+        return None
+    spans.sort()
+    total = 0
+    start, end = spans[0]
+    for next_start, next_end in spans[1:]:
+        if next_start > end + 1:
+            total += end - start + 1
+            start, end = next_start, next_end
+        else:
+            end = max(end, next_end)
+    total += end - start + 1
+    if total <= 0:
+        return None
+    return max(1, round(total / 12))
 
 
 def _station_parts(line: str) -> tuple[str, str, str]:

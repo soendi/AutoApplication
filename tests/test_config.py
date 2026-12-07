@@ -29,6 +29,25 @@ def test_own_experience_value_is_kept(tmp_path) -> None:
     assert Settings(path).load().text("profile.erfahrung_jahre") == "zwölf"
 
 
+def test_profile_calculates_experience_from_the_werdegang(tmp_path) -> None:
+    settings = Settings(tmp_path / "e.json")
+    # Der von Hand gespeicherte Wert gilt nicht mehr, sobald Zeiträume lesbar sind.
+    settings.set("profile.erfahrung_jahre", "zwölf")
+    # Abgeschlossene Zeiträume: das Ergebnis hängt nicht vom heutigen Datum ab.
+    settings.set(
+        "profile.werdegang",
+        "2000–2006: Versand, Beispiel AG\n2010–2014: Techniker, Muster AG",
+    )
+    assert settings.profile()["erfahrung_jahre"] == "12"
+
+
+def test_profile_keeps_the_stored_value_without_dates(tmp_path) -> None:
+    settings = Settings(tmp_path / "e.json")
+    settings.set("profile.erfahrung_jahre", "zwölf")
+    settings.set("profile.werdegang", "Techniker, Muster AG")
+    assert settings.profile()["erfahrung_jahre"] == "zwölf"
+
+
 def test_interests_and_skills_are_separate(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json")
     settings.set("profile.interessen", ["Logistik", "Nachhaltigkeit"])
