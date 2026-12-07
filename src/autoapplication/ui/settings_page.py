@@ -42,11 +42,18 @@ from ..core.documents import (
     write_template_preview,
 )
 from ..core.cantons import canonical_cantons, resolve_cantons
-from ..core.geocode import GeocodeResult, address_text, geocode_address
+from ..core.geocode import (
+    GeocodeResult,
+    address_ready,
+    address_text,
+    geocode_address,
+    place_for_postal_code,
+    postal_codes_for_street,
+)
 from ..core.imap_mail import GmailImapClient
 from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.text import werdegang_rows, werdegang_text
-from .dialogs import DeviceLoginDialog, PlaceChoiceDialog
+from .dialogs import DeviceLoginDialog, PlaceChoiceDialog, PostalCodeChoiceDialog
 from .workers import Task
 
 MAIL_PROVIDERS = (
@@ -123,6 +130,9 @@ class SettingsPage(QWidget):
         self._address_pending: dict[tuple[str, str, str], bool] = {}
         # Adresse, zu der die aktuellen Koordinaten gehoeren.
         self._coordinates_key: tuple[str, str, str] | None = None
+        # PLZ-Abfragen: zuletzt gesuchte PLZ bzw. Strasse mit Ort.
+        self._zip_term = ""
+        self._zip_place_term: tuple[str, str] | None = None
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 10, 18, 12)
@@ -164,6 +174,9 @@ class SettingsPage(QWidget):
         self.address_hint.setWordWrap(True)
         for field in (self.strasse, self.plz, self.wohnort):
             field.editingFinished.connect(self._lookup_address)
+        # PLZ und Ortschaft ergaenzen sich gegenseitig.
+        self.plz.editingFinished.connect(self._lookup_place_for_zip)
+        self.wohnort.editingFinished.connect(self._lookup_zip_for_place)
         # Mehrzeilige Felder: Beschriftung links, drei Zeilen Text daneben;
         # Stichworte mit Komma getrennt.
         self.interessen = QPlainTextEdit()
@@ -893,6 +906,101 @@ class SettingsPage(QWidget):
             self.wohnort.text().strip(),
         )
 
+    def _lookup_place_for_zip(self) -> None:
+        """Ort zu einer eingetragenen PLZ nachschlagen."""
+        code = self.plz.text().strip()
+        if not re.fullmatch(r"\d{4}", code) or code == self._zip_term:
+            return
+        self._zip_term = code
+        task = Task(lambda: place_for_postal_code(code), self)
+        self._tasks.append(task)
+        task.done.connect(lambda place: self._zip_place_found(code, place))
+        task.failed.connect(lambda message: self._zip_failed(code, message))
+        task.finished.connect(
+            lambda: self._tasks.remove(task) if task in self._tasks else None
+        )
+        task.start()
+
+    def _zip_place_found(self, code: str, place: Any) -> None:
+        if code != self.plz.text().strip():
+            return
+        name = str(place or "").strip()
+        if not name:
+            self.address_hint.setText(f"Zu PLZ {code} wurde kein Ort gefunden.")
+            return
+        if self.wohnort.text().strip() != name:
+            self.wohnort.setText(name)
+        self.address_hint.setText(f"Ort zu PLZ {code}: {name}.")
+
+    def _zip_failed(self, code: str, message: str) -> None:
+        if code != self.plz.text().strip():
+            return
+        self.address_hint.setText(f"Ort zur PLZ nicht abrufbar: {message}")
+
+    def _lookup_zip_for_place(self) -> None:
+        """PLZ zu Strasse und Ortschaft suchen, wenn noch keine PLZ steht."""
+        if self.plz.text().strip():
+            return
+        street = self.strasse.text().strip()
+        place = self.wohnort.text().strip()
+        if not street or not place:
+            return
+        key = (street, place)
+        if key == self._zip_place_term:
+            return
+        self._zip_place_term = key
+        self.address_hint.setText(f"Suche PLZ zu «{street}, {place}» …")
+        task = Task(lambda: postal_codes_for_street(street, place), self)
+        self._tasks.append(task)
+        task.done.connect(lambda codes: self._zip_codes_found(key, codes))
+        task.failed.connect(lambda message: self._zip_codes_failed(key, message))
+        task.finished.connect(
+            lambda: self._tasks.remove(task) if task in self._tasks else None
+        )
+        task.start()
+
+    def _zip_codes_found(
+        self, key: tuple[str, str], codes: Any
+    ) -> None:
+        current = (self.strasse.text().strip(), self.wohnort.text().strip())
+        if key != current or self.plz.text().strip():
+            return
+        found = [
+            str(code).strip()
+            for code in codes or []
+            if re.fullmatch(r"\d{4}", str(code).strip())
+        ]
+        street, place = key
+        if not found:
+            self.address_hint.setText(
+                f"Keine PLZ zu «{street}, {place}» gefunden."
+            )
+            return
+        if len(found) == 1:
+            self.plz.setText(found[0])
+            self._zip_term = found[0]
+            self.address_hint.setText(
+                f"PLZ zu «{street}, {place}»: {found[0]}."
+            )
+            return
+        dialog = PostalCodeChoiceDialog(self, found)
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            code = dialog.chosen()
+            if code:
+                self.plz.setText(code)
+                self._zip_term = code
+                self.address_hint.setText(f"PLZ {code} übernommen.")
+                return
+        self.address_hint.setText(
+            f"{len(found)} PLZ gefunden – Auswahl abgebrochen."
+        )
+
+    def _zip_codes_failed(self, key: tuple[str, str], message: str) -> None:
+        current = (self.strasse.text().strip(), self.wohnort.text().strip())
+        if key != current:
+            return
+        self.address_hint.setText(f"PLZ nicht abrufbar: {message}")
+
     def _lookup_address(self, persist: bool = False) -> None:
         """Koordinaten zur privaten Adresse im Hintergrund holen.
 
@@ -911,6 +1019,13 @@ class SettingsPage(QWidget):
         text = address_text(street, plz, place)
         if not text:
             self.address_hint.setText("")
+            return
+        if not address_ready(street, plz, place):
+            # Ohne Strasse und PLZ oder Ort wird nicht gesucht.
+            missing = "die Strasse" if not street else "PLZ oder Ort"
+            self.address_hint.setText(
+                f"Für die Koordinaten fehlt noch {missing}."
+            )
             return
         if persist:
             self._persist_key = key
@@ -1291,6 +1406,7 @@ class SettingsPage(QWidget):
         if address_text(*address_key) and (
             not has_coordinates or address_key != self._coordinates_key
         ):
+            # _lookup_address sucht erst mit Strasse und PLZ oder Ort.
             # Neue oder noch nicht bestimmte Adresse: nicht warten, sondern
             # im Hintergrund suchen und die Koordinaten nachtragen. So bleiben
             # keine Koordinaten der alten Adresse gespeichert.

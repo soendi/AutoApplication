@@ -7,7 +7,11 @@ try:  # Qt braucht je nach Rechner zusaetzliche Systembibliotheken
 
     from autoapplication.core.pipeline import ContactCandidate, ContactChoice
     from autoapplication.core.ostjob import PlaceOption
-    from autoapplication.ui.dialogs import ContactChoiceDialog, PlaceChoiceDialog
+    from autoapplication.ui.dialogs import (
+        ContactChoiceDialog,
+        PlaceChoiceDialog,
+        PostalCodeChoiceDialog,
+    )
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
@@ -41,6 +45,17 @@ def test_place_choice_offers_each_field_and_ok_takes_the_pick(app) -> None:
     # Jedes Feld bleibt einzeln waehlbar.
     dialog.code.setCurrentIndex(0)
     assert dialog.chosen()["code"] == "buchs-sg-9470"
+
+
+def test_postal_code_dialog_offers_the_found_codes_once(app) -> None:
+    dialog = PostalCodeChoiceDialog(None, ["8003", "8004", "8003"])
+
+    assert [dialog.codes.itemText(i) for i in range(dialog.codes.count())] == [
+        "8003",
+        "8004",
+    ]
+    dialog.codes.setCurrentIndex(1)
+    assert dialog.chosen() == "8004"
 
 
 def _values(options) -> list[str]:

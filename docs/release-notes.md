@@ -1,3 +1,22 @@
+## AutoApplication 1.0.85
+
+### Neu
+
+- **PLZ und Ort ergänzen sich.** Beim Verlassen des Feldes **PLZ** trägt
+  AutoApplication den zugehörigen Ort ein (z. B. `9436` → `Balgach`). Ist noch
+  keine PLZ eingetragen, sucht das Programm beim Verlassen von **Ort** zu
+  Strasse und Ortschaft die passende PLZ und trägt sie ein.
+- **Auswahlfenster bei mehreren PLZ.** Gehört eine Strasse zu mehreren
+  Postleitzahlen, erscheint ein Fenster mit den gefundenen Optionen. Auswahl
+  und **OK** tragen die gewählte PLZ ein; Abbrechen lässt das Feld leer.
+
+### Verbessert
+
+- **Koordinaten erst mit vollständiger Adresse.** Die Adresssuche startet erst,
+  wenn Strasse und PLZ oder Strasse und Ort eingetragen sind; vorher wird
+  nichts abgefragt. Fehlt eine Angabe, nennt der Hinweis darunter, was noch
+  fehlt.
+
 ## AutoApplication 1.0.84
 
 ### Neu

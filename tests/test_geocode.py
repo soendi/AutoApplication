@@ -7,8 +7,11 @@ import pytest
 
 from autoapplication.core.geocode import (
     GeocodeError,
+    address_ready,
     address_text,
     geocode_address,
+    place_for_postal_code,
+    postal_codes_for_street,
 )
 
 
@@ -68,6 +71,22 @@ def test_geocode_without_address_asks_nothing() -> None:
     assert geocode_address("", "", "  ", fetch=fetch) is None
 
 
+def test_address_needs_street_and_zip_or_place() -> None:
+    assert address_ready("Rietstrasse 1", "9436", "")
+    assert address_ready("Rietstrasse 1", "", "Balgach")
+    assert address_ready("Rietstrasse 1", "9436", "Balgach")
+    assert not address_ready("Rietstrasse 1", "", "")
+    assert not address_ready("", "9436", "Balgach")
+
+
+def test_street_alone_is_not_geocoded() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        raise AssertionError("nur mit Strasse darf keine Anfrage laufen")
+
+    assert geocode_address("Rietstrasse 1", "", "", fetch=fetch) is None
+    assert geocode_address("", "9436", "Balgach", fetch=fetch) is None
+
+
 def test_geocode_without_match_returns_none() -> None:
     def fetch(url: str, timeout: float) -> bytes:
         return json.dumps({"results": []}).encode("utf-8")
@@ -103,6 +122,83 @@ def test_geocode_ignores_fuzzy_and_foreign_numbers() -> None:
     assert (
         geocode_address("Rietstrasse 1", "9436", "Balgach", fetch=fetch) is None
     )
+
+
+def test_place_for_postal_code_reads_the_town() -> None:
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        return json.dumps(
+            {
+                "results": [
+                    {"weight": 100, "attrs": {"label": "<b>9436 - Balgach</b>"}}
+                ]
+            }
+        ).encode("utf-8")
+
+    assert place_for_postal_code("9436", fetch=fetch) == "Balgach"
+    assert calls and "searchText=9436" in calls[0]
+    assert "origins=zipcode" in calls[0]
+
+
+def test_place_for_postal_code_needs_four_digits() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        raise AssertionError("ohne vierstellige PLZ darf nichts laufen")
+
+    assert place_for_postal_code("943", fetch=fetch) is None
+    assert place_for_postal_code("", fetch=fetch) is None
+
+
+def test_postal_codes_collects_every_code_for_street_and_place() -> None:
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        return json.dumps(
+            {
+                "results": [
+                    {
+                        "weight": 7,
+                        "attrs": {
+                            "label": "Birmensdorferstrasse 1 <b>8003 Zürich</b>"
+                        },
+                    },
+                    {
+                        "weight": 7,
+                        "attrs": {
+                            "label": "Birmensdorferstrasse 1 <b>8004 Zürich</b>"
+                        },
+                    },
+                    {
+                        "weight": 4,
+                        "attrs": {
+                            "label": "Birmensdorferstrasse 1 <b>8003 Zürich</b>"
+                        },
+                    },
+                    # Fuzzy-Treffer in einer anderen Stadt: untauglich.
+                    {
+                        "weight": 1548,
+                        "attrs": {"label": "Dorfstrasse 1 <b>8400 Winterthur</b>"},
+                    },
+                ]
+            }
+        ).encode("utf-8")
+
+    codes = postal_codes_for_street(
+        "Birmensdorferstrasse 1", "Zürich", fetch=fetch
+    )
+
+    assert codes == ["8003", "8004"]
+    assert calls and "origins=address" in calls[0]
+
+
+def test_postal_codes_need_street_and_place() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        raise AssertionError("ohne Strasse und Ort darf nichts laufen")
+
+    assert postal_codes_for_street("", "Balgach", fetch=fetch) == []
+    assert postal_codes_for_street("Rietstrasse 1", "", fetch=fetch) == []
 
 
 def test_geocode_reports_a_failed_request() -> None:

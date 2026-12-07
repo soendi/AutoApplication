@@ -106,6 +106,47 @@ class PlaceChoiceDialog(QDialog):
         }
 
 
+class PostalCodeChoiceDialog(QDialog):
+    """Mehrere PLZ zu Strasse und Ort: eine auswaehlen, OK uebernimmt sie."""
+
+    def __init__(self, parent: Any, codes: list[str]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("PLZ auswählen")
+        self.resize(360, 160)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        heading = QLabel("Mehrere Postleitzahlen gefunden")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+        info = QLabel(
+            "Strasse und Ort passen zu mehreren PLZ. Bitte die richtige "
+            "auswählen; «OK» trägt sie in das Feld ein."
+        )
+        info.setWordWrap(True)
+        info.setObjectName("Hint")
+        layout.addWidget(info)
+
+        self.codes = QComboBox()
+        for code in dict.fromkeys(str(item) for item in codes if str(item).strip()):
+            self.codes.addItem(code)
+        layout.addWidget(self.codes)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Ok
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def chosen(self) -> str:
+        """Die gewaehlte Postleitzahl."""
+        return self.codes.currentText().strip()
+
+
 class DeviceLoginDialog(QDialog):
     """Zeigt den Code an und fragt im Hintergrund nach der Freigabe."""
 

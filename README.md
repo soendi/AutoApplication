@@ -1,4 +1,4 @@
-# AutoApplication 1.0.84
+# AutoApplication 1.0.85
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -228,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.84-Setup.exe` von der
+`AutoApplication-1.0.85-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -262,12 +262,16 @@ von ostjob.ch ab und trägt Ort, Ortskennung, Ortswert und Koordinaten ein. Gibt
 es mehrere Treffer, erscheint ein Fenster, in dem sich für jedes Feld der
 passende Wert wählen lässt; **OK** übernimmt die Auswahl.
 
-Die Koordinaten stammen aus der privaten Adresse: AutoApplication sucht sie
-unter **Einstellungen → Persönliches** aus Strasse, PLZ und Ort über das
+Die Koordinaten stammen aus der privaten Adresse: Sobald Strasse und PLZ oder
+Ort eingetragen sind, sucht AutoApplication sie unter
+**Einstellungen → Persönliches** über das
 amtliche Schweizer Geoportal und trägt sie ein, wenn sie beim Öffnen der
 Einstellungen oder beim Speichern noch fehlen oder wenn die Adresse geändert
 wurde. Das Speichern wartet nicht auf die Antwort; die neuen Koordinaten werden
-nachgetragen, sobald sie da sind. Ähnliche Treffer, etwa eine
+nachgetragen, sobald sie da sind. PLZ und Ortschaft ergänzen sich beim
+Verlassen des jeweiligen Feldes: Zu einer PLZ wird der Ort eingetragen, und zu
+Strasse und Ort sucht das Programm die PLZ. Passen mehrere PLZ, erscheint ein
+Auswahlfenster; **OK** übernimmt die gewählte. Ähnliche Treffer, etwa eine
 andere Strasse, werden nicht übernommen; der Hinweis unter der Adresse nennt
 die gefundene Adresse oder dass nichts gefunden wurde.
 
