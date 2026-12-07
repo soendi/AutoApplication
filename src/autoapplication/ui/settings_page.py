@@ -144,7 +144,8 @@ class SettingsPage(QWidget):
         personal = self._tab("Persönliches")
         ostjob = self._tab("Ostjob")
         mail_tab = self._tab("E-Mail und Anhänge (Unterlagen)")
-        automation_tab = self._tab("KI & Automatisierung")
+        # «&&» zeigt einen einzelnen «&» an; sonst deutet Qt ihn als Tastenkürzel.
+        automation_tab = self._tab("KI && Automatisierung")
 
         # ------------------------------------------------------------------
         person = QGroupBox("Person")
@@ -726,14 +727,28 @@ class SettingsPage(QWidget):
         self.follow_up_days.setRange(1, 90)
         self.follow_up_days.setSuffix(" Tage")
         self.notify_desktop = QCheckBox("Hinweise als Windows-Benachrichtigung")
+        self.auto_prepare = QCheckBox(
+            "Bewerbungen automatisch vorbereiten für neue passende Stellen"
+        )
+        self.auto_prepare.toggled.connect(self._confirm_auto_prepare)
         for label, field in (
             ("Täglicher Lauf um", self.daily_time),
             ("", self.auto_on_start),
             ("", self.check_replies),
             ("Nachfrage ohne Antwort nach", self.follow_up_days),
             ("", self.notify_desktop),
+            ("", self.auto_prepare),
         ):
             automation_form.addRow(label, field)
+        auto_prepare_hint = QLabel(
+            "Ist die Option an, legt AutoApplication für jede neue passende "
+            "Stelle eine Bewerbung mit E-Mail-Entwurf in den Entwürfen ab. "
+            "Jobvermittler und Stellen mit Online-Bewerbungsformular werden "
+            "übersprungen. Die Entwürfe sind vor dem Senden zu prüfen."
+        )
+        auto_prepare_hint.setWordWrap(True)
+        auto_prepare_hint.setObjectName("Hint")
+        automation_form.addRow("", auto_prepare_hint)
         automation_tab.addWidget(automation)
 
         save_row = QHBoxLayout()
@@ -1293,6 +1308,10 @@ class SettingsPage(QWidget):
         self.check_replies.setChecked(settings.flag("automation.check_replies", True))
         self.follow_up_days.setValue(int(settings.number("automation.follow_up_days", 14)))
         self.notify_desktop.setChecked(settings.flag("automation.notify_desktop", True))
+        # Beim Laden nicht nachfragen: Die Bestätigung gilt beim Einschalten.
+        self.auto_prepare.blockSignals(True)
+        self.auto_prepare.setChecked(settings.flag("automation.auto_prepare", False))
+        self.auto_prepare.blockSignals(False)
         self._refresh_outlook_status()
         self._refresh_imap_status()
 
@@ -1398,6 +1417,7 @@ class SettingsPage(QWidget):
         settings.set("automation.check_replies", self.check_replies.isChecked())
         settings.set("automation.follow_up_days", self.follow_up_days.value())
         settings.set("automation.notify_desktop", self.notify_desktop.isChecked())
+        settings.set("automation.auto_prepare", self.auto_prepare.isChecked())
         settings.save()
         address_key = self._address_key_now()
         has_coordinates = bool(
@@ -1648,6 +1668,37 @@ class SettingsPage(QWidget):
         self.ai_status.setObjectName("Ok" if ok else "Hint")
         self.ai_status.style().unpolish(self.ai_status)
         self.ai_status.style().polish(self.ai_status)
+
+    AUTO_PREPARE_WARNING = (
+        "ACHTUNG: Diese Einstellung erstellt für jede neue passende Stelle "
+        "automatisch eine Bewerbung und speichert sie in den Entwürfen. Du "
+        "musst die Entwürfe manuell kontrollieren, es könnten falsch "
+        "gefundene Namen, E-Mail-Adresse, etc. verwendet werden. E-Mails an "
+        "Jobvermittler oder auf Stellen, bei denen ein Online "
+        "Bewerbungsformular entdeckt wurde, werden nicht erstellt."
+    )
+
+    def _confirm_auto_prepare(self, checked: bool) -> None:
+        """Einschalten nur nach ausdrücklicher Bestätigung des Hinweises."""
+        if not checked:
+            return
+        box = QMessageBox(self)
+        box.setIcon(QMessageBox.Icon.Warning)
+        box.setWindowTitle("Bewerbungen automatisch vorbereiten")
+        box.setText("Automatik einschalten?")
+        box.setInformativeText(self.AUTO_PREPARE_WARNING)
+        accept = box.addButton(
+            "Verstanden und einschalten", QMessageBox.ButtonRole.AcceptRole
+        )
+        cancel = box.addButton("Abbrechen", QMessageBox.ButtonRole.RejectRole)
+        box.setEscapeButton(cancel)
+        box.exec()
+        if box.clickedButton() is accept:
+            return
+        # Abgelehnt: Die Option bleibt aus, ohne erneut nachzufragen.
+        self.auto_prepare.blockSignals(True)
+        self.auto_prepare.setChecked(False)
+        self.auto_prepare.blockSignals(False)
 
     def _refresh_outlook_status(self) -> None:
         try:

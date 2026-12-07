@@ -1,4 +1,4 @@
-# AutoApplication 1.0.85
+# AutoApplication 1.0.86
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -228,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.85-Setup.exe` von der
+`AutoApplication-1.0.86-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -536,11 +536,23 @@ Platzhalter in Betreff und Text:
   Antworten auswerten. Neue Antworten erscheinen so ohne Zutun, solange
   AutoApplication läuft.
 - **Täglicher Lauf** zur eingestellten Uhrzeit: Stellen suchen, Versand
-  prüfen, Antworten auswerten. Entwürfe und Nachfragen entstehen nur auf Klick.
+  prüfen, Antworten auswerten. Entwürfe und Nachfragen entstehen auf Klick –
+  ausser die Automatik unten ist eingeschaltet.
+- **Bewerbungen automatisch vorbereiten** (optional): Für jede neue passende
+  Stelle legt AutoApplication eine Bewerbung samt E-Mail-Entwurf in den
+  Entwürfen ab. Beim Einschalten erscheint ein Hinweis, der ausdrücklich
+  bestätigt werden muss; die Entwürfe sind vor dem Senden zu prüfen.
+  Jobvermittler und Stellen mit erkanntem Online-Bewerbungsformular werden
+  übersprungen.
 - **Beim Start** läuft der Tageslauf einmal, wenn er heute noch nicht lief.
 - **Postfach prüfen** und **Nachfragen vorbereiten** gehen auch von Hand. Die
   Statusleiste nennt dabei die Schritte: «Prüfe gesendete E-Mails …», «Prüfe
-  Entwürfe …» und «Prüfe Posteingang …».
+  Entwürfe …» und «Prüfe Posteingang …». Wurde ein Entwurf gelöscht und liegt
+  die Mail auch nicht in «Gesendet», verschwindet beim nächsten Abruf die
+  zugehörige Bewerbung; die Stelle steht dann wieder zum manuellen Bewerben
+  bereit. Liegt die Mail in «Gesendet», gilt die Bewerbung als verschickt und
+  wird danach nie mehr automatisch gelöscht – auch wenn sie wegen des
+  begrenzten Abrufs nicht mehr unter den neuesten Mails steht.
 - **Countdown in der Statusleiste.** In der Mitte steht, wann der nächste
   Postfach-Abruf ansteht («Postfach-Abruf in 3 Min.»); der Mauszeiger nennt
   den Takt. Ist die E-Mail-Anbindung nicht eingerichtet, bleibt die Anzeige

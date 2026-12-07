@@ -754,6 +754,19 @@ def _digest_transport(person: str, email: str = "hr@firma.ch"):
     return send
 
 
+def test_job_digest_keeps_the_full_job_title(tmp_path) -> None:
+    job = _job()
+    job.title = "Sachbearbeiter Innendienst mit Französischkenntnissen 100%"
+    # Das Modell antwortet absichtlich nur mit der kurzen Berufsbezeichnung.
+    client = AiClient(_settings(tmp_path), transport=_digest_transport(""))
+
+    digest = client.job_digest(job)
+
+    assert digest.title == (
+        "Sachbearbeiter Innendienst mit Französischkenntnissen 100%"
+    )
+
+
 def test_job_digest_titles_name_from_the_lists(tmp_path) -> None:
     client = AiClient(_settings(tmp_path), transport=_digest_transport("Steven Müller"))
     digest = client.job_digest(_job())

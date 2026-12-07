@@ -1,3 +1,32 @@
+## AutoApplication 1.0.86
+
+### Neu
+
+- **Bewerbungen automatisch vorbereiten.** Unter **Einstellungen → KI &
+  Automatisierung** lässt sich die Automatik für neue passende Stellen
+  einschalten. Beim Einschalten erscheint ein Hinweis, der ausdrücklich
+  bestätigt werden muss. Danach legt AutoApplication für jede neue passende
+  Stelle eine Bewerbung samt E-Mail-Entwurf in den Entwürfen ab – ohne
+  Vorschau oder Rückfrage. Stellen bei Jobvermittlern und Stellen mit
+  erkanntem Online-Bewerbungsformular werden übersprungen; die Entwürfe sind
+  vor dem Senden zu prüfen.
+
+### Verbessert
+
+- **Vollständiger Jobtitel.** Der Titel wird nicht mehr auf die blosse
+  Berufsbezeichnung gekürzt. Zusätze wie «mit Französischkenntnissen 100%»
+  bleiben erhalten – auch bei bereits gespeicherten Stellen.
+- **Reiter richtig benannt.** Der Reiter heisst sichtbar «KI &
+  Automatisierung».
+
+### Behoben
+
+- **Gelöschte Entwürfe.** Fehlt der Entwurf im Postfach und liegt die Mail
+  auch nicht in «Gesendet», wird die Bewerbung entfernt und die Stelle steht
+  wieder zum manuellen Bewerben bereit. Wurde die Bewerbung einmal in
+  «Gesendet» gefunden, wird sie nie mehr automatisch gelöscht – auch wenn die
+  Mail wegen des begrenzten Abrufs nicht mehr unter den neuesten Mails steht.
+
 ## AutoApplication 1.0.85
 
 ### Neu

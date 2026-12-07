@@ -71,6 +71,7 @@ from .templates import (
 from .text import (
     application_email,
     clean_email,
+    clean_job_title,
     contact_name,
     contact_person,
     contact_person_by_name,
@@ -1837,6 +1838,75 @@ class Pipeline:
         )
         return f"Im Anhang finden Sie {listed}."
 
+    def auto_prepare_enabled(self) -> bool:
+        """Sollen neue passende Stellen ohne Klick vorbereitet werden?"""
+        return self.settings.flag("automation.auto_prepare", False)
+
+    def _auto_prepare_jobs(
+        self, job_ids: list[str], summary: RunSummary
+    ) -> None:
+        """Fuer neue passende Stellen Bewerbung und Mail-Entwurf anlegen.
+
+        Nur wenn die Automatik eingeschaltet ist. Jobvermittler und Stellen
+        mit erkanntem Online-Bewerbungsformular bleiben aussen vor; ohne
+        E-Mail-Adresse oder Mailkonto entsteht nichts. Fehler bei einer Stelle
+        halten die uebrigen nicht auf - sie landen im Laufbericht.
+        """
+        if not job_ids or not self.auto_prepare_enabled():
+            return
+        if not self.outlook_ready():
+            self.store.log(
+                "hinweis",
+                "Automatik: Kein Mailkonto eingerichtet – es entstehen keine "
+                "Entwürfe.",
+            )
+            return
+        for job_id in job_ids:
+            row = self.store.get_job(job_id)
+            if row is None:
+                continue
+            job = Job.from_row(row)
+            if self.store.application_by_job(job.id) is not None:
+                continue
+            if job.has_form:
+                self.store.log(
+                    "hinweis",
+                    f"Automatik übersprungen (Online-Bewerbungsformular): "
+                    f"{job.title} bei {job.company}",
+                )
+                continue
+            if self._broker_company(job):
+                self.store.log(
+                    "hinweis",
+                    f"Automatik übersprungen (Jobvermittler): "
+                    f"{job.title} bei {job.company}",
+                )
+                continue
+            if not job.contact_address().strip():
+                self.store.log(
+                    "hinweis",
+                    f"Automatik übersprungen (keine E-Mail-Adresse): "
+                    f"{job.title} bei {job.company}",
+                )
+                continue
+            try:
+                self.create_draft(job.id)
+            except Exception as exc:  # noqa: BLE001 - naechste Stelle weiter
+                summary.errors.append(
+                    f"Automatik: Bewerbung für {job.company} nicht erstellt: {exc}"
+                )
+                self.store.log(
+                    "fehler",
+                    f"Automatik: Bewerbung für {job.title} bei {job.company} "
+                    f"nicht erstellt: {exc}",
+                )
+                continue
+            summary.drafts += 1
+            self.store.log(
+                "bewerbung",
+                f"Automatisch vorbereitet: {job.title} bei {job.company}",
+            )
+
     def _broker_company(self, job: Job) -> bool:
         """Steht der Empfaenger in der Liste der Jobvermittler?"""
         name = normalize(job.company or "")
@@ -2039,6 +2109,7 @@ class Pipeline:
             return summary
 
         summary.found = len(jobs)
+        new_matching: list[str] = []
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
         min_percent = int(self.settings.number("matching.min_percent", 50))
         # Die Formularpruefung kostet hoechstens eine Seite je Stelle. Sie
@@ -2073,13 +2144,24 @@ class Pipeline:
                 )
             else:
                 stored_job = Job.from_row(known)
+                # Der Titel kommt bei jeder Abfrage vollständig aus der
+                # Anzeige. Frühere Fassungen hatten ihn auf die blosse
+                # Berufsbezeichnung gekürzt; Zusätze wie Pensum oder
+                # Sprachkenntnisse gehen so nicht verloren.
+                fresh_title = (
+                    clean_job_title(job.title)
+                    if job.title and job.title != "Ohne Titel"
+                    else ""
+                )
                 job = replace(
                     job,
-                    title=stored_job.title or job.title,
+                    title=fresh_title or stored_job.title or job.title,
                     description=stored_job.description or job.description,
                     contact_email=stored_job.contact_email or job.contact_email,
                     contact_name=stored_job.contact_name or job.contact_name,
                 )
+                if job.title != stored_job.title:
+                    self.store.update_job(job.id, title=job.title)
                 digest = local_digest(job)
 
             # Adresse, E-Mail und Ansprechperson gleich mitnehmen, damit der
@@ -2110,6 +2192,8 @@ class Pipeline:
             # Entwuerfe entstehen nur noch auf Klick in der Stellenliste,
             # damit zuerst die gefundenen Stellen geprueft werden koennen.
             self.store.update_job(job.id, status=status)
+            if is_new and status == "passend":
+                new_matching.append(job.id)
             self.store.log(
                 "stelle",
                 f"{label}: {job.title} bei {job.company} ({detail})",
@@ -2121,6 +2205,8 @@ class Pipeline:
                     "Neue passende Stelle",
                     f"{job.company}: {job.title} – unter Stellen ansehen.",
                 )
+
+        self._auto_prepare_jobs(new_matching, summary)
 
         # Aeltere Datensaetze mit Luecken ebenfalls nachziehen; im normalen
         # Lauf begrenzt, damit er nicht an vielen fremden Seiten haengt.
@@ -2786,9 +2872,12 @@ class Pipeline:
     def check_drafts(self, report: Callable[[str], None] | None = None) -> int:
         """Versand prüfen: nur eine Mail im Ordner «Gesendet» zählt.
 
-        Gelesen werden die letzten 100 Mails aus «Gesendet». Fehlt der Entwurf,
-        ohne dass die Mail dort auftaucht, bleibt die Bewerbung ein Entwurf.
-        ``report`` meldet die Schritte an die Statusleiste.
+        Gelesen werden die letzten 100 Mails aus «Gesendet». Fehlt der Entwurf
+        zugleich im Postfach, wurde er gelöscht: Die Bewerbung wird entfernt und
+        die Stelle ist wieder für einen neuen Entwurf frei. Meldet nur der
+        «Gesendet»-Ordner nichts oder ist die Prüfung nicht möglich, bleibt die
+        Bewerbung ein Entwurf. ``report`` meldet die Schritte an die
+        Statusleiste.
         """
         if not self.outlook_ready():
             return 0
@@ -2819,6 +2908,22 @@ class Pipeline:
                 continue
             message = self._sent_entry(application, sent)
             if message is None:
+                # Der Entwurf kann im Postfach gelöscht worden sein. Dann gibt
+                # es keinen Versand zu erkennen: Die Bewerbung verschwindet,
+                # damit die Stelle wieder von Hand bewerbbar ist. Einmal als
+                # gesendet erkannt, bleibt sie aber immer stehen - auch wenn
+                # die Mail wegen des begrenzten Sent-Abrufs nicht mehr in der
+                # Liste auftaucht.
+                if not self._has_sent_evidence(application) and self._draft_was_deleted(
+                    client, str(application.get("draft_id") or "")
+                ):
+                    self.delete_application(int(application["id"]))
+                    self.store.log(
+                        "bewerbung",
+                        f"Entwurf im Postfach fehlt – Stelle wieder frei: "
+                        f"{application.get('company') or ''} "
+                        f"({application.get('title') or ''})",
+                    )
                 continue
             sent_at = str(message.get("sentDateTime") or "")
             self.store.update_application(
@@ -2841,6 +2946,37 @@ class Pipeline:
             count += 1
         count += self._check_follow_up_drafts(sent)
         return count
+
+    @staticmethod
+    def _has_sent_evidence(application: dict[str, Any]) -> bool:
+        """Wurde diese Bewerbung schon einmal als gesendet erkannt?"""
+        if str(application.get("status") or "") != STATUS_ENTWURF:
+            return True
+        return bool(
+            str(application.get("sent_at") or "").strip()
+            or str(application.get("internet_message_id") or "").strip()
+            or str(application.get("follow_up_sent_at") or "").strip()
+        )
+
+    def _draft_was_deleted(self, client: Any, draft_id: str) -> bool:
+        """Ist der Entwurf sicher nicht mehr im Postfach?
+
+        Ohne ``draft_exists`` oder bei einem Fehler bleibt die Bewerbung
+        stehen - ein kurzer Netzfehler darf sie nicht entfernen.
+        """
+        if not draft_id:
+            return False
+        check = getattr(client, "draft_exists", None)
+        if not callable(check):
+            return False
+        try:
+            return not bool(check(draft_id))
+        except (OutlookError, ImapError) as exc:
+            self.store.log("fehler", f"Entwurfsprüfung: {exc}")
+            return False
+        except Exception as exc:  # noqa: BLE001 - im Zweifel nichts löschen
+            log.warning("Entwurfsprüfung fehlgeschlagen: %s", exc)
+            return False
 
     def _sent_messages(self, client: Any) -> list[dict[str, Any]] | None:
         """Die letzten Mails aus «Gesendet»; ``None`` ohne Sammelabruf."""

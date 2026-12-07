@@ -20,10 +20,13 @@ INBOX = b'(\\HasNoChildren) "/" "INBOX"'
 class FakeImap:
     """Minimaler IMAP-Ersatz fuer Anmeldung, Ordner, Suche und Fetch."""
 
-    def __init__(self, password: str = "apppasswort", inbox=None, sent=None) -> None:
+    def __init__(
+        self, password: str = "apppasswort", inbox=None, sent=None, drafts=None
+    ) -> None:
         self.password = password
         self.inbox = list(inbox or [])
         self.sent = list(sent or [])
+        self.drafts = list(drafts or [])
         self.selected = b""
         self.appended: list[tuple[bytes, bytes, bytes]] = []
         self.searches: list[tuple[bytes, ...]] = []
@@ -51,6 +54,9 @@ class FakeImap:
         self.searches.append(criteria)
         if self.selected == b"[Gmail]/Sent Mail":
             return "OK", [b"1"] if self.sent else [b""]
+        if self.selected == b"[Gmail]/Drafts":
+            token = criteria[-1] if criteria else ""
+            return "OK", [b"1"] if token in self.drafts else [b""]
         numbers = b" ".join(str(i + 1).encode() for i in range(len(self.inbox)))
         return "OK", [numbers]
 
@@ -124,6 +130,16 @@ def test_folders_are_found_by_attribute() -> None:
     with client._imap() as connection:
         assert client._folder(connection, b"\\Drafts") == b"[Gmail]/Drafts"
         assert client._folder(connection, b"\\Sent") == b"[Gmail]/Sent Mail"
+
+
+def test_draft_exists_searches_the_drafts_folder() -> None:
+    fake = FakeImap(drafts=["abc"])
+    client = _client(fake)
+
+    assert client.draft_exists("abc") is True
+    assert client.draft_exists("weg") is False
+    assert ("HEADER", "X-AutoApplication-ID", "abc") in fake.searches
+    assert ("HEADER", "X-AutoApplication-ID", "weg") in fake.searches
 
 
 def test_create_draft_appends_message_with_attachment(tmp_path) -> None:

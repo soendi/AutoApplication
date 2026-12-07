@@ -604,9 +604,11 @@ class AiClient:
             "Vornamen ab, wenn er eindeutig männlich oder weiblich ist (Sandra "
             "-> Frau, Michael -> Herr). Bei unklaren, mehrdeutigen oder "
             "fehlenden Vornamen bleibt ansprechperson leer - raten Sie dort nie. "
-            "Der Titel ist die reine Berufsbezeichnung in der maennlichen Form, "
-            "ohne (m/w/d), (gn*), (all genders) und ohne Nummern oder IDs des "
-            "Anbieters. Die Beschreibung enthaelt nur Angaben zur Stelle "
+            "Der Titel wird vollstaendig aus dem Feld «Titel» uebernommen und "
+            "nicht gekuerzt: Zusaetze wie Pensum, Sprachkenntnisse, Schicht oder "
+            "Standort bleiben stehen. Nur Gendermarken wie (m/w/d), (gn*) oder "
+            "(all genders) und Nummern oder IDs des Anbieters entfallen. Die "
+            "Beschreibung enthaelt nur Angaben zur Stelle "
             "(Aufgaben, Anforderungen, Pensum, Ort, Ansprechperson) - keine "
             "Gendermarken, keine Inserats- oder Referenznummern, keine "
             "Werbetexte. kontakt_email ist die Bewerbungsadresse oder leer."
@@ -620,7 +622,10 @@ class AiClient:
         )
         try:
             data = _json_object(self._chat(system, content, temperature=0.0))
-            title = clean_job_title(str(data.get("titel") or "")) or local.title
+            # Der Titel kommt ungekuerzt aus der Anzeige. Die KI kuerzt ihn
+            # sonst auf die Berufsbezeichnung und verliert Pensum oder
+            # Sprachkenntnisse, die fuer die Stelle massgebend sind.
+            title = local.title
             description = (
                 clean_job_text(str(data.get("beschreibung") or "")) or local.description
             )

@@ -369,6 +369,28 @@ class OutlookClient:
     def profile(self) -> dict[str, Any]:
         return self._call("GET", "/me", params={"$select": "displayName,mail,userPrincipalName"})
 
+    def draft_exists(self, draft_id: str) -> bool:
+        """Steht der Entwurf noch im Entwurfsordner?
+
+        Der Pfad über den Ordner zählt: Eine gelöschte oder bereits gesendete
+        Mail liegt nicht mehr in «Entwürfe» und liefert 404.
+        """
+        target = (draft_id or "").strip()
+        if not target:
+            return False
+        url = (
+            f"{GRAPH}/me/mailFolders/drafts/messages/"
+            f"{urllib.parse.quote(target, safe='')}?$select=id"
+        )
+        headers = dict(JSON_HEADERS)
+        headers["Authorization"] = f"Bearer {self.auth.token()}"
+        status, body = self.request("GET", url, data=None, headers=headers)
+        if status == 404:
+            return False
+        if status >= 400:
+            raise OutlookError(_error_text(body) or f"Graph-Fehler {status}.")
+        return True
+
     def draft_link(self, draft_id: str) -> str:
         return self._call(
             "GET", f"/me/messages/{draft_id}", params={"$select": "webLink"}

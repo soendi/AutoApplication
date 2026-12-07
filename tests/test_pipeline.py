@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from autoapplication.core.pipeline import (
     DraftFailedError,
     DuplicateApplicationError,
     Pipeline,
+    RunSummary,
     due_label,
     follow_up_due,
 )
@@ -138,6 +140,9 @@ class FakeOutlook:
             "webLink": "https://outlook.test/draft",
         }
 
+    def draft_exists(self, draft_id: str) -> bool:
+        return any(draft.get("id") == draft_id for draft in self.drafts)
+
     def sent_recent(self, limit: int = 100):
         self.sent_limit = limit
         return list(self.sent_messages)
@@ -220,6 +225,80 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert applications[0]["template_id"] == "spedition"
     assert applications[0]["status"] == "entwurf"
     assert store.get_job("ostjob:1")["status"] == "beworben"
+
+
+def test_search_restores_a_truncated_stored_title(tmp_path) -> None:
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    pipeline.run_search()
+    # So lag der Titel in der Ablage, nachdem die KI ihn gekürzt hatte.
+    store.update_job(MATCHING.id, title="Speditionskaufmann")
+
+    pipeline.run_search()
+
+    assert store.get_job(MATCHING.id)["title"] == MATCHING.title
+
+
+def test_auto_prepare_creates_draft_for_new_matching_job(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("automation.auto_prepare", True)
+
+    summary = pipeline.run_search(
+        datetime(2026, 11, 18, 7, 30, tzinfo=timezone.utc)
+    )
+
+    assert summary.matched == 1
+    assert summary.drafts == 1
+    assert len(outlook.drafts) == 1
+    assert outlook.drafts[0]["to"] == "bewerbung@muster-logistik.ch"
+    applications = store.list_applications()
+    assert len(applications) == 1
+    assert applications[0]["job_id"] == MATCHING.id
+    assert applications[0]["status"] == "entwurf"
+    assert store.get_job(MATCHING.id)["status"] == "beworben"
+
+
+def test_auto_prepare_skips_job_brokers(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("automation.auto_prepare", True)
+    settings.set("search.job_brokers", ["Muster Logistik AG"])
+
+    summary = pipeline.run_search()
+
+    assert summary.matched == 1
+    assert summary.drafts == 0
+    assert outlook.drafts == []
+    assert store.list_applications() == []
+
+
+def test_auto_prepare_skips_jobs_with_online_form(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("automation.auto_prepare", True)
+    store.upsert_job(MATCHING, now="2026-11-18T08:00:00")
+    store.update_job(MATCHING.id, has_form=1, form_checked=1, status="passend")
+
+    pipeline._auto_prepare_jobs([MATCHING.id], RunSummary())
+
+    assert outlook.drafts == []
+    assert store.list_applications() == []
+
+
+def test_auto_prepare_needs_an_email_address(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("automation.auto_prepare", True)
+    job = replace(
+        MATCHING,
+        id="ostjob:9",
+        source_id="9",
+        contact_email="",
+        description="Disposition und Zoll",
+    )
+    store.upsert_job(job, now="2026-11-18T08:00:00")
+    store.update_job(job.id, status="passend")
+
+    pipeline._auto_prepare_jobs([job.id], RunSummary())
+
+    assert outlook.drafts == []
+    assert store.list_applications() == []
 
 
 def test_old_general_status_becomes_ohne_passung(tmp_path) -> None:
@@ -869,7 +948,7 @@ def test_proofread_failure_keeps_the_text(tmp_path) -> None:
     assert pipeline.proofread("Hallo Welt") == "Hallo Welt"
 
 
-def test_vanished_draft_alone_is_not_sent(tmp_path) -> None:
+def test_vanished_draft_frees_the_job_again(tmp_path) -> None:
     pipeline, store, outlook, _ = _pipeline(tmp_path)
     pipeline.run_search()
     pipeline.prepare_application(MATCHING.id)
@@ -879,11 +958,43 @@ def test_vanished_draft_alone_is_not_sent(tmp_path) -> None:
         created_at=(datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(),
     )
     assert application["status"] == "entwurf"
-    # Der Entwurf verschwindet, liegt aber nicht in «Gesendet»: bleibt Entwurf.
+    # Der Entwurf wurde im Postfach gelöscht und liegt auch nicht in «Gesendet».
     outlook.drafts.clear()
     assert pipeline.check_drafts() == 0
-    assert store.get_application(application["id"])["status"] == "entwurf"
-    assert not any(event["message"].startswith("Bewerbung an") for event in store.events())
+    # Die Bewerbung verschwindet, die Stelle ist wieder frei für einen neuen
+    # Entwurf von Hand.
+    assert store.get_application(application["id"]) is None
+    assert store.application_by_job(MATCHING.id) is None
+    assert store.get_job(MATCHING.id)["status"] != "beworben"
+    events = [event["message"] for event in store.events()]
+    assert any("Entwurf im Postfach fehlt" in text for text in events)
+    assert pipeline.prepare_application(MATCHING.id) > 0
+    assert store.application_by_job(MATCHING.id) is not None
+
+
+def test_application_with_sent_evidence_is_never_deleted(tmp_path) -> None:
+    pipeline, store, outlook, _ = _pipeline(tmp_path, jobs=[])
+    store.upsert_job(MATCHING)
+    application_id = store.add_application(
+        MATCHING.id,
+        "spedition",
+        "Betreff",
+        "Text",
+        status="entwurf",
+        created_at=(datetime.now(timezone.utc) - timedelta(days=30)).isoformat(),
+        tracking="AA-1234-5678-9012",
+    )
+    # Einmal als gesendet erkannt: auch wenn der Entwurf fehlt und die Mail
+    # ausserhalb des Sent-Abrufs liegt, bleibt die Bewerbung bestehen.
+    store.update_application(
+        application_id,
+        sent_at="2026-01-01T08:00:00+00:00",
+        internet_message_id="<alt@example.test>",
+    )
+
+    assert pipeline.check_drafts() == 0
+    assert store.get_application(application_id) is not None
+    assert store.application_by_job(MATCHING.id) is not None
 
 
 def test_sent_folder_marks_application_sent(tmp_path) -> None:

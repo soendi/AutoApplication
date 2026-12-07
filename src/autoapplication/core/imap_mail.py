@@ -311,6 +311,26 @@ class GmailImapClient:
 
         return {"id": token, "conversationId": token, "webLink": "", "subject": subject}
 
+    def draft_exists(self, draft_id: str) -> bool:
+        """Steht der Entwurf noch im Entwurfsordner?"""
+        token = (draft_id or "").strip()
+        if not token:
+            return False
+        with self._imap() as connection:
+            drafts = self._folder(connection, b"\\Drafts")
+            status, _ = connection.select(drafts, readonly=True)
+            if status != "OK":
+                raise ImapError("Der Entwurfsordner liess sich nicht öffnen.")
+            try:
+                status, data = connection.search(
+                    None, "HEADER", "X-AutoApplication-ID", token
+                )
+            except Exception as exc:  # noqa: BLE001 - Fehler verständlich machen
+                raise ImapError(f"Entwürfe nicht durchsuchbar: {exc}") from exc
+            if status != "OK":
+                raise ImapError("Gmail hat die Entwurfssuche nicht beantwortet.")
+            return bool((data or [b""])[0].split())
+
     # ------------------------------------------------------------------
     def sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
         """Die letzten Mails aus dem Ordner Gesendet (hoechstens ``limit``).

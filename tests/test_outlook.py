@@ -156,6 +156,23 @@ def test_inbox_since() -> None:
     assert request.calls[0]["headers"]["Authorization"] == "Bearer token"
 
 
+def test_draft_exists_reads_the_message_and_handles_404() -> None:
+    request = FakeRequest(
+        [
+            (200, {"id": "m1"}),
+            (404, {"error": {"code": "ErrorItemNotFound"}}),
+        ]
+    )
+    client = OutlookClient(_auth_with_token(), request=request)
+
+    assert client.draft_exists("m1") is True
+    assert client.draft_exists("weg") is False
+    # Der Ordnerpfad zählt: eine gesendete oder gelöschte Mail ist kein Entwurf.
+    assert "/me/mailFolders/drafts/messages/m1" in urllib.parse.unquote_plus(
+        request.calls[0]["url"]
+    )
+
+
 def test_graph_error_becomes_outlook_error() -> None:
     request = FakeRequest(
         [(401, {"error": {"code": "InvalidAuthenticationToken", "message": "Token abgelaufen"}})]
