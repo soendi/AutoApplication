@@ -1,3 +1,22 @@
+## AutoApplication 1.0.88
+
+### Neu
+
+- **Begründung der Briefvorlage.** Der Mauszeiger über der Spalte
+  **Briefvorlage** nennt jetzt die Stichworte, die für die gewählte Vorlage
+  gesprochen haben – zum Beispiel «Stichworte: Disposition, Zoll». Status und
+  interne Vorlagen-Kennung stehen dort nicht mehr.
+
+### Verbessert
+
+- **Getrennte Tooltips.** Über der Zahl der **Interessen** stehen nur noch die
+  passenden Interessen-Stichworte, über der Zahl der **Fähigkeiten** nur noch
+  die passenden Fähigkeiten-Stichworte. Die frühere Vorlagen-Information im
+  Interessen-Tooltip ist entfernt.
+- **Trefferquote übersichtlich erklärt.** Der Mauszeiger über der Prozentzahl
+  zeigt «Interessen: x von y (Stichworte)» und «Fähigkeiten: x von y
+  (Stichworte)». Die passenden Wörter stehen bei ihren eigenen Spalten.
+
 ## AutoApplication 1.0.87
 
 ### Neu

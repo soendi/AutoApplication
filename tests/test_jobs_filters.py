@@ -228,9 +228,18 @@ def test_ohne_passung_is_labelled_nicht_passend(app, tmp_path) -> None:
     labels = [page.status.itemText(i) for i in range(page.status.count())]
     assert not [text for text in labels if text.startswith("Ohne Passung")]
     assert [text for text in labels if text.startswith("Nicht passend")]
-    # Auch der Tooltip der Briefvorlage nennt den Status so.
+    # Der Tooltip der Briefvorlage nennt nur die Stichworte, den Status nicht.
     cell = page.table.item(0, COLUMNS.index("Briefvorlage"))
-    assert cell is not None and "Status: Nicht passend" in cell.toolTip()
+    assert cell is not None and cell.toolTip().startswith("Stichworte: ")
+    assert "Status:" not in cell.toolTip()
+    interest_cell = page.table.item(0, COLUMNS.index("Interessen"))
+    assert interest_cell is not None
+    assert interest_cell.toolTip() == "Interessen in der Anzeige: Zoll"
+    assert "Vorlage" not in interest_cell.toolTip()
+    fit_cell = page.table.item(0, COLUMNS.index("Treffer"))
+    assert fit_cell is not None
+    assert "Interessen: 1 von 1 (Stichworte)" in fit_cell.toolTip()
+    assert "Fähigkeiten: 0 von 0 (Stichworte)" in fit_cell.toolTip()
 
 
 def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:

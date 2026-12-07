@@ -32,9 +32,8 @@ from ..core.matching import (
 )
 from ..core.models import Job
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
-from ..core.templates import choose_template, load_templates
+from ..core.templates import choose_template, load_templates, score_template
 from ..core.text import format_date, normalize
-from .theme import FIT_LABELS, fit_level
 
 STATUS_LABELS = {
     "neu": "Neu",
@@ -182,25 +181,45 @@ DEFAULT_WIDTHS = {
 }
 
 
+def briefvorlage_detail(
+    job: dict[str, Any],
+    templates: list[Any],
+    names: dict[str, str],
+    min_score: int = 2,
+) -> tuple[str, list[str]]:
+    """Name der Briefvorlage und die Stichworte, die fuer sie sprachen.
+
+    Alte Zeilen tragen keine gespeicherte Vorlage. Fuer sie wird die Vorlage
+    genannt, die jetzt fuer das Anschreiben gewaehlt wuerde; gespeicherte
+    Stichworte zaehlen dabei mit.
+    """
+    row = Job.from_row(job)
+    stored = (names or {}).get(str(job.get("template_id") or ""), "")
+    if stored:
+        template = next(
+            (
+                item
+                for item in templates
+                if str(getattr(item, "id", "")) == str(job.get("template_id") or "")
+            ),
+            None,
+        )
+        if template is None:
+            return stored, []
+        _score, matches = score_template(template, row, [])
+        return stored, matches
+    template, _score, matches = choose_template(templates, row, [], min_score)
+    return (template.name if template is not None else ""), matches
+
+
 def briefvorlage_name(
     job: dict[str, Any],
     templates: list[Any],
     names: dict[str, str],
     min_score: int = 2,
 ) -> str:
-    """Name der Briefvorlage einer Zeile - nie ein Status wie «Passend».
-
-    Alte Zeilen tragen keine gespeicherte Vorlage. Fuer sie wird die Vorlage
-    genannt, die jetzt fuer das Anschreiben gewaehlt wuerde; gespeicherte
-    Stichworte zaehlen dabei mit.
-    """
-    stored = (names or {}).get(str(job.get("template_id") or ""), "")
-    if stored:
-        return stored
-    template, _score, _matches = choose_template(
-        templates, Job.from_row(job), [], min_score
-    )
-    return template.name if template is not None else ""
+    """Name der Briefvorlage einer Zeile - nie ein Status wie «Passend»."""
+    return briefvorlage_detail(job, templates, names, min_score)[0]
 
 
 def _sort_value(
@@ -656,7 +675,6 @@ class JobsPage(QWidget):
             skill_hits,
             skill_total,
         ) in enumerate(decorated):
-            level = fit_level(int(job.get("score") or 0), min_score)
             check = QTableWidgetItem("")
             check.setFlags(
                 Qt.ItemFlag.ItemIsEnabled
@@ -669,7 +687,9 @@ class JobsPage(QWidget):
             )
             check.setData(Qt.UserRole, job.get("id"))
             self.table.setItem(row, CHECK_COLUMN, check)
-            briefvorlage = briefvorlage_name(job, templates, names, min_score)
+            briefvorlage, vorlage_stichworte = briefvorlage_detail(
+                job, templates, names, min_score
+            )
             values = {
                 "F": "F" if job.get("has_form") else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
@@ -720,15 +740,10 @@ class JobsPage(QWidget):
                 elif header == "Interessen":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
-                        (
-                            "Interessen in der Anzeige: "
-                            + ", ".join(found_interests)
-                            if found_interests
-                            else "Kein Interesse aus dem Profil in der Anzeige"
-                        )
-                        + f"\n\nVorlage: {job.get('template_id') or '—'} "
-                        f"({FIT_LABELS[level]}, Schwelle {min_score})\n"
-                        f"Stichworte: {job.get('keywords') or ''}"
+                        "Interessen in der Anzeige: "
+                        + ", ".join(found_interests)
+                        if found_interests
+                        else "Kein Interesse aus dem Profil in der Anzeige"
                     )
                 elif header == "Fähigkeiten":
                     item.setTextAlignment(Qt.AlignCenter)
@@ -748,26 +763,17 @@ class JobsPage(QWidget):
                         )
                     else:
                         item.setToolTip(
-                            f"{percent} % Treffer: {interest_hits + skill_hits} "
-                            f"von {interest_total + skill_total} Stichworten.\n"
-                            f"Interessen: {interest_hits} von {interest_total}\n"
-                            f"Fähigkeiten: {skill_hits} von {skill_total}\n\n"
-                            "Jedes passende Stichwort zählt einzeln, auch "
-                            "Synonyme; jedes weitere erhöht die Quote.\n"
-                            "Interessen: "
-                            + (", ".join(found_interests) or "keine")
-                            + "\nFähigkeiten: "
-                            + (", ".join(found_skills) or "keine")
+                            f"{percent} % Treffer\n"
+                            f"Interessen: {interest_hits} von {interest_total} "
+                            "(Stichworte)\n"
+                            f"Fähigkeiten: {skill_hits} von {skill_total} "
+                            "(Stichworte)"
                         )
                 elif header == "Briefvorlage":
                     item.setToolTip(
-                        "Briefvorlage: "
-                        + (briefvorlage or "noch keine bestimmt")
-                        + "\nStatus: "
-                        + STATUS_LABELS.get(
-                            str(job.get("status") or ""),
-                            str(job.get("status") or ""),
-                        )
+                        "Stichworte: " + ", ".join(vorlage_stichworte)
+                        if vorlage_stichworte
+                        else "Keine passenden Stichworte"
                     )
                 if header in CENTERED:
                     item.setTextAlignment(Qt.AlignCenter)

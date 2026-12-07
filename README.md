@@ -1,4 +1,4 @@
-# AutoApplication 1.0.87
+# AutoApplication 1.0.88
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -124,19 +124,21 @@ Pensum, Weg, Interessen, Fähigkeiten, Treffer und Briefvorlage. Die Spalten
 **Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
 jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
 Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt in Prozent,
-wie viele dieser Stichworte insgesamt passen: 100 % heisst, dass jedes
+wie viele dieser Stichworte insgesamt passen; der Mauszeiger darüber nennt
+zusätzlich «Interessen: x von y (Stichworte)» und «Fähigkeiten: x von y
+(Stichworte)». 100 % heisst, dass jedes
 hinterlegte Stichwort vorkommt, 0 %, dass keines passt; ohne Einträge im
 Profil steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
 mehrere zur selben Wortgruppe gehören. Interessen und Fähigkeiten bilden
 zusammen den Nenner: Mehr passende Wörter ergeben immer eine höhere Quote.
 Dabei zählen auch verwandte Begriffe und Wortstämme – «Verkäufer» trifft
-«Verkauf», «Lieferung» trifft «Lieferant», «Lager» trifft «Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft
-«Sachbearbeitung». So genügen wenige Stichworte, statt jede Schreibweise
+«Verkauf», «Lieferung» trifft «Lieferant», «Lager» trifft
+«Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft «Sachbearbeitung». So genügen wenige Stichworte, statt jede Schreibweise
 einzeln aufzuzählen. Der höchste Prozentwert der Liste steht grün, der
 tiefste rot, dazwischen verläuft die Farbe über Gelb. Die Spalte
 **Briefvorlage** nennt die Vorlage, mit der das Anschreiben entstehen wird –
 zum Beispiel «Spedition und Logistik» oder «Allgemeine Bewerbung»; der
-Mauszeiger darüber nennt zusätzlich den Status. **Passend** heisst: Die Anzeige
+Mauszeiger darüber nennt die Stichworte, die für diese Vorlage sprachen. **Passend** heisst: Die Anzeige
 deckt Ihre Interessen und Fähigkeiten ab – ihre Trefferquote erreicht
 mindestens den Wert aus **Einstellungen → Bewerbungen → Mindestens
 Trefferquote** (Standard 50 %). Die Briefvorlage ist davon unabhängig; sie
@@ -232,7 +234,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.87-Setup.exe` von der
+`AutoApplication-1.0.88-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
