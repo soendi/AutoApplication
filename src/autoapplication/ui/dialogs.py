@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from .workers import Task
+from .workers import Task, wait_for_tasks
 
 
 class PlaceChoiceDialog(QDialog):
@@ -223,6 +223,9 @@ class DeviceLoginDialog(QDialog):
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
         self._timer.stop()
+        # Anmeldung und Abfrage laufen im Hintergrund: kurz warten, damit der
+        # Thread nicht mitten im Lauf zerstoert wird.
+        wait_for_tasks(self._tasks)
         super().closeEvent(event)
 
 

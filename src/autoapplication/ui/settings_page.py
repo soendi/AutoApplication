@@ -41,6 +41,8 @@ from ..core.documents import (
     resolve_letter_template,
     write_template_preview,
 )
+from ..core.cantons import canonical_cantons, resolve_cantons
+from ..core.geocode import GeocodeResult, address_text, geocode_address
 from ..core.imap_mail import GmailImapClient
 from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.text import werdegang_rows, werdegang_text
@@ -113,6 +115,14 @@ class SettingsPage(QWidget):
         # Ortsabfrage: der zuletzt gesuchte Text verhindert Doppelabfragen.
         self._ostjob = OstjobClient()
         self._place_term = ""
+        # Private Adresse: der zuletzt gesuchte Stand verhindert Doppelabfragen.
+        self._address_key: tuple[str, str, str] = ("", "", "")
+        # Adresse, deren Koordinaten nach dem Speichern noch nachgetragen werden.
+        self._persist_key: tuple[str, str, str] | None = None
+        # Laufende Anfragen je Adresse; True = Ergebnis nachtragen.
+        self._address_pending: dict[tuple[str, str, str], bool] = {}
+        # Adresse, zu der die aktuellen Koordinaten gehoeren.
+        self._coordinates_key: tuple[str, str, str] | None = None
 
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 10, 18, 12)
@@ -147,6 +157,13 @@ class SettingsPage(QWidget):
         self.email = QLineEdit()
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
+        # Aus der privaten Adresse werden die Koordinaten fuer die Suche
+        # geholt; der Hinweis nennt die gefundene Adresse.
+        self.address_hint = QLabel("")
+        self.address_hint.setObjectName("Hint")
+        self.address_hint.setWordWrap(True)
+        for field in (self.strasse, self.plz, self.wohnort):
+            field.editingFinished.connect(self._lookup_address)
         # Mehrzeilige Felder: Beschriftung links, drei Zeilen Text daneben;
         # Stichworte mit Komma getrennt.
         self.interessen = QPlainTextEdit()
@@ -280,6 +297,9 @@ class SettingsPage(QWidget):
                 person_form.addRow(caption, row)
             else:
                 person_form.addRow(label, row)
+            if field is self.wohnort:
+                # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
+                person_form.addRow("", self.address_hint)
             if field is self.verfuegbar or field is self.kern_faehigkeiten:
                 # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
                 # Person von den Stichworten, Kern-Faehigkeiten den Werdegang.
@@ -372,6 +392,10 @@ class SettingsPage(QWidget):
         self.workload_max.setSuffix(" %")
         self.cantons = QLineEdit()
         self.cantons.setPlaceholderText("z. B. St. Gallen, Appenzell Ausserrhoden")
+        self.cantons_hint = QLabel("")
+        self.cantons_hint.setObjectName("Hint")
+        self.cantons_hint.setWordWrap(True)
+        self.cantons.editingFinished.connect(self._check_cantons)
         self.exclude = QLineEdit()
         self.order = QComboBox()
         self.order.setEditable(True)
@@ -404,6 +428,8 @@ class SettingsPage(QWidget):
             ("Anzeigen höchstens alt", self.max_age),
         ):
             search_form.addRow(label, field)
+            if field is self.cantons:
+                search_form.addRow("", self.cantons_hint)
             if field is self.place_value:
                 # Der Hinweis zur Ortsabfrage steht direkt unter den Ortsfeldern.
                 search_form.addRow("", self.place_hint)
@@ -828,6 +854,154 @@ class SettingsPage(QWidget):
         if self.werdegang.rowCount() == 0:
             self._add_station_row()
 
+    def _check_cantons(self) -> None:
+        """Kantone auf die Schreibweise von ostjob.ch bringen.
+
+        Das Portal selbst bekommt keine Kantonsliste; der Filter im Programm
+        vergleicht aber mit den Namen in den Stellen. Kuerzel wie «SG» und
+        Schreibweisen wie «Tessin» wuerden sonst nie treffen.
+        """
+        text = self.cantons.text().strip()
+        if not text:
+            self.cantons_hint.setText("")
+            return
+        names, unknown = resolve_cantons(text)
+        corrected = canonical_cantons(text)
+        if corrected != text:
+            self.cantons.setText(corrected)
+        if unknown:
+            quoted = ", ".join(f"«{item}»" for item in unknown)
+            if names:
+                self.cantons_hint.setText(
+                    f"Nicht erkannt: {quoted}. Bitte den Namen oder das "
+                    "Kürzel prüfen; die übrigen Angaben wurden angepasst."
+                )
+            else:
+                self.cantons_hint.setText(
+                    f"Kein Kanton erkannt: {quoted}. Bitte den Namen oder ein "
+                    "Kürzel wie SG, ZH oder TI eintragen."
+                )
+        elif corrected != text:
+            self.cantons_hint.setText(f"Angepasst an ostjob.ch: {corrected}")
+        else:
+            self.cantons_hint.setText("")
+
+    def _address_key_now(self) -> tuple[str, str, str]:
+        return (
+            self.strasse.text().strip(),
+            self.plz.text().strip(),
+            self.wohnort.text().strip(),
+        )
+
+    def _lookup_address(self, persist: bool = False) -> None:
+        """Koordinaten zur privaten Adresse im Hintergrund holen.
+
+        ``persist`` traegt das Ergebnis nach, sobald es da ist. Beim Speichern
+        wird nicht darauf gewartet: Die Oberflaeche bleibt bedienbar, und die
+        Koordinaten landen erst danach in den Einstellungen.
+        """
+        key = self._address_key_now()
+        if persist:
+            if self._persist_key == key:
+                return
+        elif key == self._address_key:
+            return
+        self._address_key = key
+        street, plz, place = key
+        text = address_text(street, plz, place)
+        if not text:
+            self.address_hint.setText("")
+            return
+        if persist:
+            self._persist_key = key
+        if key in self._address_pending:
+            # Schon eine Anfrage unterwegs: nur das Nachtragen vormerken,
+            # statt die Adresse ein zweites Mal zu suchen.
+            if persist:
+                self._address_pending[key] = True
+            return
+        self._address_pending[key] = persist
+        self.address_hint.setText(f"Suche Koordinaten zu «{text}» …")
+        task = Task(lambda: geocode_address(street, plz, place), self)
+        self._tasks.append(task)
+        task.done.connect(lambda result: self._address_done(key, result))
+        task.failed.connect(lambda message: self._address_failed(key, message))
+        task.finished.connect(lambda: self._address_pending.pop(key, None))
+        task.finished.connect(
+            lambda: self._tasks.remove(task) if task in self._tasks else None
+        )
+        task.start()
+
+    def _address_done(
+        self, key: tuple[str, str, str], result: GeocodeResult | None
+    ) -> None:
+        """Ergebnis uebernehmen; ein spaeteres Speichern traegt es nach."""
+        persist = self._address_pending.pop(key, False)
+        self._address_found(key, result, persist)
+
+    def _address_found(
+        self,
+        key: tuple[str, str, str],
+        result: GeocodeResult | None,
+        persist: bool = False,
+    ) -> None:
+        if key != self._address_key_now():
+            # Inzwischen wurde die Adresse geaendert: Antwort ist veraltet.
+            if self._persist_key == key:
+                self._persist_key = None
+            return
+        text = address_text(*key)
+        if result is None:
+            if self._persist_key == key:
+                self._persist_key = None
+            self.address_hint.setText(
+                f"Keine Koordinaten zu «{text}» gefunden – Breiten- und "
+                "Längengrad bitte von Hand eintragen."
+            )
+            return
+        self._apply_geocode(key, result)
+        if persist:
+            self._persist_geocode(key, result)
+            return
+        self.address_hint.setText(
+            f"Koordinaten aus «{result.label}» eingetragen – mit "
+            "«Einstellungen speichern» sichern."
+        )
+
+    def _persist_geocode(
+        self, key: tuple[str, str, str], result: GeocodeResult
+    ) -> None:
+        """Koordinaten in die schon gespeicherten Einstellungen nachtragen."""
+        settings = getattr(self.window, "settings", None)
+        stored = settings is not None
+        if stored:
+            settings.set("search.lat", result.latitude)
+            settings.set("search.lng", result.longitude)
+            settings.save()
+        if self._persist_key == key:
+            self._persist_key = None
+        if stored:
+            self.address_hint.setText(
+                f"Koordinaten aus «{result.label}» nachgetragen und gespeichert."
+            )
+        else:
+            self.address_hint.setText(f"Koordinaten aus «{result.label}» eingetragen.")
+
+    def _address_failed(self, key: tuple[str, str, str], message: str) -> None:
+        self._address_pending.pop(key, None)
+        if self._persist_key == key:
+            self._persist_key = None
+        if key != self._address_key_now():
+            return
+        self.address_hint.setText(f"Koordinaten nicht abrufbar: {message}")
+
+    def _apply_geocode(
+        self, key: tuple[str, str, str], result: GeocodeResult
+    ) -> None:
+        self.lat.setText(result.latitude)
+        self.lng.setText(result.longitude)
+        self._coordinates_key = key
+
     def _lookup_place(self) -> None:
         """Ort bei ostjob.ch nachschlagen, sobald das Feld verlassen wird."""
         term = self.place.text().strip()
@@ -949,11 +1123,20 @@ class SettingsPage(QWidget):
         self.place_value.setText(settings.text("search.place_value"))
         self.lat.setText(settings.text("search.lat"))
         self.lng.setText(settings.text("search.lng"))
+        if self.lat.text().strip() and self.lng.text().strip():
+            # Die gespeicherten Koordinaten gehoeren zur gespeicherten Adresse;
+            # aendert sich die Adresse, merkt das Speichern den Unterschied.
+            self._coordinates_key = self._address_key_now()
+        else:
+            # Adresse schon gespeichert, Koordinaten fehlen noch: nachholen.
+            self._lookup_address()
         self.radius.setValue(int(settings.number("search.radius_km", 25)))
         self.commute.setValue(int(settings.number("search.max_commute_km", 45)))
         self.workload_min.setValue(int(settings.number("search.workload_min", 60)))
         self.workload_max.setValue(int(settings.number("search.workload_max", 100)))
         self.cantons.setText(settings.text("search.cantons"))
+        # Alte Kürzel und Schreibweisen gleich in die Form von ostjob.ch bringen.
+        self._check_cantons()
         self.exclude.setText(settings.text("search.exclude"))
         index = self.order.findData(settings.text("search.order", "by_relevance"))
         self.order.setCurrentIndex(index if index >= 0 else 0)
@@ -1041,12 +1224,19 @@ class SettingsPage(QWidget):
         settings.set("search.place", self.place.text().strip())
         settings.set("search.place_code", self.place_code.text().strip())
         settings.set("search.place_value", self.place_value.text().strip())
+        address_key = self._address_key_now()
+        if address_text(*address_key) and address_key != self._coordinates_key:
+            # Adresse geaendert: Die alten Koordinaten gehoeren nicht mehr
+            # dazu und werden nicht mitgespeichert; die neuen folgen unten.
+            self.lat.clear()
+            self.lng.clear()
         settings.set("search.lat", self.lat.text().strip().replace(",", "."))
         settings.set("search.lng", self.lng.text().strip().replace(",", "."))
         settings.set("search.radius_km", self.radius.value())
         settings.set("search.max_commute_km", self.commute.value())
         settings.set("search.workload_min", self.workload_min.value())
         settings.set("search.workload_max", self.workload_max.value())
+        self._check_cantons()
         settings.set("search.cantons", self.cantons.text().strip())
         settings.set("search.exclude", self.exclude.text().strip())
         settings.set("search.order", self.order.currentData() or self.order.currentText())
@@ -1094,6 +1284,17 @@ class SettingsPage(QWidget):
         settings.set("automation.follow_up_days", self.follow_up_days.value())
         settings.set("automation.notify_desktop", self.notify_desktop.isChecked())
         settings.save()
+        address_key = self._address_key_now()
+        has_coordinates = bool(
+            self.lat.text().strip() and self.lng.text().strip()
+        )
+        if address_text(*address_key) and (
+            not has_coordinates or address_key != self._coordinates_key
+        ):
+            # Neue oder noch nicht bestimmte Adresse: nicht warten, sondern
+            # im Hintergrund suchen und die Koordinaten nachtragen. So bleiben
+            # keine Koordinaten der alten Adresse gespeichert.
+            self._lookup_address(persist=True)
         self.window.reload_settings()
         self._refresh_outlook_status()
         self._refresh_imap_status()

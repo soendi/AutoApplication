@@ -1,4 +1,4 @@
-# AutoApplication 1.0.83
+# AutoApplication 1.0.84
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -228,7 +228,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.83-Setup.exe` von der
+`AutoApplication-1.0.84-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -250,17 +250,26 @@ Unter **Einstellungen → Ostjob** eintragen:
 | Stellen über die API abrufen | Häkchen setzen, sonst wird ostjob.ch nicht abgefragt (Standard: aus) |
 | Suchbegriffe | Ein Begriff pro Zeile, z. B. `Spedition`, `Logistik` |
 | Ort / placeCode / placeValue | Ortsangabe aus ostjob.ch, z. B. `Balgach 9436 (SG)` / `balgach-sg-9436` |
-| Breiten-/Längengrad | Für Umkreis und Arbeitsweg, z. B. `47.4055` / `9.6087` |
+| Breiten-/Längengrad | Für Umkreis und Arbeitsweg; wird aus der privaten Adresse geholt, z. B. `47.4055` / `9.6087` |
 | Umkreis der Suche | Umkreis, den das Portal durchsucht |
 | Arbeitsweg höchstens | Luftlinie, die eine Anzeige höchstens entfernt sein darf |
 | Pensum von/bis | 60–100 lässt 80-%-Stellen zu, 100-%-Stellen fallen bei „bis 90“ heraus |
-| Kantone | Leer = alle; sonst z. B. `St. Gallen, Thurgau` |
+| Kantone | Leer = alle; sonst z. B. `St. Gallen, Thurgau`. Kürzel und andere Schreibweisen werden beim Verlassen ergänzt, z. B. `SG` → `St. Gallen`, `Tessin` → `Ticino` |
 | Nicht anzeigen | Ausschluss-Stichworte, mit Komma getrennt |
 
 Sobald das Feld **Ort** verlassen wird, fragt AutoApplication die Ortsvorschläge
 von ostjob.ch ab und trägt Ort, Ortskennung, Ortswert und Koordinaten ein. Gibt
 es mehrere Treffer, erscheint ein Fenster, in dem sich für jedes Feld der
 passende Wert wählen lässt; **OK** übernimmt die Auswahl.
+
+Die Koordinaten stammen aus der privaten Adresse: AutoApplication sucht sie
+unter **Einstellungen → Persönliches** aus Strasse, PLZ und Ort über das
+amtliche Schweizer Geoportal und trägt sie ein, wenn sie beim Öffnen der
+Einstellungen oder beim Speichern noch fehlen oder wenn die Adresse geändert
+wurde. Das Speichern wartet nicht auf die Antwort; die neuen Koordinaten werden
+nachgetragen, sobald sie da sind. Ähnliche Treffer, etwa eine
+andere Strasse, werden nicht übernommen; der Hinweis unter der Adresse nennt
+die gefundene Adresse oder dass nichts gefunden wurde.
 
 ### Profil, Interessen und Fähigkeiten
 

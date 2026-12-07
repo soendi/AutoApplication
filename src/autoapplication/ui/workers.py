@@ -4,11 +4,34 @@ from __future__ import annotations
 
 import logging
 import traceback
+from collections.abc import Iterable
 from typing import Any, Callable
 
 from PySide6.QtCore import QThread, Signal
 
 log = logging.getLogger(__name__)
+
+
+def wait_for_tasks(tasks: Iterable[Any], timeout_ms: int = 3000) -> None:
+    """Laufenden Hintergrundaufgaben vor dem Beenden kurz Zeit geben.
+
+    Ein QThread, der beim Zerstoeren noch laeuft, bricht das Programm mit
+    «QThread: Destroyed while thread is still running» ab. Antwortet eine
+    Aufgabe auch nach der Wartezeit nicht (etwa bei haengender Verbindung),
+    wird sie beendet, damit das Schliessen nicht scheitert.
+    """
+    for task in list(tasks or []):
+        try:
+            if not task.isRunning():
+                continue
+            if task.wait(timeout_ms):
+                continue
+            log.warning("Hintergrundaufgabe antwortet nicht; wird beendet.")
+            task.terminate()
+            task.wait(1000)
+        except RuntimeError:
+            # Das Qt-Objekt ist bereits abgebaut - dann laeuft auch nichts mehr.
+            continue
 
 
 class Task(QThread):

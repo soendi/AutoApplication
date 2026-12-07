@@ -1,3 +1,26 @@
+## AutoApplication 1.0.84
+
+### Neu
+
+- **Koordinaten aus der privaten Adresse.** Unter **Einstellungen →
+  Persönliches** stehen Strasse, PLZ und Ort; daraus holt AutoApplication
+  Breiten- und Längengrad für Umkreis und Arbeitsweg (amtliches Schweizer
+  Geoportal, ohne Schlüssel) und trägt sie im Reiter **Ostjob** ein. Ändert
+  sich die Adresse, werden die alten Koordinaten nicht weiterverwendet.
+- **Kantone prüfen.** Das Feld **Kantone** bringt Kürzel und Schreibweisen
+  beim Verlassen in die Form von ostjob.ch, z. B. `SG` → `St. Gallen` oder
+  `Tessin` → `Ticino`. Unbekannte Angaben bleiben stehen und werden gemeldet.
+
+### Verbessert
+
+- **Speichern blockiert nicht mehr.** Fehlen die Koordinaten, läuft die
+  Adressabfrage im Hintergrund; das Speichern ist sofort fertig, und die
+  Koordinaten werden nachgetragen und gespeichert, sobald sie da sind.
+- **Sauberes Beenden.** Beim Schliessen wartet das Programm kurz auf laufende
+  Hintergrundabfragen (Adresse, Ort, KI, Anmeldung). Damit endet die App
+  nicht mehr mit einem abgebrochenen Thread, wenn gerade noch eine Abfrage
+  unterwegs ist.
+
 ## AutoApplication 1.0.83
 
 ### Neu

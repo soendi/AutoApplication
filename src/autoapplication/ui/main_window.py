@@ -40,7 +40,7 @@ from .log_page import LogPage
 from .overview import OverviewPage
 from .settings_page import SettingsPage
 from .templates_page import TemplatesPage
-from .workers import Task
+from .workers import Task, wait_for_tasks
 
 log = logging.getLogger(__name__)
 
@@ -99,6 +99,17 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._probe_ocr)
 
     # ------------------------------------------------------------------
+    def wait_for_tasks(self, timeout_ms: int = 3000) -> None:
+        """Beim Schliessen kurz auf laufende Hintergrundabfragen warten."""
+        tasks: list[Task] = list(getattr(self, "_tasks", ()))
+        for page in getattr(self, "pages", ()):
+            tasks.extend(getattr(page, "_tasks", ()) or ())
+        wait_for_tasks(tasks, timeout_ms)
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
+        self.wait_for_tasks()
+        super().closeEvent(event)
+
     def _build_header(self) -> None:
         container = QWidget()
         layout = QVBoxLayout(container)

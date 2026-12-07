@@ -253,7 +253,11 @@ def main(argv: list[str] | None = None) -> int:
         window.start_auto_update()
     window.maybe_start_daily()
 
-    return app.exec()
+    exit_code = app.exec()
+    # Auch beim Beenden ueber das Menue oder die Aktualisierung: laufenden
+    # Abfragen kurz Zeit geben, damit kein Thread mitten im Lauf zerstoert wird.
+    window.wait_for_tasks()
+    return exit_code
 
 
 if __name__ == "__main__":  # pragma: no cover
