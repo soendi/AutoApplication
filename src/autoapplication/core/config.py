@@ -330,13 +330,16 @@ class Settings:
     def core_interests(self) -> list[str]:
         """Interessen, die fuer die Trefferquote zaehlen.
 
-        Ohne eigene Kernliste gelten die ersten acht Stichworte.
+        Ohne eigene Kernliste gelten alle Interessen.
         """
-        return self._terms("profile.interessen_kern") or self.interests()[:8]
+        return self._terms("profile.interessen_kern") or self.interests()
 
     def core_skills(self) -> list[str]:
-        """Faehigkeiten, die fuer die Trefferquote zaehlen."""
-        return self._terms("profile.faehigkeiten_kern") or self.skills()[:8]
+        """Faehigkeiten, die fuer die Trefferquote zaehlen.
+
+        Ohne eigene Kernliste gelten alle Faehigkeiten.
+        """
+        return self._terms("profile.faehigkeiten_kern") or self.skills()
 
     def mail_provider(self) -> str:
         """Welche E-Mail-Anbindung genutzt wird: outlook oder none."""

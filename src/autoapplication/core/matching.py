@@ -624,17 +624,6 @@ FIELD_WEIGHTS: dict[str, float] = {
 }
 MAX_FIELD_WEIGHT = max(FIELD_WEIGHTS.values())
 
-# Nur die ersten Stichworte jeder Liste bilden die Trefferquote. Weitere
-# Begriffe (etwa KI-Synonyme) erweitern die Suche, blaehen den Nenner aber
-# nicht auf. Synonyme einer Gruppe zaehlen dabei nur einmal.
-CORE_LIMIT = 8
-
-
-def core_terms(terms: Iterable[str]) -> list[str]:
-    """Die Stichworte, die fuer die Trefferquote zaehlen."""
-    return list(terms)[:CORE_LIMIT]
-
-
 def term_clusters(terms: Iterable[str]) -> list[list[str]]:
     """Stichworte nach Synonymgruppen buendeln.
 
@@ -720,24 +709,24 @@ def personal_fit_detail(
 ) -> tuple[int | None, int, int, int, int]:
     """Trefferquote mit den Zahlen fuer «x von y».
 
-    Gezaehlt werden nur die Kernbegriffe (vorgegeben oder die ersten
-    ``CORE_LIMIT`` je Liste), und Synonyme einer Gruppe nur einmal. Pro Gruppe
-    zaehlt der beste Fundort: Titel 2×, Portal-Stichworte 1,5×, Beschreibung,
-    Firma und Ort 1×. Zurueck kommen Quote, getroffene und totale
-    Interessengruppen sowie getroffene und totale Faehigkeitsgruppen.
+    Gezaehlt werden die Kernbegriffe (vorgegeben oder alle Stichworte der
+    Liste), und Synonyme einer Gruppe nur einmal. Pro Gruppe zaehlt der beste
+    Fundort: Titel 2×, Portal-Stichworte 1,5×, Beschreibung, Firma und Ort 1×.
+    Zurueck kommen Quote, getroffene und totale Interessengruppen sowie
+    getroffene und totale Faehigkeitsgruppen.
     """
     interests = list(interests)
     skills = list(skills)
     core_interests = (
-        list(core_interests) if core_interests is not None else core_terms(interests)
+        list(core_interests) if core_interests is not None else interests
     )
-    core_skills = list(core_skills) if core_skills is not None else core_terms(skills)
+    core_skills = list(core_skills) if core_skills is not None else skills
     key = _fit_cache_key(job, interests, skills, core_interests, core_skills)
     cached = _FIT_CACHE.get(key)
     if cached is not None:
         return cached
-    interest_groups = term_clusters(core_interests[:CORE_LIMIT])
-    skill_groups = term_clusters(core_skills[:CORE_LIMIT])
+    interest_groups = term_clusters(core_interests)
+    skill_groups = term_clusters(core_skills)
 
     def field_keys(terms: list[str]) -> dict[str, set[str]]:
         return {
@@ -817,9 +806,8 @@ def personal_fit(
     """Gewichteter Anteil der Kernbegriffe, in Prozent (0 bis 100).
 
     Interessen zaehlen 60 %, Faehigkeiten 40 %. Ist nur eine der beiden Listen
-    gefuellt, zaehlt sie allein. Synonyme einer Gruppe zaehlen einmal, und nur
-    die ersten ``CORE_LIMIT`` Stichworte je Liste bilden den Nenner; weitere
-    Begriffe erweitern nur die Suche. Ein Treffer im Titel wiegt doppelt so
+    gefuellt, zaehlt sie allein. Synonyme einer Gruppe zaehlen einmal, und alle
+    Stichworte der Liste bilden den Nenner. Ein Treffer im Titel wiegt doppelt so
     viel wie einer in der Beschreibung, ein Portal-Stichwort dazwischen. Ohne
     Stichworte im Profil gibt es keinen Wert (``None``) - 0 % waere dort eine
     falsche Aussage.

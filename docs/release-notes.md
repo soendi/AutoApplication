@@ -1,3 +1,21 @@
+## AutoApplication 1.0.81
+
+### Neu
+
+- **Alle Stichworte zählen für die Trefferquote.** Bisher bildeten nur die
+  ersten acht Interessen und die ersten acht Fähigkeiten den Nenner der
+  Trefferquote; weitere Stichworte erweiterten bloss die Suche. Jetzt zählt
+  jedes Stichwort der Liste, auch bei einer eigenen Kernliste. Gefundene
+  Stellen werden deshalb beim ersten Lauf nach dem Update einmal neu
+  bewertet. Wer die Quote bewusst auf wenige Begriffe beschränken will, trägt
+  sie weiterhin in den Feldern **Kern-Interessen (Quote)** und
+  **Kern-Fähigkeiten (Quote)** ein.
+- **Ruhigere Zeilen in «Persönliches».** Titel, Eingabefeld und Knopf
+  «KI-Synonyme» stehen bei Interessen und Fähigkeiten auf einer Linie: Die
+  Beschriftung sitzt auf der ersten Textzeile, und der Knopf ist nur eine
+  Zeile hoch statt eines hohen Kastens am Feldrand. Damit ist auf einen Blick
+  klar, welcher Knopf zu welcher Liste gehört.
+
 ## AutoApplication 1.0.80
 
 ### Neu

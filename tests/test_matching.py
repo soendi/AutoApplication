@@ -155,21 +155,21 @@ def test_synonym_group_counts_once_in_the_quota() -> None:
     assert detail == (50, 1, 2, 0, 0)
 
 
-def test_only_the_first_eight_terms_count() -> None:
+def test_all_terms_count_in_the_quota() -> None:
     job = _job(
         title="Speditionskaufmann",
         description="Zoll und Disposition",
         keywords="",
     )
-    core = ["Zoll"] + [f"Begriff{i}" for i in range(1, 8)]
-    assert len(core) == 8
-    extra = core + [f"Weiter{i}" for i in range(1, 5)]
-    # Begriffe nach den ersten acht verändern die Quote nicht mehr.
-    assert personal_fit(job, core, []) == personal_fit(job, extra, [])
+    terms = ["Zoll"] + [f"Begriff{i}" for i in range(1, 12)]
+    assert len(terms) == 12
+    # Auch Begriffe nach dem achten erweitern den Nenner.
     _percent, hits, total, _skill_hits, _skill_total = personal_fit_detail(
-        job, extra, []
+        job, terms, []
     )
-    assert (hits, total) == (1, 8)
+    assert (hits, total) == (1, 12)
+    # Der eine Treffer wiegt jetzt weniger als bei nur acht Begriffen.
+    assert personal_fit(job, terms, []) == 4
 
 
 def test_detail_reports_hits_and_core_groups() -> None:

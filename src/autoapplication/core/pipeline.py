@@ -103,7 +103,7 @@ _STATION_BLOCK = re.compile(
 
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
-FIT_RULE_VERSION = "3"
+FIT_RULE_VERSION = "4"
 
 class DuplicateApplicationError(ValueError):
     """Fuer dieselbe Stelle gibt es bereits eine Bewerbung."""

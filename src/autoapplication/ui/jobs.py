@@ -753,7 +753,7 @@ class JobsPage(QWidget):
                             "Kerngruppen\n"
                             f"Fähigkeiten: {skill_hits} von {skill_total} "
                             "Kerngruppen\n\n"
-                            "Es zählen die ersten 8 Stichworte je Liste; "
+                            "Es zählen alle Stichworte der Kernliste je Liste; "
                             "Synonyme einer Gruppe zählen einmal.\n"
                             "Titel zählt 2×, Portal-Stichworte 1,5×, "
                             "Beschreibung 1×.\n"

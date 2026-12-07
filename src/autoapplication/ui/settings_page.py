@@ -151,11 +151,11 @@ class SettingsPage(QWidget):
         )
         self.kern_interessen = QPlainTextEdit()
         self.kern_interessen.setPlaceholderText(
-            "Nur diese zählen für die Quote – leer = die ersten 8 Interessen"
+            "Nur diese zählen für die Quote – leer = alle Interessen"
         )
         self.kern_faehigkeiten = QPlainTextEdit()
         self.kern_faehigkeiten.setPlaceholderText(
-            "Nur diese zählen für die Quote – leer = die ersten 8 Fähigkeiten"
+            "Nur diese zählen für die Quote – leer = alle Fähigkeiten"
         )
         self.werdegang = QPlainTextEdit()
         self.werdegang.setPlaceholderText(
@@ -190,6 +190,9 @@ class SettingsPage(QWidget):
             (self.interessen_button, "Interessen"),
             (self.faehigkeiten_button, "Fähigkeiten"),
         ):
+            # Gleiche Höhe wie eine Textzeile: der Knopf steht damit auf
+            # derselben Linie wie der erste Text im Feld daneben.
+            button.setFixedHeight(line_height)
             button.setToolTip(
                 "Mit KI Synonyme einfügen: ergänzt die Liste um verwandte "
                 "Begriffe, damit Stellenanzeigen mit anderer Wortwahl ebenfalls "
@@ -226,15 +229,19 @@ class SettingsPage(QWidget):
                 row = QWidget()
                 row_layout = QHBoxLayout(row)
                 row_layout.setContentsMargins(0, 0, 0, 0)
-                row_layout.setSpacing(6)
+                row_layout.setSpacing(8)
                 row_layout.addWidget(field, 1)
                 row_layout.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
             if isinstance(field, QPlainTextEdit):
-                # Beschriftung oben links, das Feld beginnt auf derselben Zeile.
+                # Beschriftung und Knopf stehen auf der ersten Textzeile des
+                # Feldes, nicht darüber: Titel, Eingabe und Knopf bilden eine
+                # Linie.
                 caption = QLabel(label)
                 caption.setAlignment(
-                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
                 )
+                caption.setFixedHeight(line_height)
+                caption.setContentsMargins(0, 4, 0, 0)
                 caption.setBuddy(field)
                 person_form.addRow(caption, row)
                 continue
@@ -243,9 +250,9 @@ class SettingsPage(QWidget):
             "Interessen und Fähigkeiten werden getrennt gespeichert und müssen "
             "sich nicht decken: Sie können etwas, interessieren sich aber eher "
             "für etwas anderes. Beides fliesst in die KI-Auswertung ein.\n"
-            "Für die Trefferquote zählen je Liste die ersten acht Stichworte; "
-            "Synonyme einer Gruppe zählen einmal. Weitere Stichworte "
-            "erweitern nur die Suche.\n"
+            "Für die Trefferquote zählen je Liste alle Stichworte; Synonyme "
+            "einer Gruppe zählen einmal. Tragen Sie bei den Kern-Feldern nur "
+            "eine Auswahl ein, zählt allein diese.\n"
             "Der Werdegang gibt der KI die Stationen mit Zeitraum und Aufgabe vor; "
             "Firmen und Jahre im Mailtext und im Anschreiben stammen nur von dort."
         )
