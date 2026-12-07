@@ -12,6 +12,15 @@ from typing import Any
 
 from .text import normalize
 
+# Umlaute und «ss» fuer den Stammvergleich vereinheitlichen: «Zölle» trifft
+# dadurch «Zoll», «Verkäufer» trifft «Verkauf».
+_FOLD = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+
+
+def _fold(value: str) -> str:
+    """Kleinschreibung ohne Umlaute - nur fuer den Wortstamm-Vergleich."""
+    return normalize(value).translate(_FOLD)
+
 # Verwandte Begriffe: Ein Stichwort im Profil trifft auch die anderen Woerter
 # seiner Gruppe. So genuegen wenige Stichworte, statt jede Schreibweise
 # einzeln aufzuzaehlen. Kurze Woerter unter drei Zeichen sind bewusst nicht
@@ -545,39 +554,64 @@ _SYNONYM_VARIANTS = _build_variants()
 # Deutsche Endungen, die den Wortstamm verbergen: «disponieren»,
 # «Disposition» und «Disponent» teilen «dispon»; «beraten» und «Beratung»
 # teilen «berat». Die Mindestlaenge verhindert zu kurze Staemme wie «lag»
-# aus «Lager».
+# aus «Lager». Mehrere Endungen werden nacheinander abgetragen, damit auch
+# «Dispositionen» bei «dispon» ankommt.
 _STEM_SUFFIXES: tuple[tuple[str, int], ...] = (
-    ("ierte", 4),
+    ("schaften", 4),
+    ("keiten", 4),
+    ("heiten", 4),
+    ("ungen", 4),
+    ("ierten", 4),
     ("ieren", 4),
+    ("ierte", 4),
     ("ation", 4),
     ("ition", 4),
-    ("ungen", 4),
-    ("iert", 4),
-    ("lich", 5),
-    ("isch", 5),
+    ("lichen", 4),
+    ("ischen", 4),
+    ("lich", 4),
+    ("isch", 4),
+    ("keit", 4),
+    ("heit", 4),
+    ("tion", 4),
     ("ung", 4),
-    ("ent", 5),
+    ("ant", 4),
+    ("ent", 4),
+    ("ern", 5),
+    ("en", 5),
     ("er", 5),
-    ("en", 4),
+    ("em", 5),
+    ("es", 5),
+    ("e", 5),
+    ("n", 5),
+    ("s", 5),
 )
 
 
 def _word_stem(word: str) -> str:
     """Deutscher Wortstamm, sofern er lang genug fuer einen Treffer ist."""
-    for suffix, minimum in _STEM_SUFFIXES:
-        if word.endswith(suffix) and len(word) - len(suffix) >= minimum:
-            return word[: -len(suffix)]
-    return word
+    stem = _fold(word)
+    changed = True
+    while changed:
+        changed = False
+        for suffix, minimum in _STEM_SUFFIXES:
+            if stem.endswith(suffix) and len(stem) - len(suffix) >= minimum:
+                stem = stem[: -len(suffix)]
+                changed = True
+                break
+    return stem
 
 
 def term_variants(term: str) -> tuple[str, ...]:
-    """Suchwoerter zu einem Stichwort: es selbst, Verwandte und der Stamm."""
+    """Suchwoerter zu einem Stichwort: es selbst, Verwandte und Wortstaemme."""
     key = normalize(term)
     key = ALIASES.get(key, key)
     variants = list(_SYNONYM_VARIANTS.get(key) or (normalize(term),))
-    stem = _word_stem(key)
-    if stem != key and stem not in variants:
-        variants.append(stem)
+    # Auch die Verwandten auf ihren Stamm bringen: «Lieferant» und
+    # «Lieferung» treffen sich so bei «liefer».
+    for variant in list(variants):
+        stem = _word_stem(variant)
+        if stem and stem not in variants:
+            variants.append(stem)
     return tuple(variants)
 
 
@@ -591,7 +625,7 @@ def job_text(job: dict[str, Any]) -> str:
 
 def matching_terms(text: str, terms: Iterable[str]) -> list[str]:
     """Welche der Stichworte kommen im Text vor - auch als Verwandte?"""
-    haystack = normalize(text)
+    haystack = _fold(text)
     found: list[str] = []
     for term in terms:
         if any(variant in haystack for variant in term_variants(term)):
@@ -609,57 +643,14 @@ def personal_match(
     return matching_terms(text, interests), matching_terms(text, skills)
 
 
-# Interessen wiegen mehr als Faehigkeiten - gerade beim Branchenwechsel.
-INTEREST_WEIGHT = 0.6
-SKILL_WEIGHT = 0.4
-
-# Ein Treffer im Titel sagt mehr als einer in der Beschreibung; die
-# Portal-Stichworte liegen dazwischen. Pro Kerngruppe zaehlt der beste Fundort.
-FIELD_WEIGHTS: dict[str, float] = {
-    "title": 2.0,
-    "keywords": 1.5,
-    "description": 1.0,
-    "company": 1.0,
-    "city": 1.0,
-}
-MAX_FIELD_WEIGHT = max(FIELD_WEIGHTS.values())
-
-def term_clusters(terms: Iterable[str]) -> list[list[str]]:
-    """Stichworte nach Synonymgruppen buendeln.
-
-    «Lager», «Kommissionierung» und «Warenannahme» beschreiben dieselbe
-    Taetigkeit und ergeben deshalb einen Treffer, nicht drei.
-    """
-    unique: list[str] = []
-    seen: set[str] = set()
-    for term in terms:
-        key = normalize(term)
-        if not key or key in seen:
-            continue
-        seen.add(key)
-        unique.append(term)
-    parents = list(range(len(unique)))
-
-    def find(index: int) -> int:
-        while parents[index] != index:
-            parents[index] = parents[parents[index]]
-            index = parents[index]
-        return index
-
-    def union(left: int, right: int) -> None:
-        left_root, right_root = find(left), find(right)
-        if left_root != right_root:
-            parents[right_root] = left_root
-
-    variants = [set(term_variants(term)) for term in unique]
-    for left in range(len(unique)):
-        for right in range(left + 1, len(unique)):
-            if variants[left] & variants[right]:
-                union(left, right)
-    groups: dict[int, list[str]] = {}
-    for index, term in enumerate(unique):
-        groups.setdefault(find(index), []).append(term)
-    return list(groups.values())
+# Felder, die fuer den Vergleich mit Interessen und Faehigkeiten zaehlen.
+MATCH_FIELDS: tuple[str, ...] = (
+    "title",
+    "keywords",
+    "description",
+    "company",
+    "city",
+)
 
 
 # Trefferquote je Stelle und Regel einmal berechnen: die Stellenliste rechnet
@@ -674,18 +665,14 @@ def _fit_cache_key(
     job: dict[str, Any],
     interests: list[str],
     skills: list[str],
-    core_interests: list[str],
-    core_skills: list[str],
 ) -> tuple[Any, ...]:
-    # Jedes Feld einzeln: Beschreibung und Portal-Stichworte wiegen
-    # verschieden, duerfen also nicht im selben Text zusammenfallen.
+    # Jedes Feld einzeln, damit eine geaenderte Anzeige nicht mit einem
+    # alten Zwischenspeicher-Wert verwechselt wird.
     return (
         str(job.get("id") or ""),
-        *(normalize(str(job.get(field) or "")) for field in FIELD_WEIGHTS),
+        *(normalize(str(job.get(field) or "")) for field in MATCH_FIELDS),
         tuple(normalize(term) for term in interests),
         tuple(normalize(term) for term in skills),
-        tuple(normalize(term) for term in core_interests),
-        tuple(normalize(term) for term in core_skills),
     )
 
 
@@ -704,94 +691,35 @@ def personal_fit_detail(
     job: dict[str, Any],
     interests: Iterable[str],
     skills: Iterable[str],
-    core_interests: Iterable[str] | None = None,
-    core_skills: Iterable[str] | None = None,
 ) -> tuple[int | None, int, int, int, int]:
     """Trefferquote mit den Zahlen fuer «x von y».
 
-    Gezaehlt werden die Kernbegriffe (vorgegeben oder alle Stichworte der
-    Liste), und Synonyme einer Gruppe nur einmal. Pro Gruppe zaehlt der beste
-    Fundort: Titel 2×, Portal-Stichworte 1,5×, Beschreibung, Firma und Ort 1×.
-    Zurueck kommen Quote, getroffene und totale Interessengruppen sowie
-    getroffene und totale Faehigkeitsgruppen.
+    Gezaehlt werden alle Stichworte beider Listen; jedes passende Stichwort
+    zaehlt einzeln, auch wenn mehrere zur selben Synonymgruppe gehoeren. Die
+    Quote ist der Anteil der passenden an allen Stichworten beider Listen
+    zusammen. Zurueck kommen Quote, getroffene und totale Interessen sowie
+    getroffene und totale Faehigkeiten.
     """
     interests = list(interests)
     skills = list(skills)
-    core_interests = (
-        list(core_interests) if core_interests is not None else interests
-    )
-    core_skills = list(core_skills) if core_skills is not None else skills
-    key = _fit_cache_key(job, interests, skills, core_interests, core_skills)
+    key = _fit_cache_key(job, interests, skills)
     cached = _FIT_CACHE.get(key)
     if cached is not None:
         return cached
-    interest_groups = term_clusters(core_interests)
-    skill_groups = term_clusters(core_skills)
-
-    def field_keys(terms: list[str]) -> dict[str, set[str]]:
-        return {
-            field: {
-                normalize(term)
-                for term in matching_terms(str(job.get(field) or ""), terms)
-            }
-            for field in FIELD_WEIGHTS
-        }
-
-    def group_strength(
-        group: list[str], keys: dict[str, set[str]]
-    ) -> float:
-        best = 0.0
-        for term in group:
-            key = normalize(term)
-            for field, weight in FIELD_WEIGHTS.items():
-                if key in keys[field]:
-                    best = max(best, weight)
-        return best
-
-    interest_keys = field_keys(interests)
-    skill_keys = field_keys(skills)
-    interest_strengths = [
-        group_strength(group, interest_keys) for group in interest_groups
-    ]
-    skill_strengths = [
-        group_strength(group, skill_keys) for group in skill_groups
-    ]
-    interest_hits = sum(1 for strength in interest_strengths if strength)
-    skill_hits = sum(1 for strength in skill_strengths if strength)
-    shares: list[tuple[float, float]] = []
-    if interest_groups:
-        shares.append(
-            (
-                INTEREST_WEIGHT,
-                sum(interest_strengths)
-                / (MAX_FIELD_WEIGHT * len(interest_groups)),
-            )
-        )
-    if skill_groups:
-        shares.append(
-            (
-                SKILL_WEIGHT,
-                sum(skill_strengths) / (MAX_FIELD_WEIGHT * len(skill_groups)),
-            )
-        )
-    if not shares:
+    text = job_text(job)
+    interest_hits = len(matching_terms(text, interests))
+    skill_hits = len(matching_terms(text, skills))
+    total = len(interests) + len(skills)
+    if total:
         result: tuple[int | None, int, int, int, int] = (
-            None,
+            round(100 * (interest_hits + skill_hits) / total),
             interest_hits,
-            len(interest_groups),
+            len(interests),
             skill_hits,
-            len(skill_groups),
+            len(skills),
         )
     else:
-        weight = sum(share for share, _ in shares)
-        value = sum(share * hit for share, hit in shares) / weight
-        result = (
-            round(100 * value),
-            interest_hits,
-            len(interest_groups),
-            skill_hits,
-            len(skill_groups),
-        )
+        result = (None, 0, 0, 0, 0)
     if len(_FIT_CACHE) >= _FIT_CACHE_LIMIT:
         _FIT_CACHE.clear()
     _FIT_CACHE[key] = result
@@ -803,14 +731,12 @@ def personal_fit(
     interests: Iterable[str],
     skills: Iterable[str],
 ) -> int | None:
-    """Gewichteter Anteil der Kernbegriffe, in Prozent (0 bis 100).
+    """Anteil der passenden Stichworte, in Prozent (0 bis 100).
 
-    Interessen zaehlen 60 %, Faehigkeiten 40 %. Ist nur eine der beiden Listen
-    gefuellt, zaehlt sie allein. Synonyme einer Gruppe zaehlen einmal, und alle
-    Stichworte der Liste bilden den Nenner. Ein Treffer im Titel wiegt doppelt so
-    viel wie einer in der Beschreibung, ein Portal-Stichwort dazwischen. Ohne
-    Stichworte im Profil gibt es keinen Wert (``None``) - 0 % waere dort eine
-    falsche Aussage.
+    Jedes passende Stichwort zaehlt einzeln; Interessen und Faehigkeiten
+    bilden zusammen den Nenner. Mehr passende Woerter ergeben deshalb immer
+    eine hoehere Quote. Ohne Stichworte im Profil gibt es keinen Wert
+    (``None``) - 0 % waere dort eine falsche Aussage.
     """
     return personal_fit_detail(job, interests, skills)[0]
 

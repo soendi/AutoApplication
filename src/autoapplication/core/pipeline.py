@@ -104,7 +104,7 @@ _STATION_BLOCK = re.compile(
 
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
-FIT_RULE_VERSION = "4"
+FIT_RULE_VERSION = "7"
 
 class DuplicateApplicationError(ValueError):
     """Fuer dieselbe Stelle gibt es bereits eine Bewerbung."""
@@ -691,8 +691,6 @@ class Pipeline:
                 str(int(self.settings.number("matching.min_percent", 50))),
                 "\n".join(self.settings.interests()),
                 "\n".join(self.settings.skills()),
-                "\n".join(self.settings.core_interests()),
-                "\n".join(self.settings.core_skills()),
             ]
         )
         return hashlib.sha1(payload.encode("utf-8")).hexdigest()
@@ -714,17 +712,13 @@ class Pipeline:
         if not interests and not skills:
             self.store.meta_set("fit_rule", key)
             return 0
-        core_interests = self.settings.core_interests()
-        core_skills = self.settings.core_skills()
         min_percent = int(self.settings.number("matching.min_percent", 50))
         changed = 0
         for row in self.store.list_jobs(limit=100_000):
             status = str(row.get("status") or "")
             if status not in {"passend", "ohne_passung"}:
                 continue
-            fit = personal_fit_detail(
-                row, interests, skills, core_interests, core_skills
-            )[0]
+            fit = personal_fit_detail(row, interests, skills)[0]
             if fit is None:
                 continue
             new_status = fit_status_for(fit, min_percent)
@@ -742,8 +736,6 @@ class Pipeline:
             row,
             self.settings.interests(),
             self.settings.skills(),
-            self.settings.core_interests(),
-            self.settings.core_skills(),
         )[0]
         if fit is None:
             return "neu"
@@ -2278,8 +2270,6 @@ class Pipeline:
             job.to_row(),
             self.settings.interests(),
             self.settings.skills(),
-            self.settings.core_interests(),
-            self.settings.core_skills(),
         )[0]
         if fit is None:
             # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.

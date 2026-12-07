@@ -188,14 +188,6 @@ class SettingsPage(QWidget):
         self.faehigkeiten.setPlaceholderText(
             "Stichworte, z. B. Disposition, SAP, Staplerschein"
         )
-        self.kern_interessen = QPlainTextEdit()
-        self.kern_interessen.setPlaceholderText(
-            "Nur diese zählen für die Quote – leer = alle Interessen"
-        )
-        self.kern_faehigkeiten = QPlainTextEdit()
-        self.kern_faehigkeiten.setPlaceholderText(
-            "Nur diese zählen für die Quote – leer = alle Fähigkeiten"
-        )
         # Der Werdegang ist eine Tabelle: Zeitraum, Firma, Jobbezeichnung und
         # Kernaufgaben je Zeile. Eine Zeile ohne «Bis» ist die aktuelle Stelle.
         self.werdegang = QTableWidget(0, 5)
@@ -231,12 +223,10 @@ class SettingsPage(QWidget):
         self.add_station_button.clicked.connect(self._add_station_row)
         self.remove_station_button = QPushButton("Zeile löschen")
         self.remove_station_button.clicked.connect(self._remove_station_row)
-        # Interessen und Faehigkeiten haben doppelt so viel Platz wie die
-        # Kern-Listen: dort stehen meist mehr Stichworte.
+        # Interessen und Faehigkeiten haben viel Platz: dort stehen meist
+        # mehrere Stichworte.
         _lines(self.interessen, 6)
         _lines(self.faehigkeiten, 6)
-        for field in (self.kern_interessen, self.kern_faehigkeiten):
-            _lines(field, 3)
         # Alle einzeiligen Felder so hoch wie das erste (Vorname).
         line_height = self.vorname.sizeHint().height()
         for field in (
@@ -285,9 +275,7 @@ class SettingsPage(QWidget):
             ("E-Mail", self.email, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
-            ("Kern-Interessen (Quote)", self.kern_interessen, None),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
-            ("Kern-Fähigkeiten (Quote)", self.kern_faehigkeiten, None),
         ):
             row: QWidget = field
             if button is not None:
@@ -314,9 +302,9 @@ class SettingsPage(QWidget):
             if field is self.wohnort:
                 # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
                 person_form.addRow("", self.address_hint)
-            if field is self.verfuegbar or field is self.kern_faehigkeiten:
+            if field is self.verfuegbar or field is self.faehigkeiten:
                 # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
-                # Person von den Stichworten, Kern-Faehigkeiten den Werdegang.
+                # Person von den Stichworten, Faehigkeiten den Werdegang.
                 gap = QWidget()
                 gap.setFixedHeight(14)
                 person_form.addRow(gap)
@@ -355,8 +343,7 @@ class SettingsPage(QWidget):
             "sich nicht decken: Sie können etwas, interessieren sich aber eher "
             "für etwas anderes. Beides fliesst in die KI-Auswertung ein.\n"
             "Für die Trefferquote zählen je Liste alle Stichworte; Synonyme "
-            "einer Gruppe zählen einmal. Tragen Sie bei den Kern-Feldern nur "
-            "eine Auswahl ein, zählt allein diese.\n"
+            "einer Gruppe zählen einmal.\n"
             "Der Werdegang gibt der KI die Stationen mit Zeitraum und Aufgabe vor; "
             "Firmen und Jahre im Mailtext und im Anschreiben stammen nur von dort."
         )
@@ -500,7 +487,7 @@ class SettingsPage(QWidget):
             "in der Stellenliste mit einem Klick vor – erst dann entsteht eine "
             "E-Mail. Als passend gilt eine Stelle, wenn ihre Trefferquote aus "
             "Interessen und Fähigkeiten diesen Wert erreicht; die Quote zählt, "
-            "wie viele der Kernbegriffe aus dem Profil in der Anzeige vorkommen. "
+            "wie viele der Stichworte aus dem Profil in der Anzeige vorkommen. "
             "Die Stichworte der Vorlagen bestimmen nur, welcher Text für das "
             "Anschreiben entsteht."
         )
@@ -1236,14 +1223,6 @@ class SettingsPage(QWidget):
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
-        stored = settings.get("profile.interessen_kern", [])
-        self.kern_interessen.setPlainText(
-            ", ".join(stored) if isinstance(stored, list) else str(stored or "")
-        )
-        stored = settings.get("profile.faehigkeiten_kern", [])
-        self.kern_faehigkeiten.setPlainText(
-            ", ".join(stored) if isinstance(stored, list) else str(stored or "")
-        )
         self._load_stations(settings.text("profile.werdegang"))
 
         self.api_enabled.setChecked(settings.flag("search.api_enabled", False))
@@ -1335,14 +1314,6 @@ class SettingsPage(QWidget):
         settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
         settings.set(
             "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())
-        )
-        settings.set(
-            "profile.interessen_kern",
-            _split_terms(self.kern_interessen.toPlainText()),
-        )
-        settings.set(
-            "profile.faehigkeiten_kern",
-            _split_terms(self.kern_faehigkeiten.toPlainText()),
         )
         settings.set(
             "profile.werdegang", werdegang_text(self._station_rows()).strip()

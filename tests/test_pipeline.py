@@ -1838,11 +1838,11 @@ def test_passend_follows_personal_fit(tmp_path) -> None:
 def test_fit_threshold_decides_between_passend_and_ohne_passung(tmp_path) -> None:
     pipeline, store, settings = _fit_pipeline(
         tmp_path,
-        profile__interessen=["Spedition", "Pflege"],
+        profile__interessen=["Spedition", "Pflege", "Buchhaltung"],
         profile__faehigkeiten=["Zoll"],
         matching__min_percent=60,
     )
-    # Trefferquote der Stelle: 50 % (Spedition im Titel, Zoll in der Anzeige).
+    # Trefferquote der Stelle: 50 % (zwei von vier Stichworten).
     pipeline.run_search()
     assert store.get_job("ostjob:1")["status"] == "ohne_passung"
 
@@ -1882,7 +1882,7 @@ def test_startup_reclassifies_old_status_by_fit(tmp_path) -> None:
 def test_startup_promotes_ohne_passung_when_threshold_drops(tmp_path) -> None:
     pipeline, store, settings = _fit_pipeline(
         tmp_path,
-        profile__interessen=["Spedition", "Pflege"],
+        profile__interessen=["Spedition", "Pflege", "Buchhaltung"],
         profile__faehigkeiten=["Zoll"],
         matching__min_percent=60,
     )

@@ -1,3 +1,33 @@
+## AutoApplication 1.0.87
+
+### Neu
+
+- **Interessen und Fähigkeiten in der Stellenliste.** Die Spalte
+  **Interessen** zeigt, wie viele Stichworte aus der Interessen-Liste in der
+  Anzeige vorkommen; die Spalte **Fähigkeiten** zählt dasselbe für die
+  Fähigkeiten-Liste. Der Mauszeiger über der Zahl nennt die passenden Wörter.
+- **Wortstämme werden erkannt.** Die Suche vergleicht nicht mehr nur die
+  eingegebene Schreibweise: «Verkäufer» trifft «Verkauf», «Lieferung» trifft
+  «Lieferant», «Zoll» trifft «Zölle». Umlaute und «ss» werden dabei
+  vereinheitlicht.
+
+### Verbessert
+
+- **Trefferquote aus den vollständigen Listen.** Die Prozentzahl zählt alle
+  Stichworte der Interessen- und Fähigkeiten-Liste – dieselben Listen, aus
+  denen die beiden Spalten ihre Zahlen nehmen. Anzahl und Quote passen damit
+  zusammen.
+- **Jedes passende Wort zählt.** Ein weiterer Treffer erhöht die Quote immer;
+  die Fundstelle im Titel, in der Beschreibung oder in den Stichworten
+  verändert sie nicht mehr.
+- **Kernlisten entfallen.** Die früheren Felder für Kern-Interessen und
+  Kern-Fähigkeiten sind aus den Einstellungen entfernt; die Quote richtet sich
+  allein nach den vollständigen Listen. Gespeicherte Kernlisten werden
+  ignoriert.
+- **Status wird neu bewertet.** Wegen der geänderten Trefferquote prüft
+  AutoApplication die Einteilung «Passend»/«Nicht passend» beim nächsten Start
+  einmal neu.
+
 ## AutoApplication 1.0.86
 
 ### Neu

@@ -104,8 +104,6 @@ def passende_jobs(
     min_percent = int(settings.number("matching.min_percent", 50))
     interests = settings.interests()
     skills = settings.skills()
-    core_interests = settings.core_interests()
-    core_skills = settings.core_skills()
     found: list[dict[str, Any]] = []
     for job in jobs:
         if (
@@ -114,9 +112,7 @@ def passende_jobs(
             or is_archived(job.get("status"))
         ):
             continue
-        percent = personal_fit_detail(
-            job, interests, skills, core_interests, core_skills
-        )[0]
+        percent = personal_fit_detail(job, interests, skills)[0]
         if fit_matches(percent, "passend", min_percent) or job_status_fits(
             job.get("status"), "passend"
         ):
@@ -136,8 +132,8 @@ COLUMNS = (
     "Weg",
     "Ansprechperson",
     "E-Mail",
-    "Interesse",
-    "Fähigkeit",
+    "Interessen",
+    "Fähigkeiten",
     "Treffer",
     "Briefvorlage",
 )
@@ -145,7 +141,16 @@ COLUMNS = (
 CHECK_COLUMN = 0
 HIT_COLUMN = COLUMNS.index("Treffer")
 # Spalten, deren Inhalt mittig steht (Zahlen, Datum, kurze Kennzeichen).
-CENTERED = {"F", "Datum", "Pensum", "PLZ", "Weg", "Interesse", "Fähigkeit", "Treffer"}
+CENTERED = {
+    "F",
+    "Datum",
+    "Pensum",
+    "PLZ",
+    "Weg",
+    "Interessen",
+    "Fähigkeiten",
+    "Treffer",
+}
 
 
 def hit_color(percent: int, lowest: int, highest: int) -> QColor:
@@ -170,8 +175,8 @@ DEFAULT_WIDTHS = {
     "Weg": 55,
     "Ansprechperson": 120,
     "E-Mail": 175,
-    "Interesse": 70,
-    "Fähigkeit": 75,
+    "Interessen": 80,
+    "Fähigkeiten": 90,
     "Treffer": 70,
     "Briefvorlage": 170,
 }
@@ -234,9 +239,9 @@ def _sort_value(
         return str(job.get("contact_name") or "").casefold()
     if header == "E-Mail":
         return str(job.get("contact_email") or "").casefold()
-    if header == "Interesse":
+    if header == "Interessen":
         return len(interests)
-    if header == "Fähigkeit":
+    if header == "Fähigkeiten":
         return len(skills)
     if header == "Treffer":
         return percent if percent is not None else -1
@@ -578,17 +583,13 @@ class JobsPage(QWidget):
                 ]
         interests = self.window.settings.interests()
         skills = self.window.settings.skills()
-        core_interests = self.window.settings.core_interests()
-        core_skills = self.window.settings.core_skills()
         # Namen der Vorlagen fuer die Spalte «Briefvorlage».
         templates = load_templates(self.window.pipeline.templates_file)
         names = {template.id: template.name for template in templates}
         decorated = []
         for job in jobs:
             hits = personal_match(job, interests, skills)
-            detail = personal_fit_detail(
-                job, interests, skills, core_interests, core_skills
-            )
+            detail = personal_fit_detail(job, interests, skills)
             decorated.append(
                 (
                     job,
@@ -685,8 +686,8 @@ class JobsPage(QWidget):
                 ),
                 "Ansprechperson": job.get("contact_name") or "–",
                 "E-Mail": job.get("contact_email") or "–",
-                "Interesse": str(len(found_interests)) if found_interests else "–",
-                "Fähigkeit": str(len(found_skills)) if found_skills else "–",
+                "Interessen": str(len(found_interests)) if found_interests else "–",
+                "Fähigkeiten": str(len(found_skills)) if found_skills else "–",
                 "Treffer": "–" if percent is None else f"{percent} %",
                 "Briefvorlage": briefvorlage or "–",
             }
@@ -716,7 +717,7 @@ class JobsPage(QWidget):
                         if value != "–"
                         else "Adresse noch nicht gefunden"
                     )
-                elif header == "Interesse":
+                elif header == "Interessen":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
                         (
@@ -729,7 +730,7 @@ class JobsPage(QWidget):
                         f"({FIT_LABELS[level]}, Schwelle {min_score})\n"
                         f"Stichworte: {job.get('keywords') or ''}"
                     )
-                elif header == "Fähigkeit":
+                elif header == "Fähigkeiten":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
                         "Fähigkeiten in der Anzeige: " + ", ".join(found_skills)
@@ -747,16 +748,12 @@ class JobsPage(QWidget):
                         )
                     else:
                         item.setToolTip(
-                            f"{percent} % gewichteter Treffer "
-                            "(Interessen 60 %, Fähigkeiten 40 %).\n"
-                            f"Interessen: {interest_hits} von {interest_total} "
-                            "Kerngruppen\n"
-                            f"Fähigkeiten: {skill_hits} von {skill_total} "
-                            "Kerngruppen\n\n"
-                            "Es zählen alle Stichworte der Kernliste je Liste; "
-                            "Synonyme einer Gruppe zählen einmal.\n"
-                            "Titel zählt 2×, Portal-Stichworte 1,5×, "
-                            "Beschreibung 1×.\n"
+                            f"{percent} % Treffer: {interest_hits + skill_hits} "
+                            f"von {interest_total + skill_total} Stichworten.\n"
+                            f"Interessen: {interest_hits} von {interest_total}\n"
+                            f"Fähigkeiten: {skill_hits} von {skill_total}\n\n"
+                            "Jedes passende Stichwort zählt einzeln, auch "
+                            "Synonyme; jedes weitere erhöht die Quote.\n"
                             "Interessen: "
                             + (", ".join(found_interests) or "keine")
                             + "\nFähigkeiten: "

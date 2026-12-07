@@ -1,4 +1,4 @@
-# AutoApplication 1.0.86
+# AutoApplication 1.0.87
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -120,13 +120,17 @@ als ihre Beschriftung.
 
 Der Tab **Stellen** zeigt je Anzeige: ein **F** für ein Bewerbungsformular,
 Datum, Titel, Ansprechperson, E-Mail, Firma, Ort, Adresse und PLZ sowie
-Pensum, Weg, Interesse, Fähigkeit, Treffer und Briefvorlage. Die Spalte
-**Treffer** zeigt in Prozent, wie viele Ihrer Interessen und Fähigkeiten in der
-Anzeige vorkommen: 100 % heisst, dass jedes hinterlegte Stichwort vorkommt,
-0 %, dass keines passt; ohne Einträge im Profil steht dort «–». Die Interessen
-zählen dabei 60 %, die Fähigkeiten 40 %; ist nur eine der beiden Listen
-eingetragen, zählt sie allein. Dabei zählen auch verwandte Begriffe – «Lager»
-trifft «Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft
+Pensum, Weg, Interessen, Fähigkeiten, Treffer und Briefvorlage. Die Spalten
+**Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
+jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
+Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt in Prozent,
+wie viele dieser Stichworte insgesamt passen: 100 % heisst, dass jedes
+hinterlegte Stichwort vorkommt, 0 %, dass keines passt; ohne Einträge im
+Profil steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
+mehrere zur selben Wortgruppe gehören. Interessen und Fähigkeiten bilden
+zusammen den Nenner: Mehr passende Wörter ergeben immer eine höhere Quote.
+Dabei zählen auch verwandte Begriffe und Wortstämme – «Verkäufer» trifft
+«Verkauf», «Lieferung» trifft «Lieferant», «Lager» trifft «Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft
 «Sachbearbeitung». So genügen wenige Stichworte, statt jede Schreibweise
 einzeln aufzuzählen. Der höchste Prozentwert der Liste steht grün, der
 tiefste rot, dazwischen verläuft die Farbe über Gelb. Die Spalte
@@ -228,7 +232,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.86-Setup.exe` von der
+`AutoApplication-1.0.87-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
