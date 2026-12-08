@@ -3052,3 +3052,106 @@ def test_draft_removals_are_zero_again_without_a_missing_draft(tmp_path) -> None
     # Beim nächsten Lauf ist nichts mehr zu entfernen.
     assert pipeline.check_drafts() == 0
     assert pipeline.draft_removals == 0
+
+
+def test_letter_names_the_salary_when_the_ad_asks(tmp_path) -> None:
+    job = replace(
+        MATCHING,
+        id="ostjob:7",
+        source_id="7",
+        description="Disposition und Zoll. Bitte nennen Sie uns Ihre Gehaltsvorstellung.",
+    )
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path, jobs=[job])
+    settings.set("profile.geschlecht", "m")
+    settings.set("profile.geburtsdatum", "01.01.1985")
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(job.id)
+
+    assert "Meine Lohnvorstellung liegt bei CHF" in preview["letter"]
+    assert "13. Monatslohn" in preview["letter"]
+    # Der Satz steht im Brief, nicht in der kurzen Mail.
+    assert preview["letter"].index("Lohnvorstellung") < preview["letter"].index(
+        "Freundliche Grüsse"
+    )
+    assert "Lohnvorstellung" not in preview["body"]
+
+
+def test_no_salary_in_the_letter_without_a_question(tmp_path) -> None:
+    pipeline, _store, _outlook, _settings = _pipeline(tmp_path)
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(MATCHING.id)
+
+    assert "Lohnvorstellung" not in preview["letter"]
+
+
+def test_ai_letter_with_a_salary_is_not_extended(tmp_path) -> None:
+    class SalaryAI(WritingAI):
+        def cover_letter(
+            self, profile, job, digest=None, company_info="", template_text=""
+        ):
+            return (
+                "Sehr geehrte Damen und Herren,\n\nText zur Stelle.\n\n"
+                "Meine Gehaltsvorstellung liegt bei CHF 85'000 "
+                "(Jahreslohn inklusive 13. Monatslohn).\n\n"
+                "Freundliche Grüsse\n\nErika Muster"
+            )
+
+    job = replace(
+        MATCHING,
+        id="ostjob:8",
+        source_id="8",
+        description="Disposition. Bitte nennen Sie Ihre Gehaltsvorstellung.",
+    )
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path, jobs=[job], ai=SalaryAI())
+    settings.set("profile.geschlecht", "m")
+    settings.set("profile.geburtsdatum", "01.01.1985")
+    pipeline.run_search()
+
+    letter = pipeline.draft_preview(job.id)["letter"]
+
+    # Die KI nennt den Lohn schon: der Zusatz bleibt weg.
+    assert letter.count("CHF") == 1
+    assert "85'000" in letter
+    assert "Lohnvorstellung" not in letter
+
+
+def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
+    job = replace(
+        MATCHING, description="Disposition. Bitte nennen Sie Ihre Gehaltsvorstellung."
+    )
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path, jobs=[job])
+    settings.set("profile.geschlecht", "m")
+    settings.set("profile.ausbildung", "Speditionskaufmann EFZ")
+    settings.set("profile.geburtsdatum", "01.01.1985")
+    pipeline.run_search()
+
+    basis = pipeline.draft_preview(job.id)["salary_basis"]
+
+    assert "Berufsausbildung (EFZ/EBA)" in basis
+    assert "Altersband 40–49" in basis
+    assert "aufgerundet auf CHF 90'000" in basis
+
+
+def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
+    # Der Kanton stammt aus der Adresse der Stelle: erst aus dem Kantonsfeld,
+    # sonst aus der PLZ. Die private Adresse im Profil zählt nicht.
+    job = replace(
+        MATCHING,
+        description="Disposition. Bitte nennen Sie Ihre Gehaltsvorstellung.",
+        canton="",
+        zip="9000",
+        city="St. Gallen",
+    )
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path, jobs=[job])
+    settings.set("profile.geschlecht", "m")
+    settings.set("profile.ausbildung", "Fachhochschule")
+    settings.set("profile.geburtsdatum", "01.05.1980")
+    settings.set("profile.plz", "8000")
+    settings.set("profile.wohnort", "Zürich")
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(job.id)
+    assert "Region Ostschweiz" in preview["salary_basis"]
+    assert "CHF 130'000" in preview["salary_basis"]

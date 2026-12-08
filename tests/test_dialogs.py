@@ -131,3 +131,22 @@ def test_broker_candidates_dialog_lists_and_returns_checked(app) -> None:
     )
     dialog.list.item(1).setCheckState(Qt.CheckState.Checked)
     assert dialog.selected() == ["Adecco AG"]
+
+
+def test_draft_preview_shows_the_salary_basis(app) -> None:
+    from autoapplication.ui.dialogs import DraftPreviewDialog
+
+    basis = (
+        "Ausbildung Berufsausbildung (EFZ/EBA), Median CHF 7'049 im Monat "
+        "(Mann), Altersband 40–49, x 12 = CHF 84'588, Jahreslohn "
+        "aufgerundet auf CHF 90'000."
+    )
+    dialog = DraftPreviewDialog(
+        None, subject="Bewerbung", body="Text.", letter="Text.", salary_basis=basis
+    )
+    assert dialog.salary_hint.isVisibleTo(dialog) is True
+    assert basis in dialog.salary_hint.text()
+
+    # Ohne Lohnvorstellung im Brief bleibt die Zeile weg.
+    plain = DraftPreviewDialog(None, subject="Bewerbung", body="Text.", letter="Text.")
+    assert plain.salary_hint.isVisibleTo(plain) is False

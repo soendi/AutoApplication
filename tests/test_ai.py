@@ -805,3 +805,26 @@ def test_application_portal_without_ai_is_open(tmp_path) -> None:
         transport=_portal_transport('{"bewerberportal": true}'),
     )
     assert client.application_portal("Bewerberportal") is None
+
+
+def test_cover_letter_prompt_forbids_an_own_salary(tmp_path) -> None:
+    # Die Lohnvorstellung setzt das Programm mit der Zahl aus dem Profil ein;
+    # die KI nennt keinen eigenen Lohn.
+    calls: list = []
+    client = AiClient(
+        _settings(tmp_path),
+        transport=_answering('{"anschreiben": "Sehr geehrte Damen und Herren"}', calls),
+    )
+
+    client.cover_letter(
+        {
+            "vorname": "Dominik",
+            "nachname": "Kung",
+            "werdegang": "2014–2026: Shipping Officer, Beispiel AG",
+        },
+        _job(),
+    )
+
+    system = calls[0]["messages"][0]["content"]
+    assert "Nenne keinen Lohn, kein Gehalt" in system
+    assert "setzt das Programm mit der Zahl aus dem Profil selbst ein" in system

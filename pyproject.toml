@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "autoapplication"
-version = "1.2.7"
+version = "1.2.8"
 description = "Stellen suchen, Bewerbungen vorbereiten und Antworten verfolgen"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -22,7 +22,7 @@ autoapplication = "autoapplication.app:main"
 package-dir = { "" = "src" }
 
 [tool.setuptools.package-data]
-autoapplication = ["data/*.json", "data/*.png"]
+autoapplication = ["data/*.json", "data/*.png", "data/*.csv"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

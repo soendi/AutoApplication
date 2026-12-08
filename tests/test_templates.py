@@ -605,6 +605,7 @@ def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
     }
     _subject, body = render_mail(template, profile, _job_with_requirements())
     # Der Anforderungs-Auszug steht im Faehigkeits-Absatz, nach den Stationen.
+    # «Ihr Profil» ist kein Aufgaben-Abschnitt: der Satz bleibt neutral.
     assert (
         "Gefragt sind unter anderem: Erfahrung in der Logistik, "
         "gute Deutschkenntnisse. Ich habe Sendungen"

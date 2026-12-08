@@ -16,8 +16,9 @@ from .models import Job
 from .text import (
     format_date,
     has_term,
-    job_requirements,
+    job_requirements_section,
     normalize,
+    requirement_sentence,
     salutation,
     source_label,
     split_terms,
@@ -507,14 +508,11 @@ def context_for(
         )
         # Ganzer Satz mit fuehrendem Leerzeichen, damit die Vorlage ihn direkt
         # an den vorigen Satz haengen kann; ohne Beschreibung bleibt er leer.
-        # «Gefragt sind» nennt die Anzeige, ohne mit einem Verweis wie «Dort»
+        # Der Satz nennt die Anzeige selbst, ohne mit einem Verweis wie «Dort»
         # auf die Einleitung zu zeigen - der Brief nennt sie schon einmal.
-        requirements = job_requirements(job.description)
-        values["anforderungen"] = (
-            f" Gefragt sind unter anderem: {requirements}."
-            if requirements
-            else ""
-        )
+        requirements, kind = job_requirements_section(job.description)
+        sentence = requirement_sentence(requirements, kind)
+        values["anforderungen"] = f" {sentence}" if sentence else ""
     else:
         values["anforderungen"] = ""
     if extra:

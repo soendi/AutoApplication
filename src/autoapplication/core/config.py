@@ -30,6 +30,8 @@ DEFAULTS: dict[str, Any] = {
         # Anrede in Brief und Mail: "m" (männlich) oder "f" (weiblich); leer
         # lässt die Formulierung offen.
         "geschlecht": "",
+        # Geburtsdatum für das Alter in der Lohnvorstellung (TT.MM.JJJJ).
+        "geburtsdatum": "",
         "erfahrung_jahre": "über zwanzig",
         "werdegang": (
             "seit 07/2026: Techniker, Keller & Dürr Kassensysteme AG – Installation, "
@@ -112,8 +114,6 @@ DEFAULTS: dict[str, Any] = {
         # Firmen, die nur vermitteln; in der Stellenliste ausblendbar.
         "job_brokers": [],
         "hide_job_brokers": False,
-        # Stellen mit Bewerbungsformular in der Stellenliste ausblenden.
-        "hide_forms": False,
     },
     "matching": {
         "min_score": 2,

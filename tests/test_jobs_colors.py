@@ -31,9 +31,9 @@ def test_sort_value_accepts_row_with_core_counts() -> None:
     # Seit der Trefferquote traegt die Zeile acht Werte statt vier. Eine
     # gespeicherte Sortierung darf daran nicht scheitern.
     item = ({"score": 1}, ["Zoll"], ["SAP"], 50, 1, 2, 1, 2)
-    assert _sort_value(item, 14) == 50
-    assert _sort_value(item, 12) == 1
-    assert _sort_value(item, 13) == 1
+    assert _sort_value(item, COLUMNS.index("Treffer")) == 50
+    assert _sort_value(item, COLUMNS.index("Interessen")) == 1
+    assert _sort_value(item, COLUMNS.index("Fähigkeiten")) == 1
 
 
 def _vorlagen() -> list[Template]:

@@ -24,6 +24,11 @@ datas = [
         str(SRC / "autoapplication" / "data" / "nachnamen.csv"),
         "autoapplication/data",
     ),
+    # PLZ-Bereiche je Kanton (swisstopo) fuer den Kanton der Stelle.
+    (
+        str(SRC / "autoapplication" / "data" / "plz_kanton.csv"),
+        "autoapplication/data",
+    ),
 ]
 
 OCR_MODULES = (

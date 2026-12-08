@@ -120,6 +120,37 @@ _SKIP_SECTIONS = (
     "das bieten wir",
     "benefits",
 )
+# Ueberschriften wie «Deine Aufgaben» oder «Dein Profil» stehen oft als eigener
+# Absatz ueber der Aufzaehlung. Sie sind kein Inhalt des Auszugs.
+_HEADING_PREFIX = r"(?:(?:deine|dein|ihre|ihr|unsere|unser)\s+)?"
+_HEADING_WORDS = (
+    r"(?:aufgaben(?:bereich|gebiet)?|aufgabengebiet|profil|anforderungen|"
+    r"voraussetzungen|qualifikationen?|das erwartet dich|das erwartet sie|"
+    r"was du mitbringst|das bringst du mit|was sie mitbringen|"
+    r"das bringen sie mit|was sie auszeichnet|was sie erwartet|"
+    r"stellenbeschreibung|t\u00e4tigkeiten|benefits|wir bieten|unser angebot|"
+    r"das bieten wir)"
+)
+_HEADING_ONLY = re.compile(
+    _HEADING_PREFIX + _HEADING_WORDS + r"\s*[:.,;\u2013-]?", re.IGNORECASE
+)
+# Abschnitte, in denen die geforderten Faehigkeiten stehen.
+_PROFILE_HEADINGS = (
+    "profil",
+    "anforderung",
+    "voraussetzung",
+    "qualifikation",
+    "mitbring",
+    "erwartet",
+    "auszeichnet",
+    "bringen sie mit",
+)
+# Aufzählungen zu Aufgaben: «Deine Aufgaben», «Ihre Tätigkeiten».
+_TASK_CUE = re.compile(
+    _HEADING_PREFIX
+    + r"(?:aufgaben\w*|t\u00e4tigkeiten|taetigkeiten|stellenbeschreibung)",
+    re.IGNORECASE,
+)
 _GENDER_MARK = re.compile(r"\s*\((?:m/w/d|w/m/d|m/w|x|gn\*?)\)", re.IGNORECASE)
 # Woerter, mit denen der Auszug nie enden darf: sonst bricht der Satz im
 # Anschreiben mitten in einer Aufzaehlung ab («... die verkaufsfertige
@@ -133,11 +164,20 @@ _DANGLING_ENDINGS = re.compile(
 
 
 def job_requirements(text: str | None, limit: int = 200) -> str:
-    """Kurzer, lesbarer Auszug der Anforderungen aus einer Ausschreibung.
+    """Kurzer, lesbarer Auszug der Anforderungen aus einer Ausschreibung."""
+    return job_requirements_section(text, limit)[0]
 
-    Bevorzugt den Abschnitt mit den Anforderungen; gibt es keinen, dient der
-    erste Absatz. Aufzaehlungspunkte werden zu einer Reihe mit Kommas, damit
-    der Auszug in einen Satz der Briefvorlage passt. Gendermarken und
+
+def job_requirements_section(
+    text: str | None, limit: int = 200
+) -> tuple[str, str]:
+    """Auszug der Ausschreibung und sein Abschnitt.
+
+    Der erste Wert ist der Auszug, der zweite sagt, woher er stammt:
+    «aufgaben» für einen Aufgaben-Abschnitt, «profil» für Anforderungen und
+    Profil, leer wenn keine Überschrift passt. Bevorzugt wird der Abschnitt
+    mit den Anforderungen; gibt es keinen, dient der erste Absatz.
+    Aufzaehlungspunkte werden zu einer Reihe mit Kommas. Gendermarken und
     Stellen-IDs fallen weg, der Text endet ohne Satzzeichen.
     """
     plain = strip_html(text)
@@ -148,34 +188,66 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
         if not kept:
             continue
         paragraphs.append(re.sub(r"\s+", " ", " ".join(kept)).strip())
-    # Nur Leistungen der Firma - keine Anforderungen, also kein Auszug.
-    paragraphs = [
-        part
-        for part in paragraphs
-        if not part.casefold().startswith(_SKIP_SECTIONS)
-    ]
+    # Nur Leistungen der Firma - keine Anforderungen, also kein Auszug. Steht
+    # die Ueberschrift allein, faellt auch der Absatz darunter weg.
+    cleaned: list[str] = []
+    skip_next = False
+    for part in paragraphs:
+        if part.casefold().startswith(_SKIP_SECTIONS):
+            skip_next = True
+            continue
+        if skip_next:
+            skip_next = False
+            continue
+        cleaned.append(part)
+    paragraphs = cleaned
     if not paragraphs:
-        return ""
+        return "", ""
 
     def has_any(paragraph: str, cues: tuple[str, ...]) -> bool:
         folded = paragraph.casefold()
         return any(cue in folded for cue in cues)
 
-    chosen = next(
-        (part for part in paragraphs if has_any(part, _REQUIREMENT_STRONG)),
-        None,
-    )
-    if chosen is None:
-        chosen = next(
-            (part for part in paragraphs if has_any(part, _REQUIREMENT_WEAK)),
-            paragraphs[0],
-        )
+    # «Deine Aufgaben» steht als eigener Absatz ueber der Aufzaehlung: Der
+    # Text darunter zaehlt, nicht die Ueberschrift.
+    texts: list[str] = []
+    sections: list[tuple[str, str]] = []
+    for index, part in enumerate(paragraphs):
+        if not _HEADING_ONLY.fullmatch(part):
+            texts.append(part)
+            continue
+        following = paragraphs[index + 1] if index + 1 < len(paragraphs) else ""
+        if following and not _HEADING_ONLY.fullmatch(following):
+            sections.append((part.casefold(), following))
+    if not texts:
+        return "", ""
+
+    # Zuerst der Abschnitt mit den geforderten Faehigkeiten.
+    chosen = ""
+    kind = ""
+    for heading, following in sections:
+        if any(cue in heading for cue in _PROFILE_HEADINGS):
+            chosen, kind = following, "profil"
+            break
+    if not chosen:
+        hit = next((part for part in texts if has_any(part, _REQUIREMENT_STRONG)), "")
+        if hit:
+            chosen, kind = hit, "profil"
+    if not chosen and sections:
+        heading, following = sections[0]
+        chosen = following
+        kind = "aufgaben" if _TASK_CUE.search(heading) else ""
+    if not chosen:
+        hit = next((part for part in texts if has_any(part, _REQUIREMENT_WEAK)), "")
+        chosen = hit or texts[0]
+    if not chosen:
+        return "", ""
+    if kind != "profil" and _TASK_CUE.match(chosen):
+        # «Deine Aufgaben: …» steht im selben Absatz wie die Aufzählung.
+        kind = "aufgaben"
     # «Anforderungen:», «Ihr Profil –» und aehnliche Einleitungen zaehlen nicht.
     chosen = re.sub(
-        r"^(?:anforderungen|voraussetzungen|ihr profil|das bringen sie mit|"
-        r"wir erwarten|aufgaben(?:gebiet)?|qualifikationen?|"
-        r"was sie auszeichnet|was sie erwartet|unsere benefits|wir bieten|"
-        r"unser angebot|das bieten wir)\s*[:,\-–]\s*",
+        r"^" + _HEADING_PREFIX + _HEADING_WORDS + r"\s*[:,\-–]\s*",
         "",
         chosen,
         flags=re.IGNORECASE,
@@ -192,7 +264,7 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
     chosen = re.sub(r"(?:,\s*){2,}", ", ", chosen)
     chosen = re.sub(r"\s+", " ", chosen).strip(" ,;:.")
     if not chosen:
-        return ""
+        return "", ""
     # Nur ganze Saetze, solange sie in die kurze Zeile passen.
     first = re.match(r"^(.{1,%d}?[.!?])(?:\s|$)" % limit, chosen)
     if first is not None:
@@ -210,7 +282,47 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
         if shorter == chosen:
             break
         chosen = shorter
-    return chosen.strip(" ,;:.")
+    return chosen.strip(" ,;:."), kind
+
+
+# Persönliche Fürwörter: dann ist der Auszug eine Handlungsbeschreibung und
+# keine Aufzählung von Aufgaben.
+_PRONOUN = re.compile(r"\b(?:sie|du|dich|dir|wir|ich|uns|euch)\b", re.IGNORECASE)
+
+
+def requirement_sentence(requirements: str | None, kind: str = "") -> str:
+    """Auszug der Anzeige als fliessender Satz für das Anschreiben.
+
+    «Führung und Koordination des Teams, Beratung der Kundschaft» aus dem
+    Aufgaben-Abschnitt wird zu «Zum vielseitigen Aufgabenbereich gehören
+    Führung und Koordination des Teams sowie Beratung der Kundschaft.» Ganze
+    Sätze im Auszug folgen nach diesem Satz.
+
+    Stammt der Auszug aus dem Profil («Erfahrung in der Logistik, gute
+    Deutschkenntnisse») oder beginnt er mit «Sie», «du» oder «wir», bleibt der
+    neutrale Satz «Gefragt sind unter anderem: …».
+    """
+    text = re.sub(r"\s+", " ", str(requirements or "")).strip(" ,;:.")
+    if not text:
+        return ""
+    parts = [
+        part.strip(" ,;:.")
+        for part in re.split(r"(?<=[.!?])\s+", text)
+        if part.strip(" ,;:.")
+    ]
+    if not parts:
+        return ""
+    first = parts[0]
+    if kind != "aufgaben" or _PRONOUN.search(first):
+        return f"Gefragt sind unter anderem: {text}."
+    # Die letzte Aufzählung mit «sowie» anschliessen: «A, B, C» wird «A, B
+    # sowie C». Steht kein Komma, bleibt es bei einem Punkt.
+    cut = first.rfind(", ")
+    listed = f"{first[:cut]} sowie {first[cut + 2:]}" if cut > 0 else first
+    sentences = [f"Zum vielseitigen Aufgabenbereich gehören {listed}."]
+    for part in parts[1:]:
+        sentences.append(f"{part[0].upper()}{part[1:]}.")
+    return " ".join(sentences)
 
 
 def normalize(value: str | None) -> str:
@@ -1094,20 +1206,43 @@ def source_label(source: str | None) -> str:
     return value
 
 
+def _family_name(value: str) -> str:
+    """Nachname mit akademischem Titel, ohne Vornamen.
+
+    «Boris Pilchowski» wird zu «Pilchowski», «Dr. Boris Pilchowski» zu
+    «Dr. Pilchowski». Ein einzelnes Wort bleibt stehen.
+    """
+    words = value.split()
+    if len(words) < 2:
+        return " ".join(words)
+    person = split_person_name(value)
+    if not (person.first and person.last):
+        return " ".join(words)
+    first = person.first.split()
+    if len(first) == 1 and first[0][:1].islower():
+        # «von Arx»: ein Namenszusatz, kein Vorname - der Name bleibt ganz.
+        return " ".join(words)
+    titles = [
+        word for word in words if word.rstrip(".").casefold() in _CONTACT_TITLES
+    ]
+    return " ".join([*titles, person.last])
+
+
 def salutation(contact: str | None) -> str:
     """Anrede aus "Herr Müller"/"Frau Meier"; sonst allgemein.
 
-    Steht im Kontakt nur ein Name ("Steven Müller"), wird der Vorname in der
-    amtlichen Namensliste nachgeschlagen und daraus Herr oder Frau abgeleitet.
-    Bleibt der Vorname unklar (etwa Andrea oder Simone), gilt die allgemeine
-    Anrede - geraten wird nicht.
+    Der Vorname faellt weg: «Herr Boris Pilchowski» wird zu «Sehr geehrter
+    Herr Pilchowski». Steht im Kontakt nur ein Name ("Steven Müller"), wird der
+    Vorname in der amtlichen Namensliste nachgeschlagen und daraus Herr oder
+    Frau abgeleitet. Bleibt der Vorname unklar (etwa Andrea oder Simone), gilt
+    die allgemeine Anrede - geraten wird nicht.
     """
     text = (contact or "").strip()
     lowered = text.lower()
     if lowered.startswith("herr "):
-        return f"Sehr geehrter {text}"
+        return f"Sehr geehrter Herr {_family_name(text[5:])}"
     if lowered.startswith("frau "):
-        return f"Sehr geehrte {text}"
+        return f"Sehr geehrte Frau {_family_name(text[5:])}"
     person = split_person_name(text)
     if person.gender and person.last and person.first:
         title = "Herr" if person.gender == "m" else "Frau"

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import urllib.parse
 from pathlib import Path
 
 import pytest
@@ -15,6 +16,7 @@ try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
         JobsPage,
         _sort_value,
         passende_jobs,
+        route_url,
         source_label,
     )
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
@@ -111,6 +113,10 @@ class _Window:
         self.store = _Store(jobs)
         self.pipeline = _Pipeline(templates)
         self.unignored: list[str] = []
+        self.opened: list[str] = []
+
+    def open_url(self, url: str) -> None:
+        self.opened.append(url)
 
     def statusBar(self):
         return _Bar()
@@ -260,15 +266,13 @@ def test_ohne_passung_is_labelled_nicht_passend(app, tmp_path) -> None:
     assert "Fähigkeiten: 0 von 0 (Stichworte)" in fit_cell.toolTip()
 
 
-def test_clicking_the_tile_clears_both_hide_boxes(app, tmp_path) -> None:
+def test_clicking_the_tile_clears_the_hide_box(app, tmp_path) -> None:
     window = _Window([_job("offen", "passend")], tmp_path / "vorlagen.json")
     page = JobsPage(window)
-    page.hide_forms.setChecked(True)
     page.hide_brokers.setChecked(True)
     page.status.setCurrentIndex(page.status.findData("neu"))
     page.show_passend_jobs()
     assert page.status.currentData() == "passend"
-    assert not page.hide_forms.isChecked()
     assert not page.hide_brokers.isChecked()
     assert [row["id"] for row in page._rows] == ["offen"]
 
@@ -301,14 +305,14 @@ def test_context_menu_offers_undo_only_for_ignored_jobs(app, tmp_path) -> None:
     window = _Window(jobs, tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, undo = page.context_menu(jobs[0])
+    menu, _fetch, undo, _route = page.context_menu(jobs[0])
     assert "Nicht mehr ignorieren" in [action.text() for action in menu.actions()]
     assert undo is not None
     page.unignore([jobs[0]])
     assert window.unignored == ["ignoriert"]
 
     # Bei einer offenen Stelle steht der Punkt gar nicht im Menue.
-    menu, _fetch, undo = page.context_menu(jobs[1])
+    menu, _fetch, undo, _route = page.context_menu(jobs[1])
     assert "Nicht mehr ignorieren" not in [action.text() for action in menu.actions()]
     assert undo is None
 
@@ -434,3 +438,43 @@ def test_broker_heuristic_recognises_agencies() -> None:
         known=["Adecco"],
     )
     assert found == ["Randstad AG", "ManpowerGroup"]
+
+
+def test_route_url_uses_home_and_job_address() -> None:
+    profile = {"strasse": "Bahnhofstrasse 1", "plz": "9436", "wohnort": "Balgach"}
+    job = {"street": "Marktgasse 12", "zip": "9000", "city": "St. Gallen"}
+    url = route_url(profile, job)
+    assert url.startswith("https://www.google.com/maps/dir/?api=1&")
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    assert query["origin"] == ["Bahnhofstrasse 1, 9436 Balgach"]
+    assert query["destination"] == ["Marktgasse 12, 9000 St. Gallen"]
+    assert query["travelmode"] == ["driving"]
+
+
+def test_route_url_needs_the_address_of_the_job() -> None:
+    assert route_url({"strasse": "Bahnhofstrasse 1"}, {"city": ""}) == ""
+
+
+def test_context_menu_opens_the_route(app, tmp_path) -> None:
+    job = _job("ort", "passend")
+    job.update({"street": "Marktgasse 12", "zip": "9000", "city": "St. Gallen"})
+    window = _Window([job], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+
+    menu, _fetch, _undo, route = page.context_menu(job)
+
+    assert "Route anzeigen …" in [action.text() for action in menu.actions()]
+    assert route.isEnabled()
+    page.show_route(job)
+    assert window.opened
+    query = urllib.parse.parse_qs(urllib.parse.urlsplit(window.opened[0]).query)
+    assert query["destination"] == ["Marktgasse 12, 9000 St. Gallen"]
+
+
+def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
+    job = _job("leer", "passend")
+    page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
+
+    _menu, _fetch, _undo, route = page.context_menu(job)
+
+    assert not route.isEnabled()

@@ -218,6 +218,7 @@ def test_every_requested_column_has_a_filter_symbol(app, tmp_path) -> None:
     header = page.table.horizontalHeader()
     expected = {
         "F",
+        "G",
         "Titel",
         "Pensum",
         "Firma",
@@ -602,3 +603,42 @@ def test_right_click_on_the_search_button_requests_its_menu(app) -> None:
 
     assert positions, "Rechtsklick muss das Menü anfordern"
     assert (positions[0].x(), positions[0].y()) == (30, 40)
+
+
+def test_salary_column_shows_g_with_the_sentence(app, tmp_path) -> None:
+    jobs = [
+        _job(
+            "mit",
+            description=(
+                "Deine Aufgaben: Du leitest das Team. Bitte nennen Sie uns Ihre "
+                "Gehaltsvorstellung."
+            ),
+        ),
+        _job("ohne", description="Disposition und Zoll."),
+    ]
+    page = _page(tmp_path, jobs)
+    column = COLUMNS.index("G")
+
+    marked = page.table.item(0, column)
+    assert marked is not None and marked.text() == "G"
+    assert "Gehaltsvorstellung" in marked.toolTip()
+    unmarked = page.table.item(1, column)
+    assert unmarked is not None and unmarked.text() == ""
+    assert unmarked.toolTip() == ""
+
+
+def test_salary_column_filters_with_and_without(app, tmp_path) -> None:
+    jobs = [
+        _job("mit", description="Bitte nennen Sie uns Ihre Lohnvorstellung."),
+        _job("ohne", description="Disposition und Zoll."),
+    ]
+    page = _page(tmp_path, jobs)
+
+    page.apply_column_filter("G", {"mode": "with"})
+    assert page.table.rowCount() == 1
+
+    page.apply_column_filter("G", {"mode": "without"})
+    assert page.table.rowCount() == 1
+
+    page.apply_column_filter("G", None)
+    assert page.table.rowCount() == 2

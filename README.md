@@ -1,4 +1,4 @@
-# AutoApplication 1.2.7
+# AutoApplication 1.2.8
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -181,8 +181,10 @@ die Anzeige und bis zu zwei Folgeseiten (höchstens vier Seiten je Stelle); auf
 den Folgeseiten gilt auch ein «Apply»-Knopf ohne Link als Bewerbungsweg. Nur
 eine Bewerbung per E-Mail gilt nicht als Formular – verlangt die Seite hinter
 dem Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg. Die Suchzeile darüber
-findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
-blendet alle Stellen aus, die in der Spalte **F** markiert sind. Die Checkbox
+findet auch Adresse und Postleitzahl. Die Spalte **F** lässt sich im
+Tabellenkopf filtern, wenn nur Stellen ohne Formular bleiben sollen. Steht in
+der Spalte **G** ein «G», fragt die Anzeige nach dem Gehalt oder der
+Gehaltsvorstellung; der Mauszeiger über dem G nennt den Satz aus der Anzeige. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
 Jobbörsen → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
 die Firma der markierten oder angehakten Zeilen in diese Liste auf. Für
@@ -238,7 +240,27 @@ neu erzeugen mit `python packaging/make_names.py`.
 Steht der Name nur neben der Bewerbungsadresse (etwa «Steven Müller …
 HR@firma.ch») oder in der Adresse selbst (`steven.mueller@…`), findet ihn die
 KI-Auslese ebenfalls; das Programm prüft ihn an denselben Listen und setzt
-Herr/Frau nur bei eindeutigem Vornamen davor.
+Herr/Frau nur bei eindeutigem Vornamen davor. In der Anrede steht nur der
+Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
+
+- **Lohnvorstellung aus BFS-Medianen.** Fragt die Anzeige nach dem Gehalt, der
+  Gehaltsvorstellung oder dem Lohn, nennt das Anschreiben einen Betrag vor der
+  Grussformel: «Meine Lohnvorstellung liegt bei CHF 80'000 (Jahreslohn
+  inklusive 13. Monatslohn).» Grundlage sind die Medianlöhne der
+  Lohnstrukturerhebung 2022 des Bundesamts für Statistik nach Ausbildungsniveau
+  und Geschlecht (Universität, Fachhochschule, eidg. Fachausweis, Maturität,
+  Berufsausbildung, ohne Abschluss) sowie die Altersbänder 40–49 und 50–64. Das
+  Niveau kommt aus dem Feld **Ausbildung** unter **Persönliches**, das Alter aus
+  **Geburtsdatum**. Der Kanton kommt aus der **Adresse der Stelle**: aus dem
+  Kantonsfeld des Inserats, sonst aus dessen PLZ. Dann gilt der Median der
+  BFS-Grossregion (Zürich, Ostschweiz, Ticino …) statt der ganzen Schweiz. Die
+  private Adresse zählt dafür nicht. Ohne Angabe zur Ausbildung zählt die
+  Berufsgruppe aus dem Stellentitel, mit dem regionalen Faktor. Nennt die Anzeige einen Monatslohn, zählt dieser mal 13; sonst
+  der Median mal 12 (der 13. Monatslohn steckt im BFS-Monatslohn schon drin).
+  Aufgerundet wird auf die nächsten 10 000 Franken. Beim Speichern prüft das
+  Programm das Geburtsdatum: Ein unlesbares Datum, ein Datum in der Zukunft
+  oder ein Alter ausserhalb von 14 bis 80 Jahren gibt einen Hinweis und wird
+  nicht gespeichert.
 Steht im Datensatz nur ein Nachname ohne «Herr», «Frau» oder Vornamen, gilt
 die Ansprechperson als unvollständig: Der nächste Lauf (und **Alle Adressen
 vervollständigen** im Rechtsklick-Menü) sucht Anzeige, eingebettete Seite und
@@ -271,7 +293,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.7-Setup.exe` von der
+`AutoApplication-1.2.8-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

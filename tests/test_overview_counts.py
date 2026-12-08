@@ -393,10 +393,9 @@ def test_zero_new_card_clears_the_job_filter(app, tmp_path) -> None:
     assert window.jobs is not None
     store = window.store
     jobs = window.jobs
-    # Von Hand filtern: nur «Beworben», ohne Formulare, mit Suchtext.
+    # Von Hand filtern: nur «Beworben», mit Suchtext.
     jobs.status.setCurrentIndex(jobs.status.findData("beworben"))
     jobs.search.setText("Disponent")
-    jobs.hide_forms.setChecked(True)
     jobs.refresh()
     # Alles Neueste erledigt: die Kachel steht auf 0.
     for job in store.list_jobs():
@@ -409,7 +408,7 @@ def test_zero_new_card_clears_the_job_filter(app, tmp_path) -> None:
     assert window.calls[-1] == "jobs"
     assert jobs.status.currentData() == ""
     assert jobs.search.text() == ""
-    assert not jobs.hide_forms.isChecked() and not jobs.hide_brokers.isChecked()
+    assert not jobs.hide_brokers.isChecked()
     assert len(jobs._rows) == 6
 
 

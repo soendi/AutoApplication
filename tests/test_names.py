@@ -70,3 +70,18 @@ def test_addresses_and_numbers_are_not_names() -> None:
 def test_salutation_keeps_explicit_title() -> None:
     assert salutation("Herr Müller") == "Sehr geehrter Herr Müller"
     assert salutation("Frau Meier") == "Sehr geehrte Frau Meier"
+
+
+def test_salutation_drops_the_first_name() -> None:
+    assert salutation("Herr Boris Pilchowski") == "Sehr geehrter Herr Pilchowski"
+    assert salutation("Frau Anna Müller") == "Sehr geehrte Frau Müller"
+    # Akademische Titel bleiben, Namenszusätze auch.
+    assert (
+        salutation("Herr Dr. Boris Pilchowski")
+        == "Sehr geehrter Herr Dr. Pilchowski"
+    )
+    assert salutation("Herr von Arx") == "Sehr geehrter Herr von Arx"
+    assert (
+        salutation("Frau Anna van der Berg")
+        == "Sehr geehrte Frau van der Berg"
+    )

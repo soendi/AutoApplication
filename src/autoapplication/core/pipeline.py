@@ -62,6 +62,12 @@ from .ostjob import (
     search_jobs,
 )
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
+from .salary import (
+    add_salary_line,
+    canton_of_job,
+    salary_basis,
+    salary_sentence,
+)
 from .readiness import Readiness, check_readiness
 from .sources import identity_key, search_all
 from .store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES, Store
@@ -2147,9 +2153,18 @@ class Pipeline:
         if not body:
             body = self._short_mail(job, digest, anrede, labels)
         # Dieselbe gerenderte Vorlage setzt der Brief fort.
-        return subject, body, self._letter_text(
+        letter = self._letter_text(
             job, digest, template_body, company_info, letter_style
         )
+        # Fragt die Anzeige nach dem Lohn, nennt der Brief die Lohnvorstellung
+        # vor der Grussformel.
+        # Der Kanton der Stelle waehlt die BFS-Grossregion; die private
+        # Adresse zaehlt dafuer nicht.
+        canton = canton_of_job(job.canton, job.zip)
+        sentence = salary_sentence(
+            profile, job.title, job.description, canton=canton
+        )
+        return subject, body, add_salary_line(letter, sentence)
 
     def _short_mail(
         self,
@@ -3157,6 +3172,18 @@ class Pipeline:
         subject, body, letter = self._write_mail(
             template, job, digest, attachments=attachments
         )
+        # Steht die Lohnvorstellung im Brief, zeigt die Vorschau, worauf sie
+        # beruht: Ausbildung, Median, Altersband und gerundeter Betrag.
+        profile = self.settings.profile()
+        canton = canton_of_job(job.canton, job.zip)
+        sentence = salary_sentence(
+            profile, job.title, job.description, canton=canton
+        )
+        basis = ""
+        if sentence and sentence in letter:
+            basis = salary_basis(
+                profile, job.title, job.description, canton=canton
+            )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.
         warnings: list[str] = []
@@ -3180,6 +3207,7 @@ class Pipeline:
             "subject": subject,
             "body": body,
             "letter": letter,
+            "salary_basis": basis,
         }
         return {
             "job_id": job.id,
@@ -3190,6 +3218,7 @@ class Pipeline:
             "subject": subject,
             "body": body,
             "letter": letter,
+            "salary_basis": basis,
             "company_source": self._company_sources.get(job.id, ""),
             "attachments": attachments,
             # Dateien aus dem Unterlagenordner mit ihrer Art: im Fenster

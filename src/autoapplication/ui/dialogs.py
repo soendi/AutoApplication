@@ -677,6 +677,7 @@ class DraftPreviewDialog(QDialog):
         title: str = "",
         company: str = "",
         company_source: str = "",
+        salary_basis: str = "",
         heading: str = "Bewerbung prüfen",
         intro: str = "",
     ) -> None:
@@ -850,6 +851,19 @@ class DraftPreviewDialog(QDialog):
             columns.addLayout(letter_column, 1)
 
         layout.addLayout(columns, 1)
+
+        # Worauf die Lohnvorstellung im Brief beruht: so lässt sich die Zahl
+        # prüfen, bevor der Entwurf entsteht.
+        self.salary_hint = QLabel(f"Lohnvorstellung im Brief: {salary_basis}")
+        self.salary_hint.setObjectName("Hint")
+        self.salary_hint.setWordWrap(True)
+        self.salary_hint.setTextInteractionFlags(Qt.TextSelectableByMouse)
+        self.salary_hint.setToolTip(
+            "Grundlage der Zahl im Anschreiben: Ausbildungsniveau oder "
+            "Berufsgruppe, Median, Altersband und Rundung."
+        )
+        self.salary_hint.setVisible(bool(salary_basis))
+        layout.addWidget(self.salary_hint)
 
         self.status = QLabel("")
         self.status.setObjectName("Hint")

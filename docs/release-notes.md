@@ -1,3 +1,58 @@
+## AutoApplication 1.2.8
+
+### Neu
+
+- **Lohnvorstellung im Anschreiben.** Fragt die Anzeige nach dem Lohn, setzt
+  das Programm vor die Grussformel einen Satz wie «Meine Lohnvorstellung
+  liegt bei CHF 90'000 (Jahreslohn inklusive 13. Monatslohn).» Grundlage sind
+  die Medianlöhne der BFS-Lohnstrukturerhebung 2022 nach Ausbildungsniveau und
+  Geschlecht. Das Niveau liest das Programm aus dem Feld **Ausbildung**
+  («EFZ», «Fachhochschule», «eidg. Fachausweis», «Matur», «Universität»); ohne
+  Angabe zählt die Berufsgruppe aus dem Stellentitel.
+- **Altersband aus dem Geburtsdatum.** Das Feld **Geburtsdatum** unter
+  **Persönliches** bestimmt das Band 40–49 oder 50–64. Ein unlesbares Datum,
+  ein Datum in der Zukunft oder ein Alter ausserhalb von 14 bis 80 Jahren gibt
+  beim Speichern einen Hinweis; der Rest des Formulars wird dann nicht
+  gespeichert.
+- **Region der Stelle.** Der Kanton kommt aus der **Adresse der Stelle**: aus
+  dem Kantonsfeld des Inserats, sonst aus dessen PLZ. Dann gilt der Median der
+  BFS-Grossregion (Zürich, Ostschweiz, Ticino …) statt der ganzen Schweiz; die
+  private Adresse zählt dafür nicht. Die PLZ-Zuordnung stammt aus dem
+  amtlichen Ortschaftenverzeichnis von swisstopo und liegt als Tabelle
+  `plz_kanton.csv` bei.
+- **Vorschau zeigt die Rechnung.** In der Bewerbungsvorschau steht unter den
+  Texten, worauf die Zahl beruht: Ausbildungsniveau oder Berufsgruppe,
+  Region, Median, Altersband und der gerundete Betrag.
+- **Spalte «G» für Gehaltshinweise.** Steht im Inserat ein Wort wie Gehalt,
+  Lohn, Lohnvorstellung oder Salär, zeigt die neue Spalte neben «F» ein
+  «G». Der Mauszeiger über dem G nennt den ganzen Satz aus der Anzeige; der
+  Filter im Tabellenkopf trennt Stellen mit und ohne Gehaltsangabe.
+- **Route anzeigen.** Das Kontextmenü einer Stelle öffnet «Route anzeigen …»
+  in Google Maps: von der eigenen Adresse zur Adresse der Stelle.
+
+### Verbessert
+
+- **Anrede ohne Vornamen.** Heisst die Ansprechperson «Herr Boris Pilchowski»,
+  beginnt der Brief mit «Sehr geehrter Herr Pilchowski». Titel und
+  Namenszusätze bleiben stehen.
+- **Anforderungs-Auszug als Satz.** Aus einem Aufgaben-Abschnitt wird «Zum
+  vielseitigen Aufgabenbereich gehören Führung und Koordination des Teams,
+  Beratung der Kundschaft sowie Erledigung administrativer Tätigkeiten.»
+  Stammt der Auszug aus dem Profil, bleibt der neutrale Satz «Gefragt sind
+  unter anderem: …».
+- **Kein Lohn doppelt im Brief.** Nennt die KI im Anschreiben schon einen Lohn,
+  setzt das Programm keinen zweiten Satz ein. Der Prompt sagt der KI
+  zusätzlich, dass sie keinen eigenen Lohn nennt – die Zahl stammt aus dem
+  Profil.
+- **Die Suche hat keinen Schalter «ohne Bewerbungsformulare» mehr.** Stellen
+  ohne Formular lassen sich in der Liste über die Spalte «F» filtern.
+
+### Behoben
+
+- **Überschriften und Benefits im Auszug.** «Deine Aufgaben» oder «Dein
+  Profil» zählen nicht mehr als Inhalt; der Auszug kommt aus dem Absatz
+  darunter. Ein Benefits-Abschnitt ohne Aufgaben wird übersprungen.
+
 ## AutoApplication 1.2.7
 
 ### Behoben

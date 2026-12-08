@@ -8,9 +8,11 @@ from autoapplication.core.text import (
     experience_years,
     follows_street,
     job_requirements,
+    job_requirements_section,
     name_near_email,
     contact_person,
     person_name,
+    requirement_sentence,
     strip_html,
     werdegang_rows,
     werdegang_text,
@@ -360,3 +362,86 @@ def test_job_requirements_does_not_end_on_a_hanging_word() -> None:
     assert not excerpt.endswith(" von")
     assert excerpt.endswith("Zubereitung")
     assert len(excerpt) <= 200
+
+
+def test_job_requirements_reads_the_list_under_a_heading() -> None:
+    text = (
+        "Über uns\n\nWir sind ein Familienbetrieb in St. Gallen.\n\n"
+        "Deine Aufgaben\n\n- Du leitest das Team\n- Du berätst Kundschaft\n"
+    )
+    excerpt = job_requirements(text)
+    # «Deine Aufgaben» ist die Überschrift, nicht Inhalt des Briefs.
+    assert "Deine Aufgaben" not in excerpt
+    assert excerpt.startswith("Du leitest das Team")
+
+
+def test_job_requirements_prefers_the_profile_section_over_the_tasks() -> None:
+    text = (
+        "Deine Aufgaben\n\n- Du leitest das Team\n\n"
+        "Dein Profil\n\n- Erfahrung im Verkauf\n- Gute Deutschkenntnisse\n"
+    )
+    excerpt = job_requirements(text)
+    assert excerpt.startswith("Erfahrung im Verkauf")
+    assert "Dein Profil" not in excerpt
+
+
+def test_job_requirements_skips_a_benefits_section_that_stands_alone() -> None:
+    text = "Unsere Benefits\n\n- Firmenabo\n- Moderne Büros\n"
+    assert job_requirements(text) == ""
+
+
+def test_requirement_sentence_makes_a_flowing_sentence() -> None:
+    excerpt = (
+        "Führung und Koordination des Teams, kompetente und freundliche "
+        "Beratung der Kundschaft, Erledigung administrativer Tätigkeiten, "
+        "die Sicherstellung eines ansprechenden Ladenbildes"
+    )
+    assert requirement_sentence(excerpt, "aufgaben") == (
+        "Zum vielseitigen Aufgabenbereich gehören Führung und Koordination "
+        "des Teams, kompetente und freundliche Beratung der Kundschaft, "
+        "Erledigung administrativer Tätigkeiten sowie die Sicherstellung "
+        "eines ansprechenden Ladenbildes."
+    )
+
+
+def test_requirement_sentence_keeps_following_sentences() -> None:
+    excerpt = (
+        "Führung des Teams, Beratung der Kundschaft. "
+        "Ebenfalls umfasst die Tätigkeit die Zubereitung der Produkte"
+    )
+    assert requirement_sentence(excerpt, "aufgaben") == (
+        "Zum vielseitigen Aufgabenbereich gehören Führung des Teams sowie "
+        "Beratung der Kundschaft. Ebenfalls umfasst die Tätigkeit die "
+        "Zubereitung der Produkte."
+    )
+
+
+def test_requirement_sentence_stays_neutral_with_pronouns() -> None:
+    excerpt = "Sie beraten die Kundschaft, Sie führen das Team"
+    assert requirement_sentence(excerpt, "aufgaben") == (
+        "Gefragt sind unter anderem: Sie beraten die Kundschaft, Sie führen "
+        "das Team."
+    )
+    assert requirement_sentence("") == ""
+
+
+def test_requirement_sentence_stays_neutral_for_the_profile() -> None:
+    excerpt = "Erfahrung in der Logistik, gute Deutschkenntnisse"
+    neutral = (
+        "Gefragt sind unter anderem: Erfahrung in der Logistik, "
+        "gute Deutschkenntnisse."
+    )
+    assert requirement_sentence(excerpt, "profil") == neutral
+    assert requirement_sentence(excerpt) == neutral
+
+
+def test_job_requirements_section_reports_where_the_excerpt_comes_from() -> None:
+    tasks = "Ihre Aufgaben:\n- Führung des Teams\n- Beratung der Kundschaft"
+    excerpt, kind = job_requirements_section(tasks)
+    assert kind == "aufgaben"
+    assert excerpt == "Führung des Teams, Beratung der Kundschaft"
+
+    profile = "Ihr Profil:\n- Erfahrung in der Logistik\n- gute Deutschkenntnisse"
+    assert job_requirements_section(profile)[1] == "profil"
+
+    assert job_requirements_section("") == ("", "")

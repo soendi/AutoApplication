@@ -177,3 +177,31 @@ def test_database_tab_counts_and_deletes_after_confirmation(
     assert window.store.count_jobs() == 0
     assert "Keine Stelle betroffen" in page.delete_count.text()
     assert asked and "gelöscht" in asked[0]
+
+
+def test_invalid_birth_date_warns_and_saves_nothing(app, tmp_path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+    hints: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda *args, **kwargs: hints.append(args[2])
+    )
+
+    page.vorname.setText("Erika")
+    page.geburtstag.setText("31.02.1985")
+    page.save()
+    assert hints and "kein gültiges Datum" in hints[0]
+    assert Settings(path).load().text("profile.vorname") == ""
+    assert Settings(path).load().text("profile.geburtsdatum") == ""
+
+    page.geburtstag.setText("01.01.2030")
+    page.save()
+    assert "liegt in der Zukunft" in hints[-1]
+
+    page.geburtstag.setText("14.03.1985")
+    page.save()
+    assert Settings(path).load().text("profile.geburtsdatum") == "14.03.1985"
+    assert Settings(path).load().text("profile.vorname") == "Erika"
+

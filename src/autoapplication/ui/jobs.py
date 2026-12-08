@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import urllib.parse
 from typing import Any
 
 from PySide6.QtCore import (
@@ -47,6 +48,7 @@ from ..core.matching import (
 )
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
+from ..core.salary import salary_mention
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import (
     choose_template,
@@ -56,6 +58,42 @@ from ..core.templates import (
 )
 from ..core.text import format_date, normalize
 from .dialogs import BrokerCandidatesDialog
+
+# Google Maps mit der Route von der eigenen Adresse zur Stelle.
+MAPS_ROUTE = "https://www.google.com/maps/dir/?api=1"
+MAPS_TRAVEL = "driving"
+
+
+def _address_text(street: Any, zip_code: Any, city: Any) -> str:
+    """«Strasse, PLZ Ort» aus den Angaben, die es gibt."""
+    parts = [str(street or "").strip()]
+    place = " ".join(
+        part
+        for part in (str(zip_code or "").strip(), str(city or "").strip())
+        if part
+    )
+    if place:
+        parts.append(place)
+    return ", ".join(part for part in parts if part)
+
+
+def route_url(profile: dict[str, Any], job: dict[str, Any]) -> str:
+    """Google-Maps-Route von der eigenen Adresse zur Adresse der Stelle.
+
+    Ist die Adresse der Stelle leer, bleibt der Text leer: Dann laesst sich
+    keine Route berechnen.
+    """
+    destination = _address_text(job.get("street"), job.get("zip"), job.get("city"))
+    if not destination:
+        return ""
+    params = {"destination": destination, "travelmode": MAPS_TRAVEL}
+    origin = _address_text(
+        profile.get("strasse"), profile.get("plz"), profile.get("wohnort")
+    )
+    if origin:
+        params["origin"] = origin
+    return f"{MAPS_ROUTE}&{urllib.parse.urlencode(params)}"
+
 
 STATUS_LABELS = {
     "neu": "Neu",
@@ -164,6 +202,7 @@ FILTER_DELAY_MS = 500
 COLUMNS = (
     "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
+    "G",  # Anzeige fragt nach dem Gehalt
     "Datum",
     "Titel",
     "Pensum",
@@ -188,6 +227,7 @@ HIT_COLUMN = COLUMNS.index("Treffer")
 # Spalten, deren Inhalt mittig steht (Zahlen, Datum, kurze Kennzeichen).
 CENTERED = {
     "F",
+    "G",
     "Datum",
     "Pensum",
     "PLZ",
@@ -202,6 +242,7 @@ CENTERED = {
 # Spalten mit Filter im Kopf. Das Haekchen und «Datum» bleiben aussen vor.
 FILTER_COLUMNS = (
     "F",
+    "G",
     "Titel",
     "Pensum",
     "Firma",
@@ -232,6 +273,7 @@ TEXT_FILTER_MODES = (
 # «Nur mit …» und «Nur ohne …» - der Text nennt, was da ist oder fehlt.
 FLAG_FILTER_LABELS = {
     "F": ("Nur mit Formular", "Nur ohne Formular"),
+    "G": ("Nur mit Gehaltsangabe", "Nur ohne Gehaltsangabe"),
     "Adresse": ("Nur mit Adresse", "Nur ohne Adresse"),
     "PLZ": ("Nur mit PLZ", "Nur ohne PLZ"),
     "Ort": ("Nur mit Ort", "Nur ohne Ort"),
@@ -284,6 +326,7 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
 DEFAULT_WIDTHS = {
     "": 34,
     "F": 40,
+    "G": 40,
     "Datum": 85,
     "Titel": 210,
     "Pensum": 80,
@@ -421,6 +464,8 @@ def _sort_value(
     header = COLUMNS[column] if 0 <= column < len(COLUMNS) else ""
     if header == "F":
         return 1 if job.get("has_form") else 0
+    if header == "G":
+        return 1 if salary_mention(job.get("description")) else 0
     if header == "Datum":
         # ISO-Datum aus der Ablage sortiert richtig, auch wenn dd.mm. steht.
         return str(job.get("published") or job.get("first_seen") or "")
@@ -707,17 +752,6 @@ class JobsPage(QWidget):
         if index >= 0:
             self.status.setCurrentIndex(index)
         self.status.blockSignals(False)
-        # Stellen mit Bewerbungsformular (F) ausblenden. Der Zustand wird beim
-        # Umschalten gespeichert und gilt beim naechsten Start wieder.
-        self.hide_forms = QCheckBox("ohne Bewerbungsformulare")
-        self.hide_forms.setToolTip(
-            "Stellen mit einem Bewerbungsformular (F in der Spalte F) "
-            "in der Tabelle ausblenden."
-        )
-        self.hide_forms.setChecked(
-            self.window.settings.flag("search.hide_forms", False)
-        )
-        self.hide_forms.toggled.connect(self._hide_forms_changed)
         # Firmen aus der Jobvermittler-Liste ausblenden. Der Zustand wird
         # beim Umschalten gespeichert und gilt beim naechsten Start wieder.
         self.hide_brokers = QCheckBox("ohne Jobvermittler")
@@ -730,7 +764,6 @@ class JobsPage(QWidget):
         )
         self.hide_brokers.toggled.connect(self._hide_brokers_changed)
         filters.addWidget(self.search, 1)
-        filters.addWidget(self.hide_forms)
         filters.addWidget(self.hide_brokers)
         filters.addWidget(self.status)
         self.search_button = SearchButton("Jetzt Stellen neu suchen")
@@ -774,6 +807,10 @@ class JobsPage(QWidget):
             "Treffer in Prozent: Pflichtanforderungen (Ausbildung, Erfahrung, "
             "Sprachen, Ausweise) 50 %, Fähigkeiten 30 %, Interessen 20 %. "
             "Grün ist der höchste Wert der Liste, rot der tiefste."
+        )
+        self.table.horizontalHeaderItem(COLUMNS.index("G")).setToolTip(
+            "G: Die Anzeige fragt nach dem Gehalt, dem Lohn oder einer "
+            "Gehaltsvorstellung. Der Mauszeiger über dem G nennt den Satz."
         )
         self.table.horizontalHeaderItem(COLUMNS.index("Quelle")).setToolTip(
             "Woher die Anzeige stammt: ostjob.ch oder JobScout24."
@@ -1038,6 +1075,9 @@ class JobsPage(QWidget):
             )
         if header == "F":
             present = bool(job.get("has_form"))
+            return present if mode == "with" else not present
+        if header == "G":
+            present = bool(salary_mention(job.get("description")))
             return present if mode == "with" else not present
         if header == "Pensum":
             span = workload_range(job.get("workload"))
@@ -1351,17 +1391,6 @@ class JobsPage(QWidget):
         )
 
     # ------------------------------------------------------------------
-    def _hide_forms_changed(self, checked: bool) -> None:
-        """Haekchen sofort merken - auch ohne «Speichern» in den Einstellungen."""
-        self.window.settings.set("search.hide_forms", checked)
-        try:
-            self.window.settings.save()
-        except OSError:
-            # Eine nicht schreibbare Einstellungsdatei darf die Ansicht nicht
-            # blockieren; dann gilt beim naechsten Start wieder der alte Wert.
-            pass
-        self.refresh()
-
     def _hide_brokers_changed(self, checked: bool) -> None:
         """Haekchen sofort merken - auch ohne «Speichern» in den Einstellungen."""
         self.window.settings.set("search.hide_job_brokers", checked)
@@ -1440,8 +1469,6 @@ class JobsPage(QWidget):
                 and not is_ignored(job.get("status"))
                 and not is_archived(job.get("status"))
             ]
-        if self.hide_forms.isChecked():
-            jobs = [job for job in jobs if not job.get("has_form")]
         if self.hide_brokers.isChecked():
             brokers = {
                 normalize(name) for name in self.window.settings.job_brokers()
@@ -1582,8 +1609,11 @@ class JobsPage(QWidget):
             language_score, language_total = language_fit_detail(job, languages)
             badge, badge_tip = readiness_badge(readiness_state)
             register_label, register_tip = register_detail(job)
+            # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
+            salary_hint = salary_mention(job.get("description"))
             values = {
                 "F": "F" if job.get("has_form") else "",
+                "G": "G" if salary_hint else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
                 "Titel": job.get("title") or "",
                 "Pensum": job.get("workload") or "",
@@ -1613,6 +1643,9 @@ class JobsPage(QWidget):
                 if header == "F":
                     if value:
                         item.setToolTip("Bewerbungsformular")
+                elif header == "G":
+                    if salary_hint:
+                        item.setToolTip(salary_hint)
                 elif header == "Ansprechperson":
                     item.setToolTip(
                         "Ansprechperson aus der Anzeige"
@@ -1770,7 +1803,7 @@ class JobsPage(QWidget):
 
     # ------------------------------------------------------------------
     def show_context_menu(self, position: Any) -> None:
-        """Rechtsklick auf eine Zeile: Angaben neu holen oder Ignoranz loesen."""
+        """Rechtsklick auf eine Zeile: Route, Angaben neu holen, Ignoranz."""
         index = self.table.indexAt(position)
         if not index.isValid():
             return
@@ -1778,16 +1811,27 @@ class JobsPage(QWidget):
         job = self._selected()
         if job is None:
             return
-        menu, fetch, undo = self.context_menu(job)
+        menu, fetch, undo, route = self.context_menu(job)
         chosen = menu.exec(self.table.viewport().mapToGlobal(position))
         if chosen is fetch:
             self.window.refresh_job(str(job.get("id") or ""))
         elif undo is not None and chosen is undo:
             self.unignore([job])
+        elif route is not None and chosen is route:
+            self.show_route(job)
 
-    def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, Any, Any]:
-        """Menue einer Zeile mit «neu holen» und «Ignoranz zuruecknehmen»."""
+    def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, Any, Any, Any]:
+        """Menue einer Zeile: Route, neu holen, Ignoranz zuruecknehmen."""
         menu = QMenu(self)
+        route = menu.addAction("Route anzeigen …")
+        route.setToolTip(
+            "Google Maps mit der Route von Ihrer Adresse zur Adresse der "
+            "Stelle öffnen."
+        )
+        if not route_url(self.window.settings.profile(), job):
+            # Ohne Adresse der Stelle gibt es keine Route.
+            route.setEnabled(False)
+        menu.addSeparator()
         fetch = menu.addAction("Daten neu aus dem Internet holen")
         fetch.setToolTip(
             "Die Anzeige erneut bei der Quelle abrufen und die gespeicherten "
@@ -1804,7 +1848,20 @@ class JobsPage(QWidget):
                 "bestimmt (passend oder nicht passend); eine vorhandene "
                 "Bewerbung bleibt «beworben»."
             )
-        return menu, fetch, undo
+        return menu, fetch, undo, route
+
+    def show_route(self, job: dict[str, Any]) -> None:
+        """Google Maps mit der Route von der eigenen Adresse zur Stelle öffnen."""
+        url = route_url(self.window.settings.profile(), job)
+        if not url:
+            QMessageBox.information(
+                self,
+                "Route anzeigen",
+                "Für diese Stelle ist keine Adresse gespeichert. Mit «Daten neu "
+                "aus dem Internet holen» lässt sie sich nachtragen.",
+            )
+            return
+        self.window.open_url(url)
 
     def prepare(self) -> None:
         job = self._selected()
@@ -1826,9 +1883,8 @@ class JobsPage(QWidget):
 
     def show_new_jobs(self) -> None:
         """Die zuletzt gefundenen Stellen zeigen (aus der Übersicht)."""
-        # Beide Ausblendungen und alle Spaltenfilter aus, damit der jüngste
-        # Zugang vollständig ist.
-        self.hide_forms.setChecked(False)
+        # Ausblendung und alle Spaltenfilter aus, damit der jüngste Zugang
+        # vollständig ist.
         self.hide_brokers.setChecked(False)
         self._clear_all_column_filters()
         index = self.status.findData("neu")
@@ -1839,7 +1895,6 @@ class JobsPage(QWidget):
     def clear_filters(self) -> None:
         """Alle Filter aus: die Stelle zeigt wieder alle gespeicherten Anzeigen."""
         self.search.clear()
-        self.hide_forms.setChecked(False)
         self.hide_brokers.setChecked(False)
         self._clear_all_column_filters()
         index = self.status.findData("")
@@ -1849,8 +1904,7 @@ class JobsPage(QWidget):
 
     def show_passend_jobs(self) -> None:
         """Die passenden Stellen zeigen (aus der Übersicht)."""
-        # Beide Ausblendungen aus, damit die Zahl der Übersicht aufgeht.
-        self.hide_forms.setChecked(False)
+        # Ausblendung aus, damit die Zahl der Übersicht aufgeht.
         self.hide_brokers.setChecked(False)
         self._clear_all_column_filters()
         index = self.status.findData("passend")

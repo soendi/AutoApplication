@@ -43,6 +43,7 @@ from ..core.documents import (
     write_template_preview,
 )
 from ..core.cantons import canonical_cantons, resolve_cantons
+from ..core.salary import birth_date_problem
 from ..core.geocode import (
     GeocodeResult,
     address_ready,
@@ -185,6 +186,15 @@ class SettingsPage(QWidget):
             "Steuert die Anrede im Betrieb: «Exportleiter/in Seefracht» wird "
             "zu «Exportleiter Seefracht» oder «Exportleiterin Seefracht»."
         )
+        # Geburtsdatum: daraus kommt das Alter für die Lohnvorstellung
+        # (Medianlöhne des BFS nach Altersband).
+        self.geburtstag = QLineEdit()
+        self.geburtstag.setPlaceholderText("z. B. 14.03.1985")
+        self.geburtstag.setToolTip(
+            "Geburtsdatum als TT.MM.JJJJ. Das Alter bestimmt den Medianlohn, "
+            "den AutoApplication als Lohnvorstellung vorschlägt, wenn die "
+            "Anzeige danach fragt."
+        )
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
         # Für den Bewerbungsreife-Check: Ausbildung und Ausweise.
@@ -279,6 +289,7 @@ class SettingsPage(QWidget):
             self.wohnort,
             self.telefon,
             self.email,
+            self.geburtstag,
             self.verfuegbar,
             self.ausbildung,
         ):
@@ -317,6 +328,7 @@ class SettingsPage(QWidget):
             ("Telefon", self.telefon, None),
             ("E-Mail", self.email, None),
             ("Geschlecht", self.gender, None),
+            ("Geburtsdatum", self.geburtstag, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Ausbildung", self.ausbildung, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
@@ -1670,6 +1682,7 @@ class SettingsPage(QWidget):
         gender_index = self.gender.findData(settings.text("profile.geschlecht"))
         self.gender.setCurrentIndex(gender_index if gender_index >= 0 else 0)
 
+        self.geburtstag.setText(settings.text("profile.geburtsdatum"))
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.ausbildung.setText(settings.text("profile.ausbildung"))
         merkmale = settings.capabilities()
@@ -1783,6 +1796,11 @@ class SettingsPage(QWidget):
                 self, "Uhrzeit", "Bitte die Uhrzeit als HH:MM angeben, z. B. 07:30."
             )
             return
+        problem = birth_date_problem(self.geburtstag.text())
+        if problem:
+            QMessageBox.warning(self, "Geburtsdatum", problem)
+            self.geburtstag.setFocus()
+            return
         settings = self.window.settings
         settings.set("profile.vorname", self.vorname.text().strip())
         settings.set("profile.nachname", self.nachname.text().strip())
@@ -1792,6 +1810,7 @@ class SettingsPage(QWidget):
         settings.set("profile.telefon", self.telefon.text().strip())
         settings.set("profile.email", self.email.text().strip())
         settings.set("profile.geschlecht", self.gender.currentData() or "")
+        settings.set("profile.geburtsdatum", self.geburtstag.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.ausbildung", self.ausbildung.text().strip())
         settings.set(

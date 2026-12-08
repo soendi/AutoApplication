@@ -1,0 +1,332 @@
+"""Lohnvorstellung: Medianlöhne des BFS, Aufrunden, Satz im Anschreiben."""
+
+from __future__ import annotations
+
+from datetime import date
+
+import pytest
+
+from autoapplication.core.salary import (
+    add_salary_line,
+    canton_for_zip,
+    canton_of_job,
+    age_on,
+    annual_expectation,
+    asks_for_salary,
+    birth_date_problem,
+    education_level,
+    format_chf,
+    mentions_salary,
+    monthly_from_ad,
+    region_of,
+    occupational_group,
+    round_up,
+    salary_basis,
+    salary_sentence,
+)
+
+TODAY = date(2026, 12, 8)
+
+
+def test_asks_for_salary() -> None:
+    assert asks_for_salary("Bitte senden Sie uns Ihre Gehaltsvorstellung.")
+    assert asks_for_salary("Wir bieten einen fairen Lohn.")
+    assert asks_for_salary("Salär nach Vereinbarung")
+    assert not asks_for_salary("Disposition, Transport und Zoll.")
+
+
+def test_monthly_wage_of_the_ad_counts_thirteen_times() -> None:
+    text = "Wir zahlen CHF 5'500.– pro Monat. Gehaltsvorstellung erwünscht."
+    assert monthly_from_ad(text) == 5500
+    assert annual_expectation({"geschlecht": "m"}, "Verkäufer", text) == 80_000
+
+
+def test_yearly_amounts_in_the_ad_are_not_monthly() -> None:
+    text = "Jahreslohn CHF 85'000. Gehaltsvorstellung erwünscht."
+    assert monthly_from_ad(text) is None
+
+
+def test_median_of_the_occupation_gives_the_expectation() -> None:
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    profile = {"geschlecht": "m", "geburtsdatum": "01.01.1980"}
+    # Dienstleistung/Verkauf, Mann, 40-49: 5313 * (7734/7066) * 12 = 69 780
+    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 70_000
+
+
+def test_occupation_group_from_the_title() -> None:
+    assert occupational_group("Teamleiter Verkauf") == "1"
+    assert occupational_group("Speditionskaufmann") == "3"
+    assert occupational_group("Verkäuferin") == "5"
+    assert occupational_group("Schreiner") == "7"
+    assert occupational_group("Magaziner") == "8"
+
+
+def test_age_from_the_birthday() -> None:
+    assert age_on("14.03.1985", TODAY) == 41
+    assert age_on("1985-03-14", TODAY) == 41
+    assert age_on("") is None
+    assert age_on("31.02.1985", TODAY) is None
+
+
+def test_rounding_to_the_next_ten_thousand() -> None:
+    assert round_up(69_780) == 70_000
+    assert round_up(70_000) == 70_000
+    assert format_chf(80_000) == "80'000"
+
+
+def test_sentence_only_when_the_ad_asks() -> None:
+    assert salary_sentence({}, "Verkäufer", "Disposition und Zoll.") == ""
+    sentence = salary_sentence(
+        {"geschlecht": "f", "geburtsdatum": "01.01.1980"},
+        "Verkäuferin",
+        "Bitte nennen Sie Ihre Gehaltsvorstellung.",
+        today=TODAY,
+    )
+    assert sentence == (
+        "Meine Lohnvorstellung liegt bei CHF 70'000 "
+        "(Jahreslohn inklusive 13. Monatslohn)."
+    )
+
+
+def test_salary_line_stands_before_the_sign_off() -> None:
+    letter = (
+        "Sehr geehrte Damen und Herren\n\nText.\n\n"
+        "Freundliche Grüsse\n\nErika Muster"
+    )
+    result = add_salary_line(letter, "Satz zur Lohnvorstellung.")
+    assert "Text.\n\nSatz zur Lohnvorstellung.\n\nFreundliche Grüsse" in result
+    # Zweimal einsetzen ändert nichts mehr.
+    assert add_salary_line(result, "Satz zur Lohnvorstellung.") == result
+
+
+def test_salary_mention_names_the_sentence() -> None:
+    from autoapplication.core.salary import salary_mention
+
+    text = (
+        "Deine Aufgaben: Du leitest das Team.\n\n"
+        "Wir freuen uns auf Ihre Bewerbung mit Gehaltsvorstellung."
+    )
+    assert salary_mention(text) == (
+        "Wir freuen uns auf Ihre Bewerbung mit Gehaltsvorstellung."
+    )
+    assert salary_mention("Disposition und Zoll.") == ""
+    assert salary_mention("") == ""
+
+
+def test_education_level_from_the_profile_text() -> None:
+    from autoapplication.core.salary import education_level
+
+    assert education_level("Speditionskaufmann EFZ") == "efz"
+    assert education_level("Kaufmännische Lehre") == "efz"
+    assert education_level("BSc FH Informatik") == "fh"
+    assert education_level("eidg. Fachausweis Logistik") == "fachausweis"
+    assert education_level("Gymnasiale Maturität") == "matur"
+    assert education_level("Universität Zürich, Master") == "uni"
+    assert education_level("angelernt") == "intern"
+    assert education_level("obligatorische Schule") == "obligatorisch"
+    assert education_level("") == ""
+
+
+def test_education_wins_over_the_occupation_group() -> None:
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "Universität Zürich, Master",
+        "geburtsdatum": "01.05.1980",
+    }
+    # Universität, Mann, 40-49: 11035 * (7734/7066) * 12 = 144 936
+    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 150_000
+
+    # Ohne Ausbildung zählt die Berufsgruppe: Verkauf, Mann = 70 000.
+    plain = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    assert annual_expectation(plain, "Verkäufer", text, today=TODAY) == 70_000
+
+
+def test_no_second_salary_when_the_letter_already_names_one() -> None:
+    letter = (
+        "Sehr geehrte Damen und Herren\n\nText.\n\n"
+        "Meine Gehaltsvorstellung liegt bei CHF 85'000 "
+        "(Jahreslohn inklusive 13. Monatslohn).\n\n"
+        "Freundliche Grüsse\n\nErika Muster"
+    )
+    sentence = (
+        "Meine Lohnvorstellung liegt bei CHF 90'000 "
+        "(Jahreslohn inklusive 13. Monatslohn)."
+    )
+    assert add_salary_line(letter, sentence) == letter
+    assert mentions_salary(letter) is True
+
+
+def test_a_plain_word_salary_does_not_block_the_sentence() -> None:
+    letter = (
+        "Sehr geehrte Damen und Herren\n\n"
+        "Über das Gehalt spreche ich gerne im Gespräch.\n\n"
+        "Freundliche Grüsse\n\nErika Muster"
+    )
+    sentence = "Meine Lohnvorstellung liegt bei CHF 90'000 (Jahreslohn inklusive 13. Monatslohn)."
+    result = add_salary_line(letter, sentence)
+    assert result.count("Lohnvorstellung") == 1
+    assert sentence in result
+
+
+def test_birth_date_problem_reports_bad_dates() -> None:
+    assert birth_date_problem("") == ""
+    assert birth_date_problem("14.03.1985") == ""
+    assert "kein gültiges Datum" in birth_date_problem("1985-13-01")
+    assert "kein gültiges Datum" in birth_date_problem("31.02.1985")
+    assert "liegt in der Zukunft" in birth_date_problem("01.01.2030")
+    assert "Alter von" in birth_date_problem("01.01.1900")
+
+
+def test_salary_basis_names_level_median_band_and_amount() -> None:
+    import re
+
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "Speditionskaufmann EFZ",
+        "geburtsdatum": "01.01.1985",
+    }
+    basis = salary_basis(profile, "Verkäufer", text, today=TODAY)
+    assert "Ausbildung Berufsausbildung (EFZ/EBA)" in basis
+    assert re.search(r"Median CHF [0-9']+ im Monat \(Mann\)", basis)
+    assert "Altersband 40–49" in basis
+    assert "aufgerundet auf CHF 90'000" in basis
+
+    # Ohne Lohnfrage in der Anzeige gibt es keine Grundlage.
+    assert salary_basis({"geschlecht": "m"}, "Verkäufer", "Nur Aufgaben.", today=TODAY) == ""
+
+
+def test_fachhochschule_is_not_read_as_university() -> None:
+    # «Fachhochschule» enthält «hochschule»: die Fachhochschule entscheidet.
+    assert education_level("Fachhochschule") == "fh"
+    assert education_level("Pädagogische Hochschule Zürich") == "fh"
+    assert education_level("Hochschule Luzern") == "fh"
+    assert education_level("BSc FH Informatik") == "fh"
+    # Die Universität bleibt Universität, auch mit «Hochschule» im Text.
+    assert education_level("Universität Zürich") == "uni"
+    assert education_level("ETH Zürich") == "uni"
+    assert education_level("Universitäre Hochschule") == "uni"
+
+
+def test_fachhochschule_pays_the_fh_median() -> None:
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    fh = {
+        "geschlecht": "m",
+        "ausbildung": "Fachhochschule",
+        "geburtsdatum": "01.05.1980",
+    }
+    uni = {
+        "geschlecht": "m",
+        "ausbildung": "Universität Zürich, Master",
+        "geburtsdatum": "01.05.1980",
+    }
+    # FH 9866, Uni 11035, Altersband 40-49: 130 000 gegen 150 000.
+    assert annual_expectation(fh, "Verkäufer", text, today=TODAY) == 130_000
+    assert annual_expectation(uni, "Verkäufer", text, today=TODAY) == 150_000
+
+
+def test_region_of_reads_short_and_long_canton_names() -> None:
+    assert region_of("ZH") == "4"
+    assert region_of("zh") == "4"
+    assert region_of("Zürich") == "4"
+    assert region_of("SG") == "5"
+    assert region_of("St. Gallen") == "5"
+    assert region_of("TI") == "7"
+    assert region_of("") == ""
+    assert region_of("Berlin") == ""
+
+
+def test_canton_gives_the_regional_median() -> None:
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    base = {
+        "geschlecht": "m",
+        "ausbildung": "Fachhochschule",
+        "geburtsdatum": "01.05.1980",
+    }
+    # Der Kanton kommt von der Stelle, nicht aus dem Profil.
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY) == 130_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="ZH") == 140_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="SG") == 130_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="TI") == 110_000
+    assert "Region Zürich" in salary_basis(
+        base, "Verkäufer", text, today=TODAY, canton="Zürich"
+    )
+
+
+def test_canton_scales_the_group_median_without_education() -> None:
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    man = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    # Verkauf, Mann: 5313 x (5755/7066) x Altersband x 12 = 56 833 -> 60 000.
+    assert annual_expectation(man, "Verkäufer", text, today=TODAY, canton="TI") == 60_000
+
+
+def test_canton_for_zip_reads_the_place_of_the_job() -> None:
+    assert canton_for_zip("9000") == "SG"
+    assert canton_for_zip("8004") == "ZH"
+    assert canton_for_zip("6900") == "TI"
+    assert canton_for_zip("1201") == "GE"
+    assert canton_for_zip(" 3000 ") == "BE"
+    # Runde Stadt-PLZ ohne eigenen Eintrag folgen dem nächsten Code.
+    assert canton_for_zip("8000") == "ZH"
+    assert canton_for_zip("6000") == "LU"
+    assert canton_for_zip("4000") == "BS"
+    # Grenz-PLZ mit zwei Kantonen bleiben offen.
+    assert canton_for_zip("1290") == ""
+    assert canton_for_zip("") == ""
+    assert canton_for_zip("999") == ""
+    assert canton_for_zip("9999") == ""
+
+
+def test_canton_of_job_prefers_the_field_then_the_zip() -> None:
+    assert canton_of_job("SG, TG", "") == "SG"
+    assert canton_of_job("St. Gallen", "") == "St. Gallen"
+    assert canton_of_job("", "9000") == "SG"
+    assert canton_of_job("", "") == ""
+
+
+def test_plz_table_loads_despite_its_source_comments() -> None:
+    from autoapplication.core import salary as module
+
+    ranges = module._plz_ranges()
+    assert len(ranges) > 1000
+    assert all(isinstance(start, int) and isinstance(end, int) for start, end, _ in ranges)
+    # Die erste Zeile der Datei ist ein Kommentar; die Tabelle beginnt danach.
+    assert ranges[0][2] == "VD"
+    assert canton_for_zip("1000") == "VD"
+
+
+# Eine bekannte Stadt je Kanton: Kantonskürzel, Stadt, PLZ.
+KNOWN_CITIES = (
+    ("ZH", "Zürich", "8001"),
+    ("BE", "Bern", "3001"),
+    ("LU", "Luzern", "6003"),
+    ("UR", "Altdorf", "6460"),
+    ("SZ", "Schwyz", "6430"),
+    ("OW", "Sarnen", "6060"),
+    ("NW", "Stans", "6370"),
+    ("GL", "Glarus", "8750"),
+    ("ZG", "Zug", "6300"),
+    ("FR", "Fribourg", "1700"),
+    ("SO", "Solothurn", "4500"),
+    ("BS", "Basel", "4001"),
+    ("BL", "Liestal", "4410"),
+    ("SH", "Schaffhausen", "8200"),
+    ("AR", "Herisau", "9100"),
+    ("AI", "Appenzell", "9050"),
+    ("SG", "St. Gallen", "9000"),
+    ("GR", "Chur", "7000"),
+    ("AG", "Aarau", "5000"),
+    ("TG", "Frauenfeld", "8500"),
+    ("TI", "Bellinzona", "6500"),
+    ("VD", "Lausanne", "1003"),
+    ("VS", "Sion", "1950"),
+    ("NE", "Neuchâtel", "2000"),
+    ("GE", "Genève", "1201"),
+    ("JU", "Delémont", "2800"),
+)
+
+
+@pytest.mark.parametrize("canton, city, plz", KNOWN_CITIES)
+def test_each_canton_has_a_known_city_in_the_plz_table(canton, city, plz) -> None:
+    assert canton_for_zip(plz) == canton, f"{plz} {city} sollte {canton} sein"

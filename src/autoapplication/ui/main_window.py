@@ -945,6 +945,7 @@ class MainWindow(QMainWindow):
             title=str(row.get("title") or ""),
             company=str(row.get("company") or ""),
             company_source=str(preview.get("company_source") or ""),
+            salary_basis=str(preview.get("salary_basis") or ""),
         )
         # Rechtschreibprüfung nur auf Knopfdruck: so werden auch die eigenen
         # Änderungen geprüft, und ohne Klick fallen keine Kosten an.
