@@ -19,13 +19,11 @@ Ohne Netz oder ohne Treffer bleibt der bisherige Wert stehen.
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 from typing import Callable
 
 from . import geocode, phonebook
 from .ostjob import clean_place, clean_zip
-from .text import normalize
 
 
 @dataclass(frozen=True)
@@ -51,22 +49,13 @@ def parse_place(value: str | None) -> tuple[str, str, str]:
     return place, canton, country
 
 
-def _fold(value: str | None) -> str:
-    """Vergleichsform eines Ortsnamens ohne Akzente und Satzzeichen."""
-    text = normalize(value).replace("sankt", "st").replace("saint", "st")
-    return re.sub(r"[^a-z0-9]+", "", text)
-
-
 def same_place(left: str | None, right: str | None) -> bool:
-    """Meinen zwei Angaben dieselbe Ortschaft?
+    """Meinen zwei Angaben dieselbe Ortschaft - auch bei Schreibfehlern?
 
-    «Jona» und «Rapperswil-Jona» sind dieselbe Gemeinde; der laengere,
-    amtliche Name gilt.
+    «Jona» und «Rapperswil-Jona» sind dieselbe Gemeinde, und
+    «Rapperswi-Jona» ist nur ein Tippfehler der amtlichen Schreibweise.
     """
-    a, b = _fold(left), _fold(right)
-    if not a or not b:
-        return False
-    return a == b or a in b or b in a
+    return geocode.places_match(left, right)
 
 
 class AddressLookup:

@@ -6,6 +6,8 @@ from pathlib import Path
 import pytest
 
 try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
     from PySide6.QtWidgets import QApplication
 
     from autoapplication.ui.jobs import (
@@ -181,6 +183,34 @@ def _ids(page: JobsPage) -> set[str]:
 @pytest.fixture(scope="module")
 def app():
     return QApplication.instance() or QApplication([])
+
+
+def test_clear_symbol_in_the_first_head_column_removes_all_filters(
+    app, tmp_path
+) -> None:
+    page = _page(tmp_path, [_job("a"), _job("b")])
+    page.apply_column_filter("Titel", {"mode": "contains", "value": "zoll"})
+    page.apply_column_filter("Firma", {"mode": "contains", "value": "firma"})
+    header = page.table.horizontalHeader()
+    assert len(page._column_filters) == 2
+    QTest.mouseClick(
+        header.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(4, 4)
+    )
+    assert page._column_filters == {}
+    assert page._filter_header._active == set()
+
+
+def test_column_heads_sort_and_turn_the_order(app, tmp_path) -> None:
+    page = _page(tmp_path, [_job("a"), _job("b")])
+    header = page.table.horizontalHeader()
+    assert header.sectionsClickable()
+    column = COLUMNS.index("Titel")
+    page._sort_by_column(column)
+    assert page._sort_column == column
+    assert page._sort_ascending
+    page._sort_by_column(column)
+    assert page._sort_column == column
+    assert not page._sort_ascending
 
 
 def test_every_requested_column_has_a_filter_symbol(app, tmp_path) -> None:

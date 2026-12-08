@@ -369,11 +369,8 @@ def _fold_place(value: str | None) -> str:
 
 
 def _same_place(left: str | None, right: str | None) -> bool:
-    """Meinen zwei Ortsangaben dieselbe Ortschaft?"""
-    a, b = _fold_place(left), _fold_place(right)
-    if not a or not b:
-        return False
-    return a == b or a.startswith(b) or b.startswith(a)
+    """Meinen zwei Ortsangaben dieselbe Ortschaft, auch mit Tippfehler?"""
+    return geocode.places_match(left, right)
 
 
 class PlaceLookup:
@@ -394,6 +391,7 @@ class PlaceLookup:
         self.fetch = fetch or self._fetch_bytes
         self.timeout = timeout
         self._places: dict[str, str] = {}
+        self._spellings: dict[str, str] = {}
         self._postal_codes: dict[tuple[str, str], list[str]] = {}
         self._coordinates: dict[tuple[str, str], tuple[float, float] | None] = {}
 
@@ -418,6 +416,21 @@ class PlaceLookup:
                 found = None
             self._places[code] = clean_place(found or "")
         return self._places[code]
+
+    def spelling(self, name: str) -> str:
+        """Amtliche Schreibweise eines Ortes, auch bei Schreibfehlern."""
+        key = clean_place(name)
+        if not key:
+            return ""
+        if key not in self._spellings:
+            try:
+                found = geocode.official_place(
+                    key, fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = None
+            self._spellings[key] = clean_place(found or "")
+        return self._spellings[key]
 
     def postal_codes(self, street: str, city: str) -> list[str]:
         """PLZ, die zu Strasse und Ort passen - die erste gewinnt."""
@@ -503,8 +516,10 @@ class PlaceLookup:
     ) -> tuple[str, str]:
         """PLZ und Ort, die zusammengehoeren.
 
-        Fehlt der Ort, wird er zur PLZ gesetzt. Ist ``verify`` gesetzt und
-        gehoert die PLZ zu einer anderen Ortschaft, gilt der Ort aus der
+        Fehlt der Ort, wird er zur PLZ gesetzt. Ist ``verify`` gesetzt, wird
+        zuerst die PLZ nachgeschlagen und der Ort daran geprueft - auch mit
+        Tippfehler: «8645 Rapperswi-Jona» heisst «8645 Rapperswil-Jona».
+        Gehoert die PLZ zu einer ganz anderen Ortschaft, gilt der Ort aus der
         Anzeige mit seiner eigenen PLZ; laesst sich keine finden, bleibt die
         PLZ weg. So entsteht nie «3123 Mels».
         """
@@ -517,8 +532,14 @@ class PlaceLookup:
         if not verify:
             return code, place
         expected = self.place(code)
-        if not expected or _same_place(expected, place):
+        if not expected:
             return code, place
+        if _same_place(expected, place):
+            if _fold_place(expected) == _fold_place(place):
+                return code, place
+            # Gleiche Gemeinde, anderer Wortlaut: der Schreibfehler weicht
+            # der amtlichen Schreibweise, die PLZ bleibt stehen.
+            return code, self.spelling(place) or place
         codes = self.postal_codes(street, place)
         if codes:
             return codes[0], place

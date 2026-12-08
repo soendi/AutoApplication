@@ -1,3 +1,33 @@
+## AutoApplication 1.2.6
+
+### Neu
+
+- **Filter-Aus im Tabellenkopf.** Ganz links in der Stellenliste hebt ein
+  durchgestrichener Trichter alle gesetzten Spaltenfilter auf einmal auf. Er
+  ist blau, solange ein Filter läuft, und grau, wenn keiner gesetzt ist; der
+  Werkzeugtipp nennt «Alle Spaltenfilter aufheben».
+
+### Verbessert
+
+- **Tippfehler im Ortsnamen wird behoben.** Bisher fiel bei «8645
+  Rapperswi-Jona» die PLZ weg, weil der Ort nicht zur PLZ passte. Jetzt wird
+  zuerst die PLZ nachgeschlagen und der Ort daran geprüft – auch unscharf:
+  Aus «8645 Rapperswi-Jona» wird «8645 Rapperswil-Jona». Gehört die PLZ
+  wirklich zu einer anderen Ortschaft, gilt weiter die alte Regel und es
+  entsteht kein «3123 Mels». Der Abgleich gilt im Suchlauf wie bei
+  JobScout24.
+- **Der Update-Knopf zeigt, dass er arbeitet.** Nach einem Klick auf «Nach
+  Updates suchen» ist der Knopf zehn Sekunden lang passiv und pulsiert dabei
+  orange; so ist sichtbar, dass etwas läuft, und ein zweiter Klick startet
+  nichts doppelt. Danach sieht er wieder aus wie vorher.
+
+### Behoben
+
+- **Spaltenköpfe lassen sich wieder anklicken.** Ein Klick auf eine
+  Überschrift sortiert nach dieser Spalte, ein weiterer Klick dreht die
+  Reihenfolge um. Die Sortierung im Programm hatte die eingebaute
+  Tabellensortierung abgeschaltet und damit auch die Klickbarkeit der Köpfe.
+
 ## AutoApplication 1.2.5
 
 ### Neu

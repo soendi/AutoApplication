@@ -462,6 +462,18 @@ def test_lookup_uses_the_postal_code_of_the_advertised_place() -> None:
     assert lookup.align("3123", "Mels", "Bahnhofstrasse 1") == ("8887", "Mels")
 
 
+def test_lookup_corrects_a_typo_and_keeps_the_postal_code(monkeypatch) -> None:
+    # «8645 Rapperswi-Jona» ist nur ein Schreibfehler der amtlichen
+    # Schreibweise; die PLZ bleibt stehen, statt wegzufallen.
+    monkeypatch.setattr(
+        jobscout24.geocode,
+        "official_place",
+        lambda name, fetch=None, timeout=10.0: "Rapperswil-Jona",
+    )
+    lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"8645": "Jona"}, {}))
+    assert lookup.align("8645", "Rapperswi-Jona") == ("8645", "Rapperswil-Jona")
+
+
 def test_lookup_keeps_matching_zip_and_place() -> None:
     lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"9500": "Wil"}, {}))
     assert lookup.align("9500", "Wil") == ("9500", "Wil")

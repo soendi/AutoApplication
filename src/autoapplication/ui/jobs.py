@@ -14,7 +14,7 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QActionGroup, QBrush, QColor, QPainter, QPolygonF
+from PySide6.QtGui import QActionGroup, QBrush, QColor, QPainter, QPen, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -469,9 +469,14 @@ def _sort_value(
 
 
 class FilterHeader(QHeaderView):
-    """Spaltenkoepfe mit Trichter: Klick auf den Trichter filtert die Spalte."""
+    """Spaltenkoepfe mit Trichter: Klick auf den Trichter filtert die Spalte.
+
+    Ganz links, in der schmalen Spalte ohne Beschriftung, steht ein
+    durchgestrichener Trichter: er hebt alle gesetzten Spaltenfilter auf.
+    """
 
     filter_clicked = Signal(int)
+    clear_clicked = Signal()
 
     ICON_SIZE = 9
     ICON_MARGIN = 4
@@ -513,8 +518,49 @@ class FilterHeader(QHeaderView):
         size = self.ICON_SIZE + 6
         return QRect(self.icon_left(column) - 3, 0, size, self.height())
 
+    def _funnel(self, x: float, y: float, size: float) -> QPolygonF:
+        """Umriss des Trichters an der Stelle (x, y)."""
+        return QPolygonF(
+            [
+                QPointF(x, y),
+                QPointF(x + size, y),
+                QPointF(x + size * 0.63, y + size * 0.55),
+                QPointF(x + size * 0.63, y + size),
+                QPointF(x + size * 0.37, y + size),
+                QPointF(x + size * 0.37, y + size * 0.55),
+            ]
+        )
+
+    def clear_rect(self, column: int = CHECK_COLUMN) -> QRect:
+        """Flaeche des durchgestrichenen Trichters ganz links."""
+        return QRect(
+            self.sectionViewportPosition(column),
+            0,
+            self.sectionSize(column),
+            self.height(),
+        )
+
     def paintSection(self, painter: QPainter, rect: QRect, index: int) -> None:
         super().paintSection(painter, rect, index)
+        if index == CHECK_COLUMN:
+            # Die Spalte ohne Beschriftung traegt den Filter-Aus: ein
+            # durchgestrichener Trichter, blau, solange Filter gesetzt sind.
+            size = 11.0
+            x = rect.center().x() - size / 2
+            y = rect.top() + (rect.height() - size) / 2
+            color = QColor("#4d8dff" if self._active else "#5f6878")
+            painter.save()
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(color))
+            painter.drawPolygon(self._funnel(x, y, size))
+            painter.setPen(QPen(color, 1.4))
+            painter.drawLine(
+                QPointF(x - 0.5, y + size + 0.5),
+                QPointF(x + size + 0.5, y - 0.5),
+            )
+            painter.restore()
+            return
         if index not in self._columns:
             return
         size = self.ICON_SIZE
@@ -525,23 +571,19 @@ class FilterHeader(QHeaderView):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
         painter.setPen(Qt.PenStyle.NoPen)
         painter.setBrush(QBrush(color))
-        painter.drawPolygon(
-            QPolygonF(
-                [
-                    QPointF(x, y),
-                    QPointF(x + size, y),
-                    QPointF(x + size * 0.63, y + size * 0.55),
-                    QPointF(x + size * 0.63, y + size),
-                    QPointF(x + size * 0.37, y + size),
-                    QPointF(x + size * 0.37, y + size * 0.55),
-                ]
-            )
-        )
+        painter.drawPolygon(self._funnel(x, y, size))
         painter.restore()
 
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Name
         position = event.position().toPoint()
         column = self.logicalIndexAt(position)
+        if column == CHECK_COLUMN:
+            # Durchgestrichener Trichter: alle Spaltenfilter aufheben. Am
+            # rechten Rand bleibt der Griff zum Breitenziehen frei.
+            if position.x() <= self.clear_rect(column).right() - 4:
+                self.clear_clicked.emit()
+                event.accept()
+                return
         if (
             column >= 0
             and column in self._columns
@@ -557,6 +599,15 @@ class FilterHeader(QHeaderView):
         if event.type() == QEvent.Type.ToolTip:
             position = event.pos()
             column = self.logicalIndexAt(position)
+            if column == CHECK_COLUMN:
+                QToolTip.showText(
+                    event.globalPos(),
+                    "Alle Spaltenfilter aufheben"
+                    if self._active
+                    else "Keine Spaltenfilter gesetzt",
+                    self,
+                )
+                return True
             if (
                 column >= 0
                 and column in self._columns
@@ -707,6 +758,7 @@ class JobsPage(QWidget):
             COLUMNS.index(name) for name in FILTER_COLUMNS
         )
         self._filter_header.filter_clicked.connect(self._show_filter_menu)
+        self._filter_header.clear_clicked.connect(self._clear_filters_from_header)
         self._column_filters: dict[str, dict[str, Any]] = {}
         # Zeilen ohne den Filter der eigenen Spalte: daraus entstehen die
         # Auswahlwerte (Pensum, Quelle), damit sie zur Tabelle passen.
@@ -743,6 +795,9 @@ class JobsPage(QWidget):
         # Tabellensortierung wuerde die Zeilen unter self._rows verdrehen.
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        # Ohne die eingebaute Tabellensortierung waeren die Koepfe sonst
+        # passiv; der Klick meldet sich bei _sort_by_column.
+        header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
         header.setToolTip(
             "Spaltenbreite ziehen · Trichter im Kopf filtert · Klick auf den "
@@ -908,6 +963,13 @@ class JobsPage(QWidget):
         self._column_filters.clear()
         for name in FILTER_COLUMNS:
             self._filter_header.set_filter_active(COLUMNS.index(name), False)
+
+    def _clear_filters_from_header(self) -> None:
+        """Durchgestrichener Trichter ganz links: alle Spaltenfilter weg."""
+        if not self._column_filters:
+            return
+        self._clear_all_column_filters()
+        self.refresh()
 
     def _filter_description(self, header: str) -> str:
         """Mauszeigertext des Trichters - mit dem gesetzten Filter."""

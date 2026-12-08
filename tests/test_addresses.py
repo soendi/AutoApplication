@@ -226,3 +226,9 @@ def test_parse_place_splits_place_canton_and_country():
 def test_same_place_knows_the_longer_municipality_name():
     assert same_place("Jona", "Rapperswil-Jona")
     assert not same_place("Jona", "Zürich")
+
+
+def test_same_place_forgives_a_typo():
+    # «Rapperswi-Jona» ist nur ein fehlendes «l»: derselbe Ort, dieselbe PLZ.
+    assert same_place("Rapperswi-Jona", "Rapperswil-Jona")
+    assert not same_place("Rapperswil", "Zürich")

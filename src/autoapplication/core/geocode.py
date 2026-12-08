@@ -115,6 +115,27 @@ def _place_matches(wanted: str, found: str) -> bool:
     return left == right or left in right or right in left
 
 
+def places_match(
+    left: str | None, right: str | None, tolerance: float = 0.85
+) -> bool:
+    """Meinen zwei Ortsangaben dieselbe Gemeinde - auch bei Tippfehlern?
+
+    «Jona» gehoert zu «Rapperswil-Jona», und «Rapperswi-Jona» ist nur ein
+    Schreibfehler der amtlichen Schreibweise. Verglichen wird ohne Akzente
+    und Satzzeichen; ein einzelner fehlender Buchstabe faellt nicht auf, ein
+    anderer Ort schon.
+    """
+    a = _fold_text(left).replace(" ", "")
+    b = _fold_text(right).replace(" ", "")
+    if not a or not b:
+        return False
+    if a == b or a in b or b in a:
+        return True
+    if abs(len(a) - len(b)) > 3:
+        return False
+    return difflib.SequenceMatcher(None, a, b).ratio() >= tolerance
+
+
 def address_text(street: str, plz: str, place: str) -> str:
     """Die Adresse in einer Zeile, z. B. «Neugasse 1 9436 Balgach»."""
     zip_place = " ".join(part for part in (plz.strip(), place.strip()) if part)

@@ -49,6 +49,13 @@ log = logging.getLogger(__name__)
 # Abstand der stillen Postfach-Prüfung im Hintergrund.
 MAIL_CHECK_MINUTES = 5
 
+# Nach einem Klick auf «Nach Updates suchen» bleibt der Knopf zehn Sekunden
+# passiv und pulsiert dabei orange: man sieht, dass etwas läuft, und ein
+# zweiter Klick startet nichts doppelt.
+UPDATE_LOCK_MS = 10_000
+UPDATE_PULSE_MS = 450
+UPDATE_PULSE_COLORS = ("#c46a00", "#ff9a2e")
+
 # Grösse, Position und Zustand des Fensters sowie der zuletzt gewählte
 # Reiter. Beim Start werden sie wiederhergestellt - auch nach einem Update,
 # weil sie in den Einstellungen und nicht im Fenstersystem liegen.
@@ -92,6 +99,16 @@ class MainWindow(QMainWindow):
         self._update_running = False
         self._mail_running = False
         self._expiry_running = False
+        # Puls und Sperre des Update-Knopfs; der Timer laeuft nur nach einem
+        # Klick von Hand.
+        self._update_pulse_step = 0
+        self._update_original_style: str | None = None
+        self._update_pulse_timer = QTimer(self)
+        self._update_pulse_timer.setInterval(UPDATE_PULSE_MS)
+        self._update_pulse_timer.timeout.connect(self._pulse_update_button)
+        self._update_lock_timer = QTimer(self)
+        self._update_lock_timer.setSingleShot(True)
+        self._update_lock_timer.timeout.connect(self._release_update_button)
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(app_icon())
@@ -1140,10 +1157,43 @@ class MainWindow(QMainWindow):
         )
 
     # ------------------------------------------------------------------
+    def _lock_update_button(self) -> None:
+        """Den Update-Knopf zehn Sekunden passiv und orange pulsieren lassen."""
+        if self._update_original_style is None:
+            self._update_original_style = self.update_button.styleSheet()
+        self.update_button.setEnabled(False)
+        self._update_pulse_step = 0
+        self._pulse_update_button()
+        self._update_pulse_timer.start()
+        self._update_lock_timer.start(UPDATE_LOCK_MS)
+
+    def _pulse_update_button(self) -> None:
+        """Zwischen zwei Orangetoenen wechseln - der sichtbare Puls."""
+        color = UPDATE_PULSE_COLORS[
+            self._update_pulse_step % len(UPDATE_PULSE_COLORS)
+        ]
+        self._update_pulse_step += 1
+        self.update_button.setStyleSheet(
+            "QPushButton {"
+            f" background: {color}; border: 1px solid #ffb04d;"
+            " color: #14161b; font-weight: 600;"
+            "}"
+        )
+
+    def _release_update_button(self) -> None:
+        """Puls beenden und den Knopf wieder freigeben."""
+        self._update_pulse_timer.stop()
+        self.update_button.setStyleSheet(self._update_original_style or "")
+        self.update_button.setEnabled(True)
+
+    # ------------------------------------------------------------------
     def check_updates(self, manual: bool = False) -> None:
         if self._update_running:
             return
         self._update_running = True
+        if manual:
+            # Ein Klick von Hand sperrt den Knopf sichtbar fuer zehn Sekunden.
+            self._lock_update_button()
 
         def work() -> tuple[Any, bool, Any]:
             release = updater.fetch_latest()
