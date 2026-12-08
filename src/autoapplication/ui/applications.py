@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
+from pathlib import Path
 from typing import Any
 
 from PySide6.QtCore import QAbstractAnimation, QEasingCurve, QPointF, QPropertyAnimation
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap
+from PySide6.QtCore import QRectF, Qt, QUrl
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -25,8 +27,17 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..core.appointments import (
+    NextSteps,
+    calendar_name,
+    calendar_text,
+    find_date,
+    next_steps_from_replies,
+)
+from ..core.config import app_home
 from ..core.pipeline import due_label, follow_up_due, reply_summary
 from ..core.text import format_date, format_datetime, now_iso
+from .dialogs import NextStepsDialog
 from .flow_layout import FlowLayout
 from .theme import APPLICATION_COLOR_NAMES, APPLICATION_COLORS
 
@@ -61,6 +72,31 @@ REPLY_KINDS = (
     ("einladung", "Einladung"),
     ("absage", "Absage"),
 )
+
+
+def write_calendar(application: dict[str, Any], values: dict[str, Any]) -> Path:
+    """Kalenderdatei mit Erinnerung im Benutzerordner ablegen."""
+    folder = app_home() / "termine"
+    folder.mkdir(parents=True, exist_ok=True)
+    steps = NextSteps(
+        start=str(values.get("start_at") or ""),
+        location=str(values.get("location") or ""),
+        video_url=str(values.get("video_url") or ""),
+        contact=str(values.get("contact") or ""),
+        documents=tuple(values.get("documents") or ()),
+        deadline=str(values.get("deadline") or ""),
+    )
+    company = str(application.get("company") or "Firma")
+    text = calendar_text(
+        steps,
+        company=company,
+        title=str(application.get("title") or ""),
+        reminder_days=2,
+        uid=f"aa-{application.get('id')}-{steps.start}",
+    )
+    path = folder / calendar_name(company, steps)
+    path.write_text(text, encoding="utf-8")
+    return path
 
 
 def envelope_pixmap(opened: bool, color: str, size: int = 18) -> QPixmap:
@@ -373,12 +409,19 @@ class ApplicationsPage(QWidget):
             "Gesendete Bewerbungen und eingegangene Antworten sofort abgleichen."
         )
         self.mail_button.clicked.connect(self.window.check_mail)
+        self.next_steps_button = QPushButton("Nächste Schritte")
+        self.next_steps_button.setToolTip(
+            "Termin, Ort, Ansprechperson und Unterlagen aus der Antwort "
+            "prüfen, als Termin übernehmen und als Kalenderdatei speichern."
+        )
+        self.next_steps_button.clicked.connect(self.show_next_steps)
         for button in (
             self.letter_button,
             self.draft_button,
             self.retry_button,
             self.sent_button,
             self.follow_button,
+            self.next_steps_button,
             self.archive_button,
             self.mail_button,
         ):
@@ -522,6 +565,13 @@ class ApplicationsPage(QWidget):
                 and not application.get("draft_id")
             )
         )
+        # Nächste Schritte brauchen eine Antwort mit Termin oder Unterlagen.
+        self.next_steps_button.setEnabled(
+            bool(
+                advanced
+                and self.window.store.replies_for(int(application["id"]))
+            )
+        )
 
     # ------------------------------------------------------------------
     def show_context_menu(
@@ -658,6 +708,75 @@ class ApplicationsPage(QWidget):
         if classified:
             # Status, Stelle und Farbe koennen sich geaendert haben.
             self.window.refresh_all()
+
+    def show_next_steps(self) -> None:
+        """Angaben aus der Einladung prüfen und übernehmen."""
+        application = self._selected()
+        if application is None:
+            return
+        application_id = int(application["id"])
+        replies = self.window.store.replies_for(application_id)
+        if not replies:
+            QMessageBox.information(
+                self,
+                "Nächste Schritte",
+                "Für diese Bewerbung ist noch keine Antwort gespeichert.",
+            )
+            return
+        steps = next_steps_from_replies(replies)
+        existing = self.window.store.appointments_for(application_id)
+        dialog = NextStepsDialog(self, application, steps, existing)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        values = dialog.values()
+        deadline = find_date(values["deadline"]) or values["deadline"].strip()
+        fields = {
+            "start_at": values["start_at"],
+            "location": values["location"],
+            "contact": values["contact"],
+            "documents": json.dumps(values["documents"], ensure_ascii=False),
+            "deadline": deadline,
+            "confirmed": 1,
+        }
+        if values["save_event"]:
+            if existing:
+                self.window.store.update_appointment(
+                    int(existing[-1]["id"]), **fields
+                )
+            else:
+                self.window.store.add_appointment(
+                    application_id,
+                    str(application.get("job_id") or ""),
+                    source="antwort",
+                    note=values["video_url"],
+                    **fields,
+                )
+            self.window.store.log(
+                "termin",
+                f"Termin bestätigt: {application.get('company') or 'Firma'} – "
+                f"{values['start_at'] or 'ohne Uhrzeit'}",
+            )
+        if values["calendar"]:
+            if not values["start_at"]:
+                QMessageBox.warning(
+                    self,
+                    "Kalender",
+                    "Ohne Termin lässt sich keine Kalenderdatei schreiben.",
+                )
+            else:
+                try:
+                    path = write_calendar(application, values)
+                except OSError as exc:
+                    QMessageBox.warning(
+                        self, "Kalender", f"Datei nicht schreibbar: {exc}"
+                    )
+                else:
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path)))
+                    self.window.statusBar().showMessage(
+                        f"Kalenderdatei gespeichert: {path}", 8000
+                    )
+        self.refresh()
+        self.window.refresh_all()
 
     def open_draft(self) -> None:
         application = self._selected()

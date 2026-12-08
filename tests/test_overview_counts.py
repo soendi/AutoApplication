@@ -45,6 +45,14 @@ class _Settings:
     def languages(self):
         return []
 
+    def profile(self):
+        return {
+            "werdegang": "",
+            "ausbildung": "",
+            "ausweise": "",
+            "sprachen_liste": [],
+        }
+
     def core_interests(self):
         return ["Zoll"]
 

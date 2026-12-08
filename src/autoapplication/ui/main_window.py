@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, APP_TAGLINE, APP_VERSION
 from ..core import updater
 from ..core.config import Settings, database_path
-from ..core.pipeline import Pipeline
+from ..core.pipeline import Pipeline, hourly_due
 from ..core.store import Store
 from ..core.text import format_date, now_iso
 from .applications import ApplicationsPage
@@ -39,6 +39,7 @@ from .jobs import JobsPage
 from .log_page import LogPage
 from .overview import OverviewPage
 from .settings_page import SettingsPage
+from .statistics import StatisticsPage
 from .templates_page import TemplatesPage
 from .workers import Task, wait_for_tasks
 
@@ -157,6 +158,7 @@ class MainWindow(QMainWindow):
         self.overview = OverviewPage(self)
         self.jobs = JobsPage(self)
         self.applications = ApplicationsPage(self)
+        self.statistics = StatisticsPage(self)
         self.templates = TemplatesPage(self)
         self.settings_page = SettingsPage(self)
         self.log_page = LogPage(self)
@@ -164,13 +166,22 @@ class MainWindow(QMainWindow):
             self.overview,
             self.jobs,
             self.applications,
+            self.statistics,
             self.templates,
             self.settings_page,
             self.log_page,
         ]
         for page, name in zip(
             self.pages,
-            ("Übersicht", "Stellen", "Bewerbungen", "Vorlagen", "Einstellungen", "Protokoll"),
+            (
+                "Übersicht",
+                "Stellen",
+                "Bewerbungen",
+                "Statistik",
+                "Vorlagen",
+                "Einstellungen",
+                "Protokoll",
+            ),
         ):
             self.tabs.addTab(page, name)
 
@@ -335,6 +346,7 @@ class MainWindow(QMainWindow):
             "overview": self.overview,
             "jobs": self.jobs,
             "applications": self.applications,
+            "statistics": self.statistics,
             "templates": self.templates,
             "settings": self.settings_page,
             "log": self.log_page,
@@ -439,12 +451,15 @@ class MainWindow(QMainWindow):
         self._start_search(full=True)
 
     def _start_search(self, *, full: bool) -> None:
-        if not self.settings.flag("search.api_enabled", False):
+        if not (
+            self.settings.flag("search.api_enabled", False)
+            or self.settings.flag("search.jobscout24_enabled", False)
+        ):
             QMessageBox.information(
                 self,
-                "Stellen-API ausgeschaltet",
-                "Die Stellen-API von ostjob.ch ist ausgeschaltet. Unter "
-                "Einstellungen > Suche lässt sie sich einschalten.",
+                "Keine Quelle eingeschaltet",
+                "ostjob.ch und JobScout24 sind ausgeschaltet. Unter "
+                "Einstellungen > Ostjob lässt sich eine Quelle einschalten.",
             )
             self.show_page("settings")
             return
@@ -914,12 +929,18 @@ class MainWindow(QMainWindow):
     def _tick(self) -> None:
         if self._daily_running:
             return
+        now = datetime.now()
+        if self.settings.flag("automation.hourly", False):
+            # Volle Stunde statt fester Uhrzeit; hoechstens einmal je Stunde.
+            last = self.store.meta_get("letzter_tageslauf", "")
+            if hourly_due(last, now):
+                self.run_daily()
+            return
         daily = self.settings.text("automation.daily_time", "07:30")
         try:
             hour, minute = (int(part) for part in daily.split(":", 1))
         except ValueError:
             return
-        now = datetime.now()
         if (now.hour, now.minute) < (hour, minute):
             return
         last = self.store.meta_get("letzter_tageslauf", "")

@@ -68,6 +68,9 @@ class _Store:
     def list_jobs(self) -> list[dict]:
         return []
 
+    def upcoming_appointments(self, limit: int = 5) -> list[dict]:
+        return []
+
     def meta_get(self, key: str, default: str = "") -> str:
         return self._meta.get(key, default)
 

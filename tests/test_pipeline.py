@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -16,8 +17,30 @@ from autoapplication.core.pipeline import (
     RunSummary,
     due_label,
     follow_up_due,
+    hourly_due,
+    next_hour_at,
 )
 from autoapplication.core.store import Store
+
+
+def test_next_hour_at_is_the_full_hour() -> None:
+    now = datetime(2026, 12, 8, 10, 5)
+    assert next_hour_at(now) == datetime(2026, 12, 8, 11, 0)
+    assert next_hour_at(datetime(2026, 12, 8, 10, 0)) == datetime(2026, 12, 8, 11, 0)
+
+
+def test_hourly_run_is_due_once_per_full_hour() -> None:
+    now = datetime(2026, 12, 8, 10, 0, 30)
+    # Ohne gespeicherten Lauf ist die volle Stunde dran.
+    assert hourly_due("", now) is True
+    # Lief die Suche in dieser Stunde schon, nicht noch einmal.
+    same_hour = now.replace(minute=5)
+    assert hourly_due(same_hour.isoformat(), now) is False
+    # Der Lauf der letzten Stunde zaehlt nicht mehr.
+    earlier = now - timedelta(hours=1)
+    assert hourly_due(earlier.isoformat(), now) is True
+    # Eine Minute vor der vollen Stunde wird nicht gelaufen.
+    assert hourly_due(earlier.isoformat(), now.replace(minute=59)) is False
 
 
 def _job(identifier: str, title: str, description: str, keywords: list[str]) -> Job:
@@ -2014,6 +2037,156 @@ def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
     assert row["status"] in {"passend", "ohne_passung"}
     assert "Neuer Titel" in result.message
     assert not result.contact.unsure
+
+
+class FakeLindas:
+    """Antwort des offenen Firmenregisters fuer den Abgleich."""
+
+    def __init__(self, data=None, error=None) -> None:
+        self.data = data or {}
+        self.error = error
+        self.calls: list[tuple[str, str]] = []
+
+    def lookup(self, company: str, city: str = ""):
+        self.calls.append((company, city))
+        if self.error is not None:
+            raise self.error
+        return self.data
+
+
+def test_register_identity_fills_address_and_canton(tmp_path) -> None:
+    from autoapplication.core import register
+
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    job = _job("9", "Speditionskaufmann", "Disposition", ["Spedition"])
+    job.city = ""
+    job.zip = ""
+    job.street = ""
+    job.canton = ""
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+    pipeline._lindas = FakeLindas(
+        {
+            "company": "Muster Logistik AG",
+            "uid": "CHE123456789",
+            "city": "Balgach",
+            "zip": "9436",
+            "street": "Hauptstrasse 1",
+            "canton": "St. Gallen",
+            "status": "",
+            "source": "lindas",
+        }
+    )
+
+    pipeline._register_identity(job)
+
+    row = store.get_job("ostjob:9")
+    assert row["company"] == "Muster Logistik AG"
+    assert row["zip"] == "9436"
+    assert row["street"] == "Hauptstrasse 1"
+    assert row["canton"] == "St. Gallen"
+    assert "CHE123456789" in row["raw"]
+    assert "lindas" in row["raw"]
+    info = json.loads(row["raw"])["register"]
+    # Nur was wirklich gefehlt hat, gilt als ergänzt - die Stellenliste
+    # zeigt genau diese Felder.
+    assert info["added"] == ["city", "zip", "street", "canton"]
+
+
+def test_refresh_job_keeps_the_register_result(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.raw["register"] = {
+        "uid": "CHE105801551",
+        "legal_seat": "Kriens",
+        "canton": "Luzern",
+        "status": "",
+        "source": "lindas",
+        "added": ["street", "canton"],
+    }
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    detail = {
+        "id": 7,
+        "title": "Neuer Titel",
+        "workplace_zip": "9000",
+        "workplace_city": "St. Gallen",
+        "company": {"name": "Muster Logistik AG"},
+        "activity": "<p>Neue Beschreibung</p>",
+    }
+    pipeline._ostjob = DetailOstjob(detail)
+
+    pipeline.refresh_job("ostjob:7")
+
+    info = json.loads(store.get_job("ostjob:7")["raw"])["register"]
+    assert info["uid"] == "CHE105801551"
+    assert info["added"] == ["street", "canton"]
+
+
+def test_register_identity_reports_a_broken_register_once(tmp_path) -> None:
+    from autoapplication.core import register
+
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    job = _job("10", "Speditionskaufmann", "Disposition", ["Spedition"])
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+    fake = FakeLindas(error=register.RegisterError("LINDAS ist nicht erreichbar"))
+    pipeline._lindas = fake
+
+    pipeline._register_identity(job)
+    pipeline._register_identity(job)
+
+    assert len(fake.calls) == 1
+    hints = [
+        event
+        for event in store.events()
+        if event["kind"] == "hinweis" and "Firmenabgleich" in event["message"]
+    ]
+    assert len(hints) == 1
+    assert "nicht erreichbar" in hints[0]["message"]
+
+
+class DetailJobscout:
+    """Antwort eines JobScout24-Clients fuer den Neuabruf."""
+
+    def __init__(self, html: str) -> None:
+        self.html = html
+        self.calls: list[str] = []
+
+    def detail_page(self, source_id: str) -> str:
+        self.calls.append(source_id)
+        return self.html
+
+
+def test_refresh_job_reads_a_jobscout24_ad(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = _job("11111111-1111-1111-1111-111111111111", "Alter Titel", "Alt", ["Spedition"])
+    old.source = "jobscout24"
+    old.id = f"jobscout24:{old.source_id}"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    html = """<script type="application/ld+json">
+    {"@type": "JobPosting", "title": "Neuer Titel", "description": "Neue Beschreibung mit Zoll",
+     "datePosted": "2026-12-01", "workHours": "80-100%",
+     "hiringOrganization": {"name": "Neue Firma AG"},
+     "jobLocation": {"address": {"addressLocality": "St. Gallen", "postalCode": "9000",
+       "streetAddress": "Bahnhofstrasse 7"}},
+     "identifier": {"value": "11111111-1111-1111-1111-111111111111"}}
+    </script>"""
+    client = DetailJobscout(html)
+    pipeline._jsc = client
+
+    result = pipeline.refresh_job(f"jobscout24:{old.source_id}")
+
+    assert client.calls == [old.source_id]
+    row = store.get_job(f"jobscout24:{old.source_id}")
+    assert row["title"] == "Neuer Titel"
+    assert row["company"] == "Neue Firma AG"
+    assert row["zip"] == "9000"
+    assert row["workload"] == "80-100 %"
+    assert "Neue Beschreibung mit Zoll" in row["description"]
+    assert row["source"] == "jobscout24"
+    assert "Neuer Titel" in result.message
 
 
 def test_refresh_job_reads_name_and_email_from_the_page(tmp_path) -> None:

@@ -1,0 +1,592 @@
+"""Bewerbungsreife: Erfuellen die zwingenden Bedingungen einer Anzeige?
+
+Die Trefferquote sagt, wie viele Stichworte und Sprachen vorkommen. Sie sagt
+nicht, ob die Pflichtanforderungen erfuellt sind - «abgeschlossene
+kaufmaennische Ausbildung», «Fuehrerausweis Kat. B», «3 Jahre Erfahrung mit
+ERP», «Arbeitsbewilligung», «Schichtbereitschaft», «Franzoesisch
+verhandlungssicher» oder «Wohnsitz in der Region».
+
+Jede erkannte Anforderung bekommt eine von drei Stufen:
+
+* ``erfuellt`` - mit Beleg aus Profil, Werdegang oder Sprachtabelle
+* ``unklar`` - zum Beispiel eine Ausbildung ist vorhanden, aber nicht
+  woertlich genannt, oder das Profil sagt zu einem Ausweis nichts
+* ``nicht_erfuellt`` - ein geforderter Ausweis fehlt oder das Sprachniveau
+  liegt unter der Forderung
+
+Die Automatik legt nur bei «keine offene Pflichtanforderung» einen Entwurf an.
+Sonst landet die Stelle in der Pruefliste; von Hand bewerben bleibt moeglich.
+Die Einordnung ist nachvollziehbar: jede Zeile nennt ihren Grund.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Any, Iterable
+
+from .text import experience_years, normalize
+
+ERFUELLT = "erfuellt"
+UNKLAR = "unklar"
+NICHT_ERFUELLT = "nicht_erfuellt"
+
+LABELS = {
+    ERFUELLT: "erfüllt",
+    UNKLAR: "unklar",
+    NICHT_ERFUELLT: "nicht erfüllt",
+}
+
+# Reihenfolge in der Anzeige: erst was fehlt, dann was zu pruefen ist.
+_ORDER = {NICHT_ERFUELLT: 0, UNKLAR: 1, ERFUELLT: 2}
+
+_FOLD = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
+
+
+def _fold(value: str) -> str:
+    return normalize(value).translate(_FOLD)
+
+
+@dataclass(frozen=True)
+class Requirement:
+    """Eine Pflichtanforderung aus der Anzeige."""
+
+    kind: str
+    label: str
+    detail: str = ""
+    years: int = 0
+    language: str = ""
+    level: float = 0.0
+
+    @property
+    def key(self) -> tuple[str, str]:
+        return (self.kind, self.detail or self.language)
+
+
+@dataclass(frozen=True)
+class Finding:
+    """Ergebnis zu einer Anforderung, mit Beleg oder Grund."""
+
+    requirement: Requirement
+    status: str
+    reason: str
+
+    @property
+    def open(self) -> bool:
+        return self.status != ERFUELLT
+
+    @property
+    def text(self) -> str:
+        label = self.requirement.label
+        return f"{label}: {LABELS.get(self.status, self.status)} – {self.reason}"
+
+
+@dataclass(frozen=True)
+class Readiness:
+    """Alle Befunde einer Anzeige."""
+
+    findings: tuple[Finding, ...] = ()
+
+    @property
+    def open_findings(self) -> tuple[Finding, ...]:
+        return tuple(item for item in self.findings if item.open)
+
+    @property
+    def missing(self) -> tuple[Finding, ...]:
+        return tuple(
+            item for item in self.findings if item.status == NICHT_ERFUELLT
+        )
+
+    @property
+    def unclear(self) -> tuple[Finding, ...]:
+        return tuple(item for item in self.findings if item.status == UNKLAR)
+
+    @property
+    def level(self) -> str:
+        """«reif», «pruefen» oder «offen» - die Ampel der Bewerbungsreife."""
+        if self.missing:
+            return "offen"
+        if self.unclear:
+            return "pruefen"
+        return "reif"
+
+    @property
+    def label(self) -> str:
+        return {
+            "reif": "reif",
+            "pruefen": "prüfen",
+            "offen": "Lücke",
+        }.get(self.level, "")
+
+    def summary(self, limit: int = 3) -> str:
+        """Kurze Begruendung fuer Mauszeiger und Dialog."""
+        if not self.findings:
+            return "Keine zwingenden Anforderungen erkannt."
+        if not self.open_findings:
+            return "Alle zwingenden Anforderungen erfüllt."
+        parts = [item.text for item in self.open_findings[:limit]]
+        rest = len(self.open_findings) - len(parts)
+        text = "\n".join(parts)
+        if rest > 0:
+            text += f"\n… und {rest} weitere"
+        return text
+
+    def as_dict(self) -> dict[str, Any]:
+        return {
+            "level": self.level,
+            "label": self.label,
+            "open": len(self.open_findings),
+            "missing": len(self.missing),
+            "unclear": len(self.unclear),
+            "findings": [
+                {
+                    "kind": item.requirement.kind,
+                    "label": item.requirement.label,
+                    "status": item.status,
+                    "reason": item.reason,
+                }
+                for item in self.findings
+            ],
+        }
+
+
+# ----------------------------------------------------------------------
+# Anforderungen aus der Anzeige lesen
+# ----------------------------------------------------------------------
+_EDUCATION = re.compile(
+    r"\b(?:abgeschlossene?|erfolgreich abgeschlossene?|solide|fundierte|"
+    r"gute)\s+(?:(kaufm(?:a|ae|ä)nnische?|technische?|handwerkliche?|"
+    r"berufliche?|einschl(?:ae|ä)gige?)\s+)?"
+    r"(?:ausbildung|berufslehre|lehre|grundausbildung|studium|"
+    r"weiterbildung)\b"
+)
+_LICENCE = re.compile(
+    r"\b(?:f(?:u|ue|ü)hrerausweis|fahrausweis|f(?:u|ue|ü)hrerschein)"
+    r"(?:\s*(?:kat\.?|kategorie)\s*([a-z]\d?))?"
+)
+_YEARS = re.compile(
+    r"\b(?:mindestens\s+)?(\d{1,2})\s*(?:\+)?\s*jahre?n?\s+"
+    r"(?:berufs)?erfahrung(?:\s+(?:in|mit)\s+"
+    r"([a-z0-9äöü&/.,\- ]{2,45}?))?(?=[,.;:\n]|\s+(?:in|mit|von|bei)\s|$)"
+)
+_EXPERIENCE = re.compile(
+    r"\berfahrung(?:en)?\s+(?:in|mit)\s+([a-z0-9äöü&/.,\- ]{2,45}?)"
+    r"(?=[,.;:\n]|\s+(?:in|mit|von|bei|und)\s|$)"
+)
+_PERMIT = re.compile(
+    r"\b(?:arbeitsbewilligung|aufenthaltsbewilligung|"
+    r"niederlassungsbewilligung|bewilligung zur arbeitsaufnahme|"
+    r"gueltige arbeitsbewilligung|gultige arbeitsbewilligung|"
+    r"gültige arbeitsbewilligung)\b"
+)
+_SHIFT = re.compile(
+    r"\b(?:bereitschaft zu\s+)?(?:schichtarbeit|schichtbereitschaft|"
+    r"schichtdienst|3-schicht|zweischicht|wechselschicht|nachtschicht)\b"
+)
+_REGION = re.compile(
+    r"\b(?:wohnsitz\s+(?:in|im)\s+(?:der|die)\s+(?:region|nahe|naehe|nähe|"
+    r"umgebung)|in\s+der\s+region\s+wohnhaft|wohnhaft\s+in\s+der\s+region|"
+    r"wohnsitz\s+in\s+der\s+schweiz)\b"
+)
+
+_LANGUAGES = (
+    ("deutsch", ("deutsch", "german", "allemand")),
+    ("englisch", ("englisch", "english", "anglais")),
+    ("französisch", ("französisch", "franzoesisch", "francais", "français", "french")),
+    ("italienisch", ("italienisch", "italian", "italien")),
+    ("spanisch", ("spanisch", "spanish", "espagnol", "espanol")),
+)
+
+# Nur ein Satz mit Anforderungs-Signal fordert eine Sprache; «Wir sprechen
+# Deutsch» ist keine Anforderung.
+_LANGUAGE_CUE = re.compile(
+    r"(?:kenntnis|sprach|verhandlungssicher|fliessend|fließend|sehr gut|"
+    r"gute|niveau|vorausgesetzt|erforderlich|zwingend|muttersprache|"
+    r"fluent|native|a1|a2|b1|b2|c1|c2)"
+)
+
+_LEVEL_WORDS = (
+    (0.9, ("verhandlungssicher", "fliessend", "fließend", "sehr gut", "perfekt", "c1", "c2")),
+    (0.4, ("grundkenntnis", "basiskenntnis", "anfänger", "anfaenger", "a1", "a2")),
+    (0.7, ("gute", "guter", "gut ", "b1", "b2", "kommunikation")),
+)
+
+# Woerter, die als Thema einer Erfahrungsforderung nichts aussagen.
+_STOPWORDS = {
+    "mit", "in", "im", "der", "die", "das", "den", "dem", "des", "und",
+    "oder", "von", "bei", "als", "für", "fuer", "sowie", "einem", "einer",
+    "einem", "guten", "gute", "sehr", "mindestens", "erfahrung", "kenntnisse",
+}
+
+
+# Die Anzeige wird gefaltet gelesen; fuer die Beschriftung kommt der
+# Umlaut zurueck.
+_ADJECTIVE_LABELS = {
+    "kaufmannische": "kaufmännische",
+    "kaufmaennische": "kaufmännische",
+    "einschlagige": "einschlägige",
+}
+
+
+def _topic(detail: str) -> str:
+    """Das Thema einer Erfahrungsforderung, ohne Füllwörter."""
+    words = [
+        word
+        for word in re.split(r"[\s,;/]+", detail.strip(" .,;:-"))
+        if word and _fold(word) not in _STOPWORDS
+    ]
+    return " ".join(words[:4])
+
+
+def _clauses(text: str) -> list[str]:
+    """Anzeigentext in Abschnitte und Saetze zerlegen."""
+    lines = [line.strip() for line in (text or "").splitlines()]
+    parts: list[str] = []
+    for line in lines:
+        if not line:
+            continue
+        parts.extend(
+            part.strip() for part in re.split(r"(?<=[.!?;])\s+", line) if part.strip()
+        )
+    return parts
+
+
+def _language_requirement(clause: str, name: str) -> Requirement | None:
+    """Fordert dieser Satz die Sprache - und auf welchem Niveau?"""
+    folded = _fold(clause)
+    names = next((entry for entry in _LANGUAGES if entry[0] == name), None)
+    if names is None:
+        return None
+    if not any(_fold(alias) in folded for alias in names[1]):
+        return None
+    if not _LANGUAGE_CUE.search(folded):
+        return None
+    level = 0.6
+    for weight, words in _LEVEL_WORDS:
+        if any(word in folded for word in words):
+            level = weight
+            break
+    return Requirement(
+        kind="sprache",
+        label=f"Sprache {name.title()}",
+        language=name,
+        level=level,
+    )
+
+
+def requirements(job: dict[str, Any]) -> list[Requirement]:
+    """Alle zwingenden Anforderungen einer Anzeige.
+
+    Gelesen werden Titel, Stichworte und Beschreibung. Doppelte Anforderungen
+    zaehlen einmal.
+    """
+    text = "\n".join(
+        str(job.get(key) or "")
+        for key in ("title", "keywords", "description")
+    )
+    found: dict[tuple[str, str], Requirement] = {}
+
+    def add(requirement: Requirement | None) -> None:
+        if requirement is not None and requirement.key not in found:
+            found[requirement.key] = requirement
+
+    for clause in _clauses(text):
+        folded = _fold(clause)
+        education = _EDUCATION.search(folded)
+        if education:
+            adjective = (education.group(1) or "").strip()
+            label = "Abgeschlossene Ausbildung"
+            if adjective:
+                readable = _ADJECTIVE_LABELS.get(adjective, adjective)
+                label = f"Abgeschlossene {readable.capitalize()} Ausbildung"
+            add(Requirement(kind="ausbildung", label=label, detail=adjective))
+        licence = _LICENCE.search(folded)
+        if licence:
+            category = (licence.group(1) or "b").upper()
+            add(
+                Requirement(
+                    kind="ausweis",
+                    label=f"Führerausweis Kat. {category}",
+                    detail=category,
+                )
+            )
+        if _PERMIT.search(folded):
+            add(Requirement(kind="bewilligung", label="Arbeitsbewilligung"))
+        if _SHIFT.search(folded):
+            add(Requirement(kind="schicht", label="Bereitschaft zu Schichtarbeit"))
+        if _REGION.search(folded):
+            add(Requirement(kind="wohnsitz", label="Wohnsitz in der Region"))
+        for match in _YEARS.finditer(folded):
+            years = int(match.group(1))
+            topic = _topic(match.group(2) or "")
+            label = f"{years} Jahre Erfahrung"
+            if topic:
+                label += f" mit {topic}"
+            add(
+                Requirement(
+                    kind="erfahrung",
+                    label=label,
+                    detail=topic,
+                    years=years,
+                )
+            )
+        for match in _EXPERIENCE.finditer(folded):
+            topic = _topic(match.group(1))
+            if not topic:
+                continue
+            add(
+                Requirement(
+                    kind="erfahrung",
+                    label=f"Erfahrung mit {topic}",
+                    detail=topic,
+                )
+            )
+        for name, _aliases in _LANGUAGES:
+            add(_language_requirement(clause, name))
+    return list(found.values())
+
+
+# ----------------------------------------------------------------------
+# Anforderungen gegen das Profil pruefen
+# ----------------------------------------------------------------------
+def _education_status(adjective: str, evidence: str) -> tuple[str, str]:
+    markers = (
+        "ausbildung",
+        "lehre",
+        "lehrabschluss",
+        "berufslehre",
+        "efz",
+        "faehigkeitszeugnis",
+        "fähigkeitszeugnis",
+        "studium",
+        "diplom",
+        "bachelor",
+        "master",
+        "fachhochschule",
+        "berufsmatura",
+        "matura",
+    )
+    has_education = any(marker in evidence for marker in markers)
+    if not adjective:
+        if has_education:
+            return ERFUELLT, "Ausbildung im Werdegang genannt"
+        return UNKLAR, "Im Werdegang ist keine abgeschlossene Ausbildung genannt"
+    if adjective and adjective in evidence:
+        return ERFUELLT, f"«{adjective}» steht im Werdegang"
+    if has_education:
+        return (
+            UNKLAR,
+            f"Ausbildung vorhanden, «{adjective}» aber nicht wörtlich genannt",
+        )
+    return NICHT_ERFUELLT, f"Keine «{adjective}» Ausbildung im Werdegang"
+
+
+def _licence_status(category: str, evidence: str, licences: str) -> tuple[str, str]:
+    flat = _fold(evidence)
+    patterns = (
+        rf"f(?:u|ue|ü)hrerausweis[^.\n]{{0,20}}kat\.?\s*{category.lower()}",
+        rf"fahrausweis[^.\n]{{0,20}}kat\.?\s*{category.lower()}",
+        rf"f(?:u|ue|ü)hrerschein[^.\n]{{0,20}}kat\.?\s*{category.lower()}",
+        rf"kat\.?\s*{category.lower()}\b",
+        rf"kategorie\s*{category.lower()}\b",
+    )
+    if any(re.search(pattern, flat) for pattern in patterns):
+        return ERFUELLT, f"Ausweis Kat. {category} im Profil eingetragen"
+    if any(
+        word in flat
+        for word in (
+            "fuhrerausweis",
+            "fuehrerausweis",
+            "führerausweis",
+            "fahrausweis",
+            "fuhrerschein",
+            "führerschein",
+        )
+    ):
+        return UNKLAR, f"Ausweis vorhanden, Kat. {category} nicht wörtlich genannt"
+    if not licences.strip():
+        return UNKLAR, "Im Profil ist kein Ausweis eingetragen"
+    return NICHT_ERFUELLT, f"Kat. {category} fehlt in den eingetragenen Ausweisen"
+
+
+def _permit_status(evidence: str, licences: str) -> tuple[str, str]:
+    flat = _fold(evidence)
+    if any(word in flat for word in ("arbeitsbewilligung", "aufenthaltsbewilligung", "niederlassungsbewilligung")):
+        return ERFUELLT, "Bewilligung im Profil eingetragen"
+    if any(word in flat for word in ("schweizer buerger", "schweizer bürger", "niederlassung c")):
+        return ERFUELLT, "Bewilligung oder Schweizer Bürgerrecht im Profil"
+    if not licences.strip():
+        return UNKLAR, "Im Profil ist keine Bewilligung eingetragen"
+    return NICHT_ERFUELLT, "Keine Arbeitsbewilligung in den Ausweisen genannt"
+
+
+def _experience_status(
+    requirement: Requirement, evidence: str, available: int | None
+) -> tuple[str, str]:
+    topic = requirement.detail
+    if topic:
+        words = [word for word in topic.split() if len(word) >= 3]
+        present = any(_fold(word) in _fold(evidence) for word in words)
+        if words and not present:
+            return UNKLAR, f"«{topic}» steht nicht im Werdegang"
+    if not requirement.years:
+        return ERFUELLT, f"«{topic}» steht im Werdegang" if topic else "Erfahrung vorhanden"
+    if available is None:
+        return UNKLAR, "Im Werdegang ist kein Zeitraum lesbar"
+    if available >= requirement.years:
+        return ERFUELLT, f"{available} Jahre im Werdegang, {requirement.years} gefordert"
+    return (
+        NICHT_ERFUELLT,
+        f"{available} Jahre im Werdegang, {requirement.years} gefordert",
+    )
+
+
+def _language_status(
+    requirement: Requirement, languages: Iterable[dict[str, str]]
+) -> tuple[str, str]:
+    from .matching import language_weight
+
+    name = _fold(requirement.language)
+    entry = next(
+        (
+            item
+            for item in languages
+            if _fold(str(item.get("sprache") or "")) == name
+            or name in _fold(str(item.get("sprache") or ""))
+        ),
+        None,
+    )
+    if entry is None:
+        return UNKLAR, f"{requirement.language.title()} steht nicht im Profil"
+    weight = language_weight(str(entry.get("niveau") or ""))
+    level = str(entry.get("niveau") or "ohne Niveau")
+    if weight + 1e-9 >= requirement.level:
+        return ERFUELLT, f"Im Profil «{level}»"
+    demanded = {
+        0.9: "verhandlungssicher",
+        0.7: "gut",
+        0.6: "Grundkenntnisse",
+        0.4: "Grundkenntnisse",
+    }.get(requirement.level, "gut")
+    return (
+        NICHT_ERFUELLT,
+        f"{demanded} gefordert, im Profil «{level}»",
+    )
+
+
+def _region_status(job: dict[str, Any], max_commute_km: float) -> tuple[str, str]:
+    distance = job.get("distance_km")
+    if distance is None:
+        return UNKLAR, "Arbeitsweg unbekannt"
+    limit = max_commute_km if max_commute_km > 0 else 45
+    if float(distance) <= limit:
+        return ERFUELLT, f"{float(distance):.0f} km vom Wohnort"
+    return NICHT_ERFUELLT, f"{float(distance):.0f} km entfernt (Grenze {limit:.0f} km)"
+
+
+def check_readiness(
+    job: dict[str, Any],
+    profile: dict[str, Any],
+    *,
+    max_commute_km: float = 0,
+    requirements_found: list[Requirement] | None = None,
+) -> Readiness:
+    """Bewerbungsreife einer Anzeige gegen das Profil pruefen.
+
+    ``profile`` kommt aus :meth:`Settings.profile` und enthaelt Werdegang,
+    Sprachen sowie die Felder ``ausbildung`` und ``ausweise``.
+    """
+    found = (
+        list(requirements_found)
+        if requirements_found is not None
+        else requirements(job)
+    )
+    werdegang = str(profile.get("werdegang") or "")
+    education = str(profile.get("ausbildung") or "")
+    licences = str(profile.get("ausweise") or "")
+    evidence = "\n".join(
+        part
+        for part in (
+            werdegang,
+            education,
+            licences,
+            str(profile.get("interessen") or ""),
+            str(profile.get("faehigkeiten") or ""),
+            str(profile.get("verfuegbar") or ""),
+        )
+        if part
+    )
+    available_years = experience_years(werdegang)
+    if available_years is None:
+        raw_years = str(profile.get("erfahrung_jahre") or "").strip()
+        if raw_years.isdigit():
+            available_years = int(raw_years)
+    languages = profile.get("sprachen_liste")
+    if not isinstance(languages, list):
+        languages = []
+
+    findings: list[Finding] = []
+    for requirement in found:
+        if requirement.kind == "ausbildung":
+            status, reason = _education_status(
+                requirement.detail, _fold(evidence)
+            )
+        elif requirement.kind == "ausweis":
+            status, reason = _licence_status(
+                requirement.detail or "B", evidence, licences
+            )
+        elif requirement.kind == "bewilligung":
+            status, reason = _permit_status(evidence, licences)
+        elif requirement.kind == "schicht":
+            if "schicht" in _fold(evidence):
+                status, reason = ERFUELLT, "Schichtbereitschaft im Profil"
+            else:
+                status, reason = (
+                    UNKLAR,
+                    "Im Profil steht nichts zu Schichtarbeit",
+                )
+        elif requirement.kind == "erfahrung":
+            status, reason = _experience_status(
+                requirement, evidence, available_years
+            )
+        elif requirement.kind == "sprache":
+            status, reason = _language_status(requirement, languages)
+        elif requirement.kind == "wohnsitz":
+            status, reason = _region_status(job, max_commute_km)
+        else:
+            continue
+        findings.append(Finding(requirement, status, reason))
+
+    findings.sort(
+        key=lambda item: (
+            _ORDER.get(item.status, 3),
+            item.requirement.label.casefold(),
+        )
+    )
+    return Readiness(tuple(findings))
+
+
+def readiness_badge(readiness: Readiness) -> tuple[str, str]:
+    """Text und Mauszeiger fuer die Spalte «Reife»."""
+    if not readiness.findings:
+        return "–", "Keine zwingenden Anforderungen erkannt"
+    if readiness.level == "reif":
+        return "✓ reif", readiness.summary()
+    count = len(readiness.open_findings)
+    if readiness.level == "offen":
+        return f"✗ {count}", readiness.summary()
+    return f"? {count}", readiness.summary()
+
+
+__all__ = [
+    "ERFUELLT",
+    "Finding",
+    "LABELS",
+    "NICHT_ERFUELLT",
+    "Readiness",
+    "Requirement",
+    "UNKLAR",
+    "check_readiness",
+    "readiness_badge",
+    "requirements",
+]

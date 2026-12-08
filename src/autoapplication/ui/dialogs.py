@@ -6,7 +6,7 @@ import re
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QDateTime, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDialog,
     QDialogButtonBox,
+    QDateTimeEdit,
     QFileDialog,
     QFormLayout,
     QGroupBox,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ..core.appointments import NextSteps
 from .workers import Task, wait_for_tasks
 
 
@@ -474,6 +476,125 @@ class ContactChoiceDialog(QDialog):
     def values(self) -> tuple[str, str]:
         """Gewaehlte E-Mail-Adresse und Ansprechperson."""
         return self._selected(self._emails), self._selected(self._names)
+
+
+class NextStepsDialog(QDialog):
+    """Termin, Ort und Unterlagen einer Einladung bestätigen.
+
+    Die Angaben sind erkannt, aber nicht übernommen: erst mit «Speichern»
+    entsteht der Termin, und erst mit dem Häkchen die Kalenderdatei.
+    """
+
+    REMINDER_DAYS = 2
+
+    def __init__(
+        self,
+        parent: Any,
+        application: dict[str, Any],
+        steps: Any,
+        existing: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
+    ) -> None:
+        super().__init__(parent)
+        self.application = application
+        self.steps = steps
+        self.existing = list(existing)
+        self.setWindowTitle(f"Nächste Schritte – {application.get('company') or 'Firma'}")
+        self.resize(560, 460)
+
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+        title = QLabel(
+            f"{application.get('title') or 'Stelle'} – "
+            f"{application.get('company') or 'Firma'}"
+        )
+        title.setObjectName("CardTitle")
+        title.setWordWrap(True)
+        layout.addWidget(title)
+
+        hint = QLabel(
+            "Aus der Antwort erkannt. Bitte prüfen: Übernommen wird nur, was "
+            "hier bestätigt ist. Ein Termin landet nie ungeprüft im Kalender."
+        )
+        hint.setObjectName("Hint")
+        hint.setWordWrap(True)
+        layout.addWidget(hint)
+
+        form = QFormLayout()
+        self.when = QDateTimeEdit()
+        self.when.setCalendarPopup(True)
+        self.when.setDisplayFormat("dd.MM.yyyy HH:mm")
+        start = str(getattr(steps, "start", "") or "")
+        if not start and self.existing:
+            start = str(self.existing[-1].get("start_at") or "")
+        if start:
+            moment = QDateTime.fromString(start, Qt.DateFormat.ISODate)
+            self.when.setDateTime(
+                moment if moment.isValid() else QDateTime.currentDateTime()
+            )
+        else:
+            self.when.setDateTime(QDateTime.currentDateTime())
+        self.save_event = QCheckBox("Termin in der Liste «Übersicht» speichern")
+        self.save_event.setChecked(bool(start))
+        self.location = QLineEdit(str(getattr(steps, "location", "") or ""))
+        self.location.setPlaceholderText("z. B. Muster AG, Hauptstrasse 1, 9000 St. Gallen")
+        self.contact = QLineEdit(str(getattr(steps, "contact", "") or ""))
+        self.contact.setPlaceholderText("z. B. Frau Meier")
+        documents = tuple(getattr(steps, "documents", ()) or ())
+        self.documents = QLineEdit(", ".join(documents))
+        self.documents.setPlaceholderText("z. B. Lebenslauf, Zeugnisse")
+        self.deadline = QLineEdit(str(getattr(steps, "deadline", "") or ""))
+        self.deadline.setPlaceholderText("z. B. 20.12.2026")
+        self.calendar = QCheckBox(
+            "Kalenderdatei mit Erinnerung zwei Tage vorher schreiben"
+        )
+        self.video_url = str(getattr(steps, "video_url", "") or "")
+        if self.video_url:
+            video = QLabel(f"Videolink: {self.video_url}")
+            video.setObjectName("Hint")
+            video.setWordWrap(True)
+            form.addRow("", video)
+        form.addRow("Termin", self.when)
+        form.addRow("", self.save_event)
+        form.addRow("Ort", self.location)
+        form.addRow("Ansprechperson", self.contact)
+        form.addRow("Mitbringen", self.documents)
+        form.addRow("Frist", self.deadline)
+        form.addRow("", self.calendar)
+        layout.addLayout(form)
+
+        evidence = tuple(getattr(steps, "evidence", ()) or ())
+        if evidence:
+            source = QLabel("Aus der Antwort: " + " / ".join(evidence))
+            source.setObjectName("Hint")
+            source.setWordWrap(True)
+            layout.addWidget(source)
+        layout.addStretch(1)
+
+        buttons = QDialogButtonBox(
+            QDialogButtonBox.StandardButton.Save
+            | QDialogButtonBox.StandardButton.Cancel
+        )
+        buttons.button(QDialogButtonBox.StandardButton.Save).setText("Übernehmen")
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def values(self) -> dict[str, Any]:
+        documents = [
+            part.strip()
+            for part in self.documents.text().split(",")
+            if part.strip()
+        ]
+        return {
+            "save_event": self.save_event.isChecked(),
+            "calendar": self.calendar.isChecked(),
+            "start_at": self.when.dateTime().toString(Qt.DateFormat.ISODate),
+            "location": self.location.text().strip(),
+            "contact": self.contact.text().strip(),
+            "documents": documents,
+            "deadline": self.deadline.text().strip(),
+            "video_url": self.video_url,
+        }
 
 
 class DraftPreviewDialog(QDialog):

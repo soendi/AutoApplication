@@ -43,6 +43,10 @@ DEFAULTS: dict[str, Any] = {
             "1997–1998: Ausbildung zum Informatiker, Leica Geosystems"
         ),
         "verfuegbar": "sofort",
+        # Für den Bewerbungsreife-Check: abgeschlossene Ausbildung und
+        # Ausweise/Bewilligungen, z. B. «Führerausweis Kat. B».
+        "ausbildung": "",
+        "ausweise": "",
         "interessen": [],
         "faehigkeiten": [],
         # Sprachen als Zeilen aus Sprache und Niveau, z. B.
@@ -67,6 +71,12 @@ DEFAULTS: dict[str, Any] = {
         "page_size": 25,
         "max_pages": 3,
         "max_age_days": 45,
+        # Zweite Stellequelle: JobScout24 (zeigt dieselben Inserate wie
+        # jobs.ch, mit vollem Text). Aus = nur ostjob.ch.
+        "jobscout24_enabled": False,
+        # Wie viele Anzeigen je Lauf vollstaendig nachgeladen werden; der Rest
+        # bleibt mit dem Auszug der Suchseite stehen.
+        "jobscout24_details": 40,
         # Firmen, die nur vermitteln; in der Stellenliste ausblendbar.
         "job_brokers": [],
         "hide_job_brokers": False,
@@ -76,6 +86,19 @@ DEFAULTS: dict[str, Any] = {
     "matching": {
         "min_score": 2,
         "min_percent": 50,
+        # Die Automatik legt nur Entwürfe an, wenn keine Pflichtanforderung
+        # offen ist (Bewerbungsreife). Ausschalten: alles wie bisher.
+        "readiness_gate": True,
+    },
+    "company": {
+        # Firmenidentität über das Handelsregister. Ohne Zugangsdaten laufen
+        # die offenen Daten des Bundes (LINDAS); Zefix ist optional und
+        # braucht Zugangsdaten vom Bundesamt für Justiz.
+        "zefix_enabled": False,
+        # auto = Zefix nur mit Zugangsdaten, sonst LINDAS; lindas; zefix.
+        "source": "auto",
+        "zefix_user": "",
+        "zefix_password": "",
     },
     "ai": {
         "enabled": False,
@@ -107,6 +130,9 @@ DEFAULTS: dict[str, Any] = {
     },
     "automation": {
         "daily_time": "07:30",
+        # Statt der festen Uhrzeit jede Stunde zur vollen Stunde suchen.
+        # Nur eine der beiden Varianten ist aktiv.
+        "hourly": False,
         "auto_on_start": True,
         "check_replies": True,
         "follow_up_days": 14,

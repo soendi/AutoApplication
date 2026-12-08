@@ -1,3 +1,20 @@
+## AutoApplication 1.2.0
+
+### Neu
+
+- **Zweite Quelle: JobScout24.** Neben ostjob.ch sucht AutoApplication neu auch
+  auf jobscout24.ch (JobCloud, dieselben Inserate). Die Treffer stehen in
+  derselben Stellenliste, mit vollem Anzeigetext, Kontakt und Weg; das Häkchen
+  unter **Einstellungen → Suche** schaltet die Quelle ein oder aus.
+- **Firmenabgleich ohne Zugangsdaten.** Der Abgleich läuft über die offenen
+  Daten des Bundes (LINDAS) und ergänzt rechtlichen Namen, UID, Sitz, Adresse
+  und Kanton. Ein Zefix-Zugang bleibt optional. Geraten wird nichts: bei
+  mehrdeutigen Namen bleibt die Stelle unverändert.
+- **Spalte «Register» in der Stellenliste.** Sie nennt die Quelle des
+  Abgleichs (LINDAS oder Zefix); der Tooltip zeigt UID, Sitz, Kanton und die
+  Felder, die der Abgleich ergänzt hat – zum Beispiel «Ergänzt: Adresse,
+  Kanton».
+
 ## AutoApplication 1.0.90
 
 ### Verbessert

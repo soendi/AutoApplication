@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from datetime import datetime
 from typing import Any
 
 from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, Qt, Signal
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.pipeline import next_run_at
+from ..core.pipeline import next_hour_at, next_run_at
 from ..core.text import format_date, format_datetime
 from .jobs import passende_jobs
 
@@ -66,6 +67,7 @@ def run_report_parts(report: dict[str, Any]) -> list[str]:
         ("new", "neu"),
         ("matched", "passend"),
         ("not_matching", "nicht passend"),
+        ("duplicates", "doppelt"),
     ):
         try:
             number = int(report.get(key) or 0)
@@ -417,8 +419,11 @@ class OverviewPage(QWidget):
             self._pulsing = False
             self.pulse.stop()
 
-        daily = self.window.settings.text("automation.daily_time", "07:30")
-        upcoming = next_run_at(daily)
+        if self.window.settings.flag("automation.hourly", False):
+            upcoming = next_hour_at()
+        else:
+            daily = self.window.settings.text("automation.daily_time", "07:30")
+            upcoming = next_run_at(daily)
         last = self.window.store.meta_get("letzter_lauf", "")
         report = self.window.store.run_report()
         parts = []
@@ -427,6 +432,19 @@ class OverviewPage(QWidget):
         if upcoming:
             parts.append(
                 f"Nächster automatischer Lauf: {upcoming.strftime('%d.%m.%Y %H:%M')}"
+            )
+        # Der nächste bestätigte Gesprächstermin – aus einer Einladung
+        # übernommen, nicht automatisch eingetragen.
+        appointments = store.upcoming_appointments(1)
+        if appointments:
+            appointment = appointments[0]
+            start = str(appointment.get("start_at") or "")
+            try:
+                when = datetime.fromisoformat(start).strftime("%d.%m.%Y %H:%M")
+            except ValueError:
+                when = format_datetime(start)
+            parts.append(
+                f"Nächster Termin: {when} – {appointment.get('company') or 'Firma'}"
             )
         if last:
             stamp = format_date(last)

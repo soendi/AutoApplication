@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -32,6 +33,7 @@ from ..core.matching import (
     priority_key,
 )
 from ..core.models import Job
+from ..core.readiness import check_readiness, readiness_badge
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import choose_template, load_templates, score_template
 from ..core.text import format_date, normalize
@@ -136,6 +138,8 @@ COLUMNS = (
     "Interessen",
     "Fähigkeiten",
     "Treffer",
+    "Reife",
+    "Register",
     "Briefvorlage",
 )
 
@@ -151,6 +155,8 @@ CENTERED = {
     "Interessen",
     "Fähigkeiten",
     "Treffer",
+    "Reife",
+    "Register",
 }
 
 
@@ -179,6 +185,8 @@ DEFAULT_WIDTHS = {
     "Interessen": 80,
     "Fähigkeiten": 90,
     "Treffer": 70,
+    "Reife": 70,
+    "Register": 85,
     "Briefvorlage": 170,
 }
 
@@ -224,6 +232,57 @@ def briefvorlage_name(
     return briefvorlage_detail(job, templates, names, min_score)[0]
 
 
+REGISTER_SOURCES = {"lindas": "LINDAS", "zefix": "Zefix"}
+REGISTER_FIELDS = {
+    "company": "Name",
+    "city": "Ort",
+    "zip": "PLZ",
+    "street": "Adresse",
+    "canton": "Kanton",
+}
+
+
+def format_uid(value: str) -> str:
+    """CHE105801551 als CHE-105.801.551, sonst unveraendert."""
+    text = re.sub(r"[^A-Za-z0-9]", "", str(value or "")).upper()
+    match = re.fullmatch(r"CHE(\d{3})(\d{3})(\d{3})", text)
+    if not match:
+        return str(value or "")
+    return f"CHE-{match.group(1)}.{match.group(2)}.{match.group(3)}"
+
+
+def register_detail(job: dict[str, Any]) -> tuple[str, str]:
+    """Spalte «Register»: Quelle und was der Abgleich ergänzt hat.
+
+    Ohne Handelsregister-Abgleich bleibt die Spalte leer. Ältere Zeilen
+    tragen noch nicht, welche Felder ergänzt wurden; sie nennen nur die
+    Quelle.
+    """
+    row = Job.from_row(job)
+    info = row.raw.get("register") if isinstance(row.raw, dict) else None
+    if not isinstance(info, dict) or not info:
+        return "", ""
+    source = str(info.get("source") or "").strip().lower()
+    label = REGISTER_SOURCES.get(source, source.title() or "Handelsregister")
+    lines = [f"Handelsregister: {label}"]
+    uid = format_uid(str(info.get("uid") or ""))
+    if uid:
+        lines.append(f"UID: {uid}")
+    if info.get("legal_seat"):
+        lines.append(f"Sitz: {info['legal_seat']}")
+    if info.get("canton"):
+        lines.append(f"Kanton: {info['canton']}")
+    added = info.get("added")
+    if isinstance(added, list) and added:
+        names = [REGISTER_FIELDS.get(str(field), str(field)) for field in added]
+        lines.append("Ergänzt: " + ", ".join(names))
+    elif isinstance(added, list):
+        lines.append("Keine Ergänzung nötig – die Angaben stimmten.")
+    else:
+        lines.append("Abgleich gespeichert")
+    return label, "\n".join(lines)
+
+
 def _sort_value(
     item: tuple[Any, ...],
     column: int,
@@ -266,6 +325,13 @@ def _sort_value(
         return len(skills)
     if header == "Treffer":
         return percent if percent is not None else -1
+    if header == "Register":
+        return register_detail(job)[0].casefold()
+    if header == "Reife":
+        state = item[8] if len(item) > 8 else None
+        return {"offen": 0, "pruefen": 1, "reif": 2}.get(
+            str(getattr(state, "level", "")), 3
+        )
     if header == "Briefvorlage":
         # Ohne gespeicherte Vorlage bleibt der Wert leer; ein Status wie
         # «Passend» gehoert nicht in die Spalte «Briefvorlage».
@@ -323,6 +389,14 @@ class JobsPage(QWidget):
                     "(jüngster Suchlauf).",
                     Qt.ItemDataRole.ToolTipRole,
                 )
+        # Prüfliste: offene Stellen mit offenen Pflichtanforderungen.
+        self.status.addItem("Prüfliste", "pruefliste")
+        self.status.setItemData(
+            self.status.count() - 1,
+            "Stellen, deren Pflichtanforderungen noch unklar oder nicht "
+            "erfüllt sind (Spalte «Reife»).",
+            Qt.ItemDataRole.ToolTipRole,
+        )
         self.status.currentIndexChanged.connect(self.refresh)
         # Zuerst die passenden Stellen zeigen; fremde Branchen stehen unter
         # "Nicht passend" und lassen sich bewusst einblenden.
@@ -360,7 +434,8 @@ class JobsPage(QWidget):
         filters.addWidget(self.status)
         self.search_button = SearchButton("Jetzt Stellen neu suchen")
         self.search_button.setToolTip(
-            "Neue Anzeigen von ostjob.ch holen; bekannte Stellen bleiben stehen. "
+            "Neue Anzeigen von ostjob.ch und JobScout24 holen; bekannte Stellen "
+            "bleiben stehen. "
             "Doppelklick: alle gespeicherten Stellen ohne Begrenzung prüfen."
         )
         # Ein einzelner Klick startet die Suche erst nach der Doppelklick-Zeit,
@@ -379,6 +454,11 @@ class JobsPage(QWidget):
         self.table.horizontalHeaderItem(HIT_COLUMN).setToolTip(
             "Treffer in Prozent. Grün ist der höchste Wert der Liste, "
             "rot der tiefste."
+        )
+        self.table.horizontalHeaderItem(COLUMNS.index("Register")).setToolTip(
+            "Handelsregister: Quelle des Abgleichs (LINDAS oder Zefix).\n"
+            "Zeile mit Eintrag: UID, Sitz und Kanton stehen im Tooltip, "
+            "dazu die Felder, die der Abgleich ergänzt hat."
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
@@ -569,7 +649,8 @@ class JobsPage(QWidget):
         jobs = self.window.store.list_jobs(
             status=(
                 status
-                if status and status not in {"passend", "nicht_passend", "neu"}
+                if status
+                and status not in {"passend", "nicht_passend", "neu", "pruefliste"}
                 else None
             ),
             search=self.search.text(),
@@ -577,7 +658,7 @@ class JobsPage(QWidget):
         )
         if status == "neu" and not newest:
             jobs = []
-        if status in {"neu", "passend", "nicht_passend"}:
+        if status in {"neu", "passend", "nicht_passend", "pruefliste"}:
             # Eine beworbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
             # Eine ignorierte oder archivierte Stelle steht nur noch unter
@@ -602,6 +683,22 @@ class JobsPage(QWidget):
                     for job in jobs
                     if normalize(str(job.get("company") or "")) not in brokers
                 ]
+        # Bewerbungsreife je Zeile: Pflichtanforderungen aus der Anzeige gegen
+        # Profil, Werdegang und Sprachtabelle.
+        profile = self.window.settings.profile()
+        max_commute = self.window.settings.number("search.max_commute_km", 0)
+        readiness = {
+            str(job.get("id") or ""): check_readiness(
+                job, profile, max_commute_km=max_commute
+            )
+            for job in jobs
+        }
+        if status == "pruefliste":
+            jobs = [
+                job
+                for job in jobs
+                if readiness[str(job.get("id") or "")].open_findings
+            ]
         interests = self.window.settings.interests()
         skills = self.window.settings.skills()
         languages = self.window.settings.languages()
@@ -622,6 +719,7 @@ class JobsPage(QWidget):
                     detail[2],
                     detail[3],
                     detail[4],
+                    readiness[str(job.get("id") or "")],
                 )
             )
         if status in {"passend", "nicht_passend"}:
@@ -677,6 +775,7 @@ class JobsPage(QWidget):
             interest_total,
             skill_hits,
             skill_total,
+            readiness_state,
         ) in enumerate(decorated):
             check = QTableWidgetItem("")
             check.setFlags(
@@ -694,6 +793,8 @@ class JobsPage(QWidget):
                 job, templates, names, min_score
             )
             language_score, language_total = language_fit_detail(job, languages)
+            badge, badge_tip = readiness_badge(readiness_state)
+            register_label, register_tip = register_detail(job)
             values = {
                 "F": "F" if job.get("has_form") else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
@@ -713,6 +814,8 @@ class JobsPage(QWidget):
                 "Interessen": str(len(found_interests)) if found_interests else "–",
                 "Fähigkeiten": str(len(found_skills)) if found_skills else "–",
                 "Treffer": "–" if percent is None else f"{percent} %",
+                "Reife": badge,
+                "Register": register_label,
                 "Briefvorlage": briefvorlage or "–",
             }
             for column in range(CHECK_COLUMN + 1, len(COLUMNS)):
@@ -783,6 +886,17 @@ class JobsPage(QWidget):
                                 f"{language_percent} % gewichtet"
                             )
                         item.setToolTip(tooltip)
+                elif header == "Reife":
+                    item.setTextAlignment(Qt.AlignCenter)
+                    item.setToolTip(badge_tip)
+                    if readiness_state.level == "offen":
+                        item.setForeground(QBrush(QColor("#c0392b")))
+                    elif readiness_state.level == "pruefen":
+                        item.setForeground(QBrush(QColor("#b9770e")))
+                    else:
+                        item.setForeground(QBrush(QColor("#1e8449")))
+                elif header == "Register":
+                    item.setToolTip(register_tip)
                 elif header == "Briefvorlage":
                     item.setToolTip(
                         "Stichworte: " + ", ".join(vorlage_stichworte)
@@ -869,7 +983,7 @@ class JobsPage(QWidget):
         menu = QMenu(self)
         fetch = menu.addAction("Daten neu aus dem Internet holen")
         fetch.setToolTip(
-            "Die Anzeige erneut bei ostjob.ch abrufen und die gespeicherten "
+            "Die Anzeige erneut bei der Quelle abrufen und die gespeicherten "
             "Angaben - Titel, Firma, Ort, Adresse, Pensum, Beschreibung, "
             "Kontakt - durch die neuen ersetzen."
         )

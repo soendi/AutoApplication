@@ -205,6 +205,45 @@ def normalize(value: str | None) -> str:
     return text.strip()
 
 
+# Kantonskuerzel zu Namen, wie sie in Ortsangaben und Registern vorkommen.
+CANTONS = {
+    "ZH": "Zürich",
+    "BE": "Bern",
+    "LU": "Luzern",
+    "UR": "Uri",
+    "SZ": "Schwyz",
+    "OW": "Obwalden",
+    "NW": "Nidwalden",
+    "GL": "Glarus",
+    "ZG": "Zug",
+    "FR": "Freiburg",
+    "SO": "Solothurn",
+    "BS": "Basel-Stadt",
+    "BL": "Basel-Landschaft",
+    "SH": "Schaffhausen",
+    "AR": "Appenzell Ausserrhoden",
+    "AI": "Appenzell Innerrhoden",
+    "SG": "St. Gallen",
+    "GR": "Graubünden",
+    "AG": "Aargau",
+    "TG": "Thurgau",
+    "TI": "Tessin",
+    "VD": "Waadt",
+    "VS": "Wallis",
+    "NE": "Neuenburg",
+    "GE": "Genf",
+    "JU": "Jura",
+}
+
+
+def canton_name(value: str | None) -> str:
+    """Kanton als Name: «SG» wird zu «St. Gallen»; Unbekanntes bleibt stehen."""
+    text = (value or "").strip()
+    if not text:
+        return ""
+    return CANTONS.get(text.upper(), text)
+
+
 def has_term(haystack: str, term: str) -> bool:
     """Steckt term im Text? Auch in Zusammensetzungen (Speditionslogistik)."""
     needle = normalize(term)
@@ -970,7 +1009,11 @@ def source_label(source: str | None) -> str:
     value = (source or "").strip()
     if not value:
         return ""
-    return "ostjob.ch" if value.casefold() == "ostjob" else value
+    if value.casefold() == "ostjob":
+        return "ostjob.ch"
+    if value.casefold() == "jobscout24":
+        return "JobScout24"
+    return value
 
 
 def salutation(contact: str | None) -> str:

@@ -1,5 +1,6 @@
 from autoapplication.core.templates import Template
 from autoapplication.ui.jobs import (
+    COLUMNS,
     _sort_value,
     briefvorlage_name,
     fit_matches,
@@ -97,7 +98,9 @@ def test_sort_by_briefvorlage_has_no_status_word() -> None:
         0,
         0,
     )
-    assert _sort_value(item, 15, {}) == ""
+    # «Reife» und «Register» stehen vor «Briefvorlage»; nach Namen suchen,
+    # damit eine neue Spalte den Test nicht verschiebt.
+    assert _sort_value(item, COLUMNS.index("Briefvorlage"), {}) == ""
 
 
 def test_passend_and_nicht_passend_follow_the_threshold() -> None:

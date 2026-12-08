@@ -21,7 +21,8 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import embed, ocr, pdf
+from . import embed, jobscout24, ocr, pdf, register
+from .appointments import extract_next_steps
 from .ai import (
     ABSAGE,
     EINLADUNG,
@@ -59,6 +60,8 @@ from .ostjob import (
     search_jobs,
 )
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
+from .readiness import Readiness, check_readiness
+from .sources import identity_key, search_all
 from .store import IGNORED_STATUSES, Store
 from .templates import (
     Template,
@@ -180,6 +183,8 @@ class RunSummary:
     # Nur die Anzeigen unter der Trefferquote-Schwelle; «skipped» zaehlt
     # zusaetzlich abgelaufene, ignorierte und bereits beworbene Stellen.
     not_matching: int = 0
+    # Dieselbe Stelle bei einer zweiten Quelle - nicht doppelt eingetragen.
+    duplicates: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_text(self) -> str:
@@ -190,6 +195,8 @@ class RunSummary:
         ]
         if self.skipped:
             parts.append(f"{self.skipped} nicht passend")
+        if self.duplicates:
+            parts.append(f"{self.duplicates} doppelt")
         text = ", ".join(parts)
         if self.errors:
             text += " – " + "; ".join(self.errors[:3])
@@ -641,6 +648,8 @@ class Pipeline:
         outlook_client: OutlookClient | None = None,
         imap_client: GmailImapClient | None = None,
         ostjob_client: OstjobClient | None = None,
+        jobscout24_client: jobscout24.Jobscout24Client | None = None,
+        lindas_client: register.LindasClient | None = None,
         notifier: Callable[[str, str], None] | None = None,
         templates_file: Path | None = None,
         page_fetcher: Callable[[str], str] | None = None,
@@ -652,6 +661,7 @@ class Pipeline:
         self._outlook = outlook_client
         self._imap = imap_client
         self._ostjob = ostjob_client
+        self._jsc = jobscout24_client
         self.notifier = notifier
         self.templates_file = templates_file or templates_path()
         # Anzeigenseite nachlesen; im Test durch eine Attrappe ersetzbar.
@@ -684,6 +694,11 @@ class Pipeline:
         # Faehigkeiten ab. Nach einer Aenderung von Profil, Schwelle oder
         # Regel wird einmal nachgezogen.
         self._reclassify_fit_jobs()
+        # Firmenabgleich über das Handelsregister: je Firma nur einmal fragen.
+        # Ohne Zugangsdaten laufen die offenen Daten (LINDAS); Zefix ist optional.
+        self._lindas = lindas_client
+        self._register_cache: dict[str, dict[str, Any]] = {}
+        self._register_errors: set[str] = set()
 
     def _fit_rule_key(self) -> str:
         """Kennung der Regel «Passend» aus Profil und Schwelle."""
@@ -1842,6 +1857,88 @@ class Pipeline:
         """Sollen neue passende Stellen ohne Klick vorbereitet werden?"""
         return self.settings.flag("automation.auto_prepare", False)
 
+    def job_readiness(self, row: dict[str, Any]) -> Readiness:
+        """Bewerbungsreife einer gespeicherten Stelle.
+
+        Ausgeschaltet (``matching.readiness_gate``) bleibt alles wie bisher:
+        es gibt dann keine offenen Pflichtanforderungen.
+        """
+        if not self.settings.flag("matching.readiness_gate", True):
+            return Readiness()
+        return check_readiness(
+            row,
+            self.settings.profile(),
+            max_commute_km=self.settings.number("search.max_commute_km", 0),
+        )
+
+    def _register_identity(self, job: Job) -> None:
+        """Rechtlichen Namen, UID, Sitz, Adresse und Kanton ergänzen.
+
+        Ohne Zugangsdaten läuft der Abgleich über die offenen Daten des Bundes
+        (LINDAS), mit hinterlegtem Zugang optional über Zefix. Geraten wird
+        nichts: Ein Treffer muss den Firmennamen decken. Fällt die Abfrage aus,
+        steht das einmal je Fehlermeldung im Protokoll.
+        """
+        kind = register.source(self.settings)
+        if not kind:
+            return
+        key = normalize(job.company)
+        if not key:
+            return
+        if key in self._register_cache:
+            data = self._register_cache[key]
+        else:
+            try:
+                data = register.lookup(
+                    self.settings, job.company, job.city, lindas=self._lindas
+                ) or {}
+            except register.RegisterError as exc:
+                message = str(exc)
+                if message not in self._register_errors:
+                    self._register_errors.add(message)
+                    self.store.log("hinweis", f"Firmenabgleich: {message}")
+                data = {"error": message}
+            self._register_cache[key] = data
+        if not data or data.get("error"):
+            return
+        changes: dict[str, Any] = {}
+        legal = str(data.get("company") or "").strip()
+        if legal and normalize(legal) != normalize(job.company):
+            changes["company"] = legal
+        for field in ("city", "zip", "street", "canton"):
+            value = str(data.get(field) or "").strip()
+            if value and not getattr(job, field):
+                changes[field] = value
+        info = {
+            "uid": data.get("uid") or "",
+            "legal_seat": data.get("city") or "",
+            "canton": data.get("canton") or "",
+            "status": data.get("status") or "",
+            "source": data.get("source") or kind,
+            # Welche Felder der Abgleich wirklich ergänzt hat - die
+            # Stellenliste zeigt das ohne Blick ins Protokoll.
+            "added": [
+                field
+                for field in ("company", "city", "zip", "street", "canton")
+                if field in changes
+            ],
+        }
+        if job.raw.get("register") != info:
+            job.raw["register"] = info
+            changes["raw"] = json.dumps(job.raw, ensure_ascii=False)
+        if not changes:
+            return
+        for field, value in changes.items():
+            if field != "raw":
+                setattr(job, field, value)
+        self.store.update_job(job.id, **changes)
+        self.store.log(
+            "firma",
+            f"Handelsregister ({info['source']}): {job.company} "
+            f"(UID {info['uid'] or '–'}, Sitz {info['legal_seat'] or '–'}"
+            f"{', ' + info['canton'] if info['canton'] else ''})",
+        )
+
     def _auto_prepare_jobs(
         self, job_ids: list[str], summary: RunSummary
     ) -> None:
@@ -1880,6 +1977,17 @@ class Pipeline:
                     "hinweis",
                     f"Automatik übersprungen (Jobvermittler): "
                     f"{job.title} bei {job.company}",
+                )
+                continue
+            readiness = self.job_readiness(row)
+            if readiness.open_findings:
+                # Nur ohne offene Pflichtanforderung entsteht ein Entwurf;
+                # sonst steht die Stelle in der Prüfliste.
+                self.store.log(
+                    "hinweis",
+                    f"Automatik zurückgestellt (Bewerbungsreife: "
+                    f"{readiness.label}): {job.title} bei {job.company} – "
+                    f"{readiness.summary(1)}",
                 )
                 continue
             if not job.contact_address().strip():
@@ -2103,12 +2211,16 @@ class Pipeline:
         moment = now or datetime.now(timezone.utc)
         stamp = moment.isoformat(timespec="seconds")
         summary = RunSummary()
-        if not self.settings.flag("search.api_enabled", False):
+        second = self.settings.flag("search.jobscout24_enabled", False)
+        if not self.settings.flag("search.api_enabled", False) and not second:
             summary.errors.append(
-                "Die Stellen-API von ostjob.ch ist ausgeschaltet "
-                "(Einstellungen > Suche)."
+                "Beide Stellenquellen sind ausgeschaltet (ostjob.ch und "
+                "JobScout24) – Einstellungen > Ostjob."
             )
-            self.store.log("hinweis", "Stellensuche übersprungen: API ist ausgeschaltet.")
+            self.store.log(
+                "hinweis",
+                "Stellensuche übersprungen: keine Quelle eingeschaltet.",
+            )
             return summary
         templates = self.templates()
         terms = (
@@ -2116,13 +2228,22 @@ class Pipeline:
             + self.settings.skills()
             + self.settings.interests()
         )
-        try:
-            jobs = search_jobs(self.settings, client=self._ostjob, now=moment)
-        except OstjobError as exc:
-            summary.errors.append(str(exc))
-            self.store.log("fehler", f"Stellensuche fehlgeschlagen: {exc}")
-            # Der Doppelklick soll auch dann aufraeumen, wenn das Portal
-            # gerade nicht antwortet.
+        jobs, source_errors, answered = search_all(
+            self.settings,
+            ostjob_client=self._ostjob,
+            jobscout24_client=self._jsc,
+            now=moment,
+        )
+        summary.errors.extend(source_errors)
+        for message in source_errors:
+            # Antwortet wenigstens eine Quelle, ist die andere nur ein Hinweis.
+            self.store.log(
+                "fehler" if not answered else "hinweis",
+                f"Stellensuche: {message}",
+            )
+        if not answered:
+            # Der Doppelklick soll auch dann aufraeumen, wenn keine Quelle
+            # gerade antwortet.
             if full:
                 gone = self._check_expired_jobs(set(), limit=None)
                 if gone:
@@ -2134,6 +2255,13 @@ class Pipeline:
             return summary
 
         summary.found = len(jobs)
+        # Bekannte Anzeigen für den Dublettenvergleich: dieselbe Stelle bei
+        # zwei Quellen trägt zwei verschiedene Inseratsnummern.
+        identities: dict[str, str] = {}
+        for known_row in self.store.list_jobs(limit=100_000):
+            key = identity_key(known_row)
+            if key and key not in identities:
+                identities[key] = str(known_row.get("id") or "")
         new_matching: list[str] = []
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
         min_percent = int(self.settings.number("matching.min_percent", 50))
@@ -2141,9 +2269,30 @@ class Pipeline:
         # laeuft fuer jede gefundene Anzeige, damit das F sofort stimmt.
 
         for job in jobs:
+            known_job = self.store.get_job(job.id)
+            if known_job is None and identities:
+                # Gleiche Firma, gleicher Titel, gleicher Ort: dieselbe Stelle
+                # bei einer anderen Quelle - nicht ein zweites Mal eintragen.
+                key = identity_key(
+                    {"title": job.title, "company": job.company, "city": job.city}
+                )
+                other = identities.get(key) if key else ""
+                if other and other != job.id:
+                    summary.duplicates += 1
+                    self.store.log(
+                        "hinweis",
+                        f"Doppelt übersprungen ({job.source}): {job.title} bei "
+                        f"{job.company} – schon als {other} vorhanden.",
+                    )
+                    continue
             is_new = self.store.upsert_job(job, now=stamp)
             if is_new:
                 summary.new += 1
+                key = identity_key(
+                    {"title": job.title, "company": job.company, "city": job.city}
+                )
+                if key:
+                    identities[key] = job.id
             known = self.store.get_job(job.id) or {}
             if known.get("status") == "ignoriert":
                 summary.skipped += 1
@@ -2189,8 +2338,9 @@ class Pipeline:
                     self.store.update_job(job.id, title=job.title)
                 digest = local_digest(job)
 
-            # Adresse, E-Mail und Ansprechperson gleich mitnehmen, damit der
-            # Datensatz vollstaendig ist - auch bei Stellen ohne Passung.
+            # Firmenidentität aus dem Handelsregister, dann Adresse, E-Mail
+            # und Ansprechperson ergänzen.
+            self._register_identity(job)
             self._complete_job(job)
             stored = self.store.get_job(job.id)
             if stored is None:
@@ -2267,6 +2417,7 @@ class Pipeline:
             "matched": int(summary.matched),
             "skipped": int(summary.skipped),
             "not_matching": int(summary.not_matching),
+            "duplicates": int(summary.duplicates),
             "errors": list(summary.errors),
         }
         self.store.meta_set(
@@ -2343,11 +2494,22 @@ class Pipeline:
         if row is None:
             raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
         job = Job.from_row(row)
-        if job.source != "ostjob":
-            raise ValueError("Diese Stelle stammt nicht von ostjob.ch.")
-        client = self._ostjob or OstjobClient()
-        item = client.vacancy(job.source_id)
-        fresh = parse_vacancy(item, home_coordinates(self.settings))
+        if job.source == "ostjob":
+            client = self._ostjob or OstjobClient()
+            item = client.vacancy(job.source_id)
+            fresh = parse_vacancy(item, home_coordinates(self.settings))
+        elif job.source == "jobscout24":
+            client = self._jsc or jobscout24.Jobscout24Client()
+            page = client.detail_page(job.source_id)
+            fresh = jobscout24.detail_job(
+                page, job.source_id, home_coordinates(self.settings)
+            )
+            if fresh is None:
+                raise ValueError(
+                    "Die Anzeige liess sich bei JobScout24 nicht lesen."
+                )
+        else:
+            raise ValueError("Diese Stelle stammt aus keiner bekannten Quelle.")
 
         digest = self._digest(fresh)
         fresh = replace(
@@ -2356,6 +2518,10 @@ class Pipeline:
             title=digest.title or fresh.title,
             description=digest.description or fresh.description,
         )
+        # Der Handelsregister-Abgleich bleibt am Datensatz, auch wenn die
+        # Quelle ihn nicht mitliefert.
+        if isinstance(job.raw, dict) and isinstance(job.raw.get("register"), dict):
+            fresh.raw["register"] = job.raw["register"]
         choice = self.contact_choice(fresh, digest)
         # Name und E-Mail getrennt behandeln: mehrere Namen duerfen nicht auch
         # die eindeutige Adresse blockieren. Nur das mehrdeutige Feld bleibt
@@ -2385,7 +2551,7 @@ class Pipeline:
             updates["keywords"] = json.dumps(fresh.keywords, ensure_ascii=False)
         if fresh.distance_km is not None:
             updates["distance_km"] = fresh.distance_km
-        updates["raw"] = json.dumps(item, ensure_ascii=False)
+        updates["raw"] = json.dumps(fresh.raw, ensure_ascii=False)
         # Neue Angaben koennen ein Formular bringen oder verschwinden lassen.
         updates["form_checked"] = 0
         updates["expiry_checked_at"] = ""
@@ -3149,6 +3315,10 @@ class Pipeline:
             if not added:
                 continue
             self._apply_reply(application, kind, sender, subject, via)
+            if kind == EINLADUNG:
+                # Termin, Ort und Unterlagen nur als Vorschlag ablegen;
+                # bestätigt wird das im Fenster «Nächste Schritte».
+                self.record_appointment(application, body)
             found.append(
                 {
                     "application": application,
@@ -3253,6 +3423,45 @@ class Pipeline:
                 changes["status"] = STATUS_ANTWORT
             self.store.update_application(app_id, **changes)
 
+    def record_appointment(
+        self, application: dict[str, Any], body: str
+    ) -> dict[str, Any] | None:
+        """Terminvorschlag aus einer Einladung ablegen - unbestätigt.
+
+        Die Angaben werden nur gezeigt; in den Kalender kommen sie erst nach
+        der Bestätigung im Fenster «Nächste Schritte».
+        """
+        steps = extract_next_steps(body)
+        if not steps.found:
+            return None
+        application_id = int(application["id"])
+        place = steps.location or steps.video_url
+        for existing in self.store.appointments_for(application_id):
+            if (
+                str(existing.get("start_at") or "") == steps.start
+                and str(existing.get("location") or "") == place
+            ):
+                return existing
+        appointment_id = self.store.add_appointment(
+            application_id,
+            str(application.get("job_id") or ""),
+            start_at=steps.start,
+            location=place,
+            contact=steps.contact,
+            documents=json.dumps(list(steps.documents), ensure_ascii=False),
+            deadline=steps.deadline,
+            source="antwort",
+            note=steps.video_url,
+            confirmed=0,
+        )
+        self.store.log(
+            "antwort",
+            "Terminvorschlag erkannt: "
+            f"{steps.when_text or steps.location or steps.deadline} – bitte im "
+            "Fenster «Nächste Schritte» bestätigen.",
+        )
+        return self.store.get_appointment(appointment_id)
+
     def set_reply_kind(self, application_id: int, kind: str) -> None:
         """Antwort von Hand als Zusage, Einladung oder Absage einordnen."""
         if kind not in {ABSAGE, ZUSAGE, EINLADUNG}:
@@ -3269,6 +3478,12 @@ class Pipeline:
         if not subject:
             subject = str(application.get("reply_note") or "")
         self._apply_reply(application, kind, "", subject, manual=True)
+        if kind == EINLADUNG and replies:
+            latest = replies[-1]
+            self.record_appointment(
+                application,
+                str(latest.get("body") or latest.get("snippet") or ""),
+            )
 
     # ------------------------------------------------------------------
     # Nachfassen
@@ -3319,6 +3534,34 @@ def next_run_at(daily_time: str, reference: datetime | None = None) -> datetime 
     if candidate <= moment:
         candidate += timedelta(days=1)
     return candidate
+
+
+def next_hour_at(reference: datetime | None = None) -> datetime:
+    """Naechste volle Stunde."""
+    moment = reference or datetime.now()
+    return moment.replace(minute=0, second=0, microsecond=0) + timedelta(hours=1)
+
+
+def hourly_due(last_run: str, now: datetime | None = None) -> bool:
+    """True, wenn die volle Stunde erreicht ist und diese Stunde noch nicht lief.
+
+    ``last_run`` ist der gespeicherte Zeitpunkt des letzten Laufs in ISO-Form
+    (UTC). Er wird in Ortszeit umgerechnet, damit die volle Stunde unabhaengig
+    von der Zeitzone einmal pro Stunde laeuft.
+    """
+    moment = now or datetime.now()
+    if moment.minute != 0:
+        return False
+    text = (last_run or "").strip()
+    if not text:
+        return True
+    try:
+        stamp = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return True
+    if stamp.tzinfo is not None:
+        stamp = stamp.astimezone()
+    return stamp.strftime("%Y-%m-%dT%H") != moment.strftime("%Y-%m-%dT%H")
 
 
 def reply_summary(application: dict[str, Any]) -> str:
@@ -3389,6 +3632,8 @@ __all__ = [
     "due_label",
     "follow_up_due",
     "follow_up_in_days",
+    "hourly_due",
+    "next_hour_at",
     "next_run_at",
     "reply_summary",
 ]

@@ -50,6 +50,18 @@ JOB_FIELDS = {
     "raw",
 }
 
+APPOINTMENT_FIELDS = {
+    "start_at",
+    "location",
+    "contact",
+    "documents",
+    "deadline",
+    "source",
+    "note",
+    "confirmed",
+    "done",
+}
+
 APPLICATION_FIELDS = {
     "created_at",
     "tracking",
@@ -150,6 +162,21 @@ CREATE TABLE IF NOT EXISTS replies (
     snippet TEXT NOT NULL DEFAULT '',
     body TEXT NOT NULL DEFAULT '',
     seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS appointments (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    application_id INTEGER NOT NULL DEFAULT 0,
+    job_id TEXT NOT NULL DEFAULT '',
+    start_at TEXT NOT NULL DEFAULT '',
+    location TEXT NOT NULL DEFAULT '',
+    contact TEXT NOT NULL DEFAULT '',
+    documents TEXT NOT NULL DEFAULT '[]',
+    deadline TEXT NOT NULL DEFAULT '',
+    source TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    confirmed INTEGER NOT NULL DEFAULT 0,
+    done INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS events (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -832,6 +859,107 @@ class Store:
                 db.execute(
                     "SELECT * FROM replies WHERE application_id = ? ORDER BY id",
                     (application_id,),
+                )
+            )
+
+    # ------------------------------------------------------------------
+    # Termine und nächste Schritte
+    # ------------------------------------------------------------------
+    def add_appointment(
+        self,
+        application_id: int,
+        job_id: str = "",
+        *,
+        start_at: str = "",
+        location: str = "",
+        contact: str = "",
+        documents: str = "[]",
+        deadline: str = "",
+        source: str = "",
+        note: str = "",
+        confirmed: int = 0,
+        created_at: str = "",
+    ) -> int:
+        """Einen Terminvorschlag ablegen; bestätigt wird er im Fenster."""
+        with self._db() as db:
+            cursor = db.execute(
+                """
+                INSERT INTO appointments (
+                    application_id, job_id, start_at, location, contact,
+                    documents, deadline, source, note, confirmed, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    int(application_id),
+                    job_id,
+                    start_at,
+                    location,
+                    contact,
+                    documents,
+                    deadline,
+                    source,
+                    note,
+                    int(confirmed),
+                    created_at or now_iso(),
+                ),
+            )
+            return int(cursor.lastrowid or 0)
+
+    def appointments_for(
+        self, application_id: int, limit: int = 20
+    ) -> list[dict[str, Any]]:
+        with self._db() as db:
+            return self._rows(
+                db.execute(
+                    "SELECT * FROM appointments WHERE application_id = ? "
+                    "ORDER BY start_at, id LIMIT ?",
+                    (int(application_id), max(1, int(limit))),
+                )
+            )
+
+    def get_appointment(self, appointment_id: int) -> dict[str, Any] | None:
+        with self._db() as db:
+            row = db.execute(
+                "SELECT * FROM appointments WHERE id = ?", (int(appointment_id),)
+            ).fetchone()
+        return dict(row) if row else None
+
+    def update_appointment(self, appointment_id: int, **fields: Any) -> None:
+        changes = {
+            key: value
+            for key, value in fields.items()
+            if key in APPOINTMENT_FIELDS
+        }
+        if not changes:
+            return
+        assignments = ", ".join(f"{key} = ?" for key in changes)
+        with self._db() as db:
+            db.execute(
+                f"UPDATE appointments SET {assignments} WHERE id = ?",
+                (*changes.values(), int(appointment_id)),
+            )
+
+    def delete_appointment(self, appointment_id: int) -> None:
+        with self._db() as db:
+            db.execute("DELETE FROM appointments WHERE id = ?", (int(appointment_id),))
+
+    def upcoming_appointments(
+        self, limit: int = 5, reference: str = ""
+    ) -> list[dict[str, Any]]:
+        """Bestätigte, noch offene Termine - der nächste zuerst."""
+        start = reference or date.today().isoformat()
+        with self._db() as db:
+            return self._rows(
+                db.execute(
+                    """
+                    SELECT ap.*, j.title, j.company, j.city
+                    FROM appointments ap
+                    LEFT JOIN applications a ON a.id = ap.application_id
+                    LEFT JOIN jobs j ON j.id = ap.job_id
+                    WHERE ap.done = 0 AND ap.start_at <> '' AND ap.start_at >= ?
+                    ORDER BY ap.start_at LIMIT ?
+                    """,
+                    (start, max(1, int(limit))),
                 )
             )
 

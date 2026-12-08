@@ -1,17 +1,19 @@
-# AutoApplication 1.0.90
+# AutoApplication 1.2.0
 
-Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
+Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
 stillen Updates.
 
 ## Was AutoApplication macht
 
 1. **Stellen holen.** Jeden Tag (oder auf Klick) lädt AutoApplication die
-   neuesten Anzeigen von ostjob.ch und filtert sie nach Suchbegriffen, Ort und
-   Umkreis, Pensum, Arbeitsweg, Kanton, Alter der Anzeige und
+   neuesten Anzeigen von ostjob.ch (und auf Wunsch von JobScout24, das
+   dieselben Inserate wie jobs.ch zeigt) und filtert sie nach Suchbegriffen,
+   Ort und Umkreis, Pensum, Arbeitsweg, Kanton, Alter der Anzeige und
    Ausschluss-Stichworten. Bereits bekannte Stellen bleiben einmalig in der
-   Ablage und werden nicht doppelt bearbeitet. Die Abfrage der Stellen-API ist
-   standardmässig **aus** und wird unter **Einstellungen → Ostjob** eingeschaltet.
+   Ablage und werden nicht doppelt bearbeitet. Beide Quellen sind
+   standardmässig **aus** und werden unter **Einstellungen → Ostjob**
+   eingeschaltet.
 2. **Anzeige auslesen.** Die KI liest Titel, Beschreibung und Bewerbungsadresse
    aus der Anzeige. Zusätze ohne Bezug zur Stelle – Gendermarken wie `(m/w/d)`
    oder `(gn*)`, Inserats-, Referenz- und Job-IDs – fallen weg; die
@@ -120,7 +122,7 @@ als ihre Beschriftung.
 
 Der Tab **Stellen** zeigt je Anzeige: ein **F** für ein Bewerbungsformular,
 Datum, Titel, Ansprechperson, E-Mail, Firma, Ort, Adresse und PLZ sowie
-Pensum, Weg, Interessen, Fähigkeiten, Treffer und Briefvorlage. Die Spalten
+Pensum, Weg, Interessen, Fähigkeiten, Treffer, Reife und Briefvorlage. Die Spalten
 **Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
 jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
 Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt in Prozent,
@@ -185,7 +187,7 @@ die Firma der markierten oder angehakten Zeilen in diese Liste auf. Für
 Einträge dieser Liste wird keine Firmenwebsite gelesen – der Brief bleibt die
 Vorlage (siehe unten).
 Ein **Rechtsklick** auf eine Zeile bietet **Daten neu aus dem Internet holen**:
-AutoApplication ruft die Anzeige noch einmal bei ostjob.ch ab und ersetzt Titel,
+AutoApplication ruft die Anzeige noch einmal bei ihrer Quelle ab und ersetzt Titel,
 Firma, Ort, Adresse, Pensum, Datum, Beschreibung und Kontakt durch die neuen
 Angaben. Name und E-Mail sucht es dafür auch auf der Stellenseite, in der
 eingebetteten Seite und in der PDF-Beilage. Stehen dort mehrere verschiedene
@@ -196,7 +198,7 @@ bekannten Vornamen mit dem Nachnamen direkt daneben («Daniel Grob» wird zu
 Arbeitsweg wird nur neu berechnet, wenn die Koordinaten mitkommen. «Beworben», «Zusage» und
 «Ignoriert» bleiben erhalten, sonst wird die Passung neu bestimmt; das
 Bewerbungsformular wird beim nächsten Lauf erneut geprüft.
-**Jetzt Stellen neu suchen** holt die Anzeigen von ostjob.ch; ein
+**Jetzt Stellen neu suchen** holt die Anzeigen von ostjob.ch und JobScout24; ein
 **Doppelklick** auf diesen Knopf prüft zusätzlich **alle** gespeicherten
 Stellen ohne Begrenzung – Kontaktdaten, Bewerbungsformular und abgelaufene
 Anzeigen, auch bereits geprüfte. Das Bewerbungsformular prüft schon der
@@ -239,7 +241,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.90-Setup.exe` von der
+`AutoApplication-1.2.0-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -285,6 +287,33 @@ Strasse und Ort sucht das Programm die PLZ. Passen mehrere PLZ, erscheint ein
 Auswahlfenster; **OK** übernimmt die gewählte. Ähnliche Treffer, etwa eine
 andere Strasse, werden nicht übernommen; der Hinweis unter der Adresse nennt
 die gefundene Adresse oder dass nichts gefunden wurde.
+
+### Zweite Quelle: JobScout24
+
+Unter **Einstellungen → Ostjob** lässt sich **JobScout24** einschalten.
+JobScout24 gehört zu JobCloud und zeigt dieselben Inserate wie jobs.ch – oft
+unter derselben Kennung. Gelesen werden die Suchseite und die Detailseite;
+beide sind laut `robots.txt` erlaubt. Gesperrt sind dort Konten, Bewerbungs-
+und Profilseiten sowie gefilterte Suchadressen (`employment_grade_*`,
+`page_size`, `publication_date`). Deshalb wird nur mit Suchbegriff, Ort und
+Seitenzahl gesucht; alles Weitere filtert das Programm. Abgefragt wird ohne
+Anmeldung und höchstens eine Seite pro Sekunde.
+
+Die zweite Quelle sucht mit denselben Begriffen und demselben Ort und
+filtert mit denselben Regeln wie ostjob.ch (Pensum, Arbeitsweg, Kantone,
+Ausschluss-Stichworte, Alter). Pensum und Umkreis wertet das Programm nach
+dem Laden aus; der Arbeitsweg stammt aus den Koordinaten der Detailseite.
+Von dort kommen auch der volle Inseratstext, Strasse und PLZ,
+Publikationsdatum und Frist sowie der Kontakt, soweit das Inserat ihn nennt.
+Den Kanton nennt JobScout24 nur bei mehrdeutigen Orten (etwa `Wangen SZ`);
+fehlt er, greift der Kantonsfilter für diese Anzeige nicht. Pro Lauf werden
+höchstens 40 Anzeigen vollständig nachgeladen; die übrigen stehen mit dem
+Auszug der Suchseite in der Liste und lassen sich über das Kontextmenü neu
+abrufen.
+
+Dieselbe Stelle aus zwei Quellen wird einmal eingetragen: erkannt wird sie an
+Firma, Titel und Ort, auch wenn die Inseratsnummer anders lautet. Doppelte
+Anzeigen stehen im Protokoll und im Laufbericht.
 
 ### Profil, Interessen, Fähigkeiten und Sprachen
 
@@ -566,11 +595,16 @@ Platzhalter in Betreff und Text:
 - **Täglicher Lauf** zur eingestellten Uhrzeit: Stellen suchen, Versand
   prüfen, Antworten auswerten. Entwürfe und Nachfragen entstehen auf Klick –
   ausser die Automatik unten ist eingeschaltet.
+- **Lauf zur vollen Stunde** (optional): Statt der festen Uhrzeit sucht
+  AutoApplication jede Stunde zur vollen Stunde. Aktiv ist immer nur eine der
+  beiden Varianten; mit dem Häkchen ist die Uhrzeit für den täglichen Lauf
+  ausgeschaltet.
 - **Bewerbungen automatisch vorbereiten** (optional): Für jede neue passende
   Stelle legt AutoApplication eine Bewerbung samt E-Mail-Entwurf in den
   Entwürfen ab. Beim Einschalten erscheint ein Hinweis, der ausdrücklich
   bestätigt werden muss; die Entwürfe sind vor dem Senden zu prüfen.
-  Jobvermittler und Stellen mit erkanntem Online-Bewerbungsformular werden
+  Jobvermittler, Stellen mit erkanntem Online-Bewerbungsformular und Stellen
+  mit offener Pflichtanforderung (siehe **Bewerbungsreife**) werden
   übersprungen.
 - **Beim Start** läuft der Tageslauf einmal, wenn er heute noch nicht lief.
 - **Postfach prüfen** und **Nachfragen vorbereiten** gehen auch von Hand. Die
@@ -593,6 +627,72 @@ Windows-Aufgabenplanung:
 AutoApplication.exe --run-daily
 ```
 
+## Bewerbungsreife
+
+Die Spalte **Reife** in der Stellenliste prüft die zwingenden Bedingungen
+einer Anzeige gegen Profil, Werdegang, Ausweise und Sprachtabelle. Erkannt
+werden abgeschlossene Ausbildung, Führerausweis (z. B. Kat. B),
+Arbeitsbewilligung, Schichtbereitschaft, «x Jahre Erfahrung mit …»,
+geforderte Sprachen und «Wohnsitz in der Region». Jede Anforderung bekommt
+eine von drei Stufen: **erfüllt** (mit Beleg aus dem Profil), **unklar**
+(z. B. eine Ausbildung ist vorhanden, aber nicht wörtlich genannt) oder
+**nicht erfüllt** (etwa ein geforderter Ausweis fehlt). Der Mauszeiger über
+der Spalte nennt den Grund.
+
+Der Punkt **Prüfliste** zeigt alle offenen Stellen mit mindestens einer
+offenen Anforderung. Die Automatik legt nur dann einen Entwurf an, wenn keine
+Pflichtanforderung offen ist; sonst bleibt die Stelle in der Prüfliste. Von
+Hand bewerben bleibt möglich. Die Angaben stehen unter **Einstellungen →
+Persönliches → Ausbildung** und **Ausweise, Bewilligungen**; abschalten lässt
+sich die Prüfung mit **Automatik nur bei erfüllten Pflichtanforderungen**
+unter **Einstellungen → Ostjob → Bewerbungen**.
+
+## Firmenidentität aus dem Handelsregister
+
+Unter **Einstellungen → Ostjob → Firmenname, UID, Sitz, Adresse und Kanton im
+Handelsregister prüfen** lässt sich der Abgleich einschalten. Er ergänzt den
+rechtlichen Firmennamen, die UID und – soweit eingetragen – Strasse, PLZ,
+Sitz und Kanton; vorhandene Angaben bleiben stehen. Jede Firma wird je Lauf
+nur einmal gefragt.
+
+Die Stellenliste zeigt den Abgleich in der Spalte **Register**: Dort steht die
+Quelle (*LINDAS* oder *Zefix*); der Tooltip nennt UID, Sitz, Kanton und die
+Felder, die der Abgleich ergänzt hat (zum Beispiel «Ergänzt: Adresse,
+Kanton»). Ohne Abgleich bleibt die Spalte leer.
+
+Ohne Zugangsdaten läuft der Abgleich über die **offenen Daten des Bundes**
+(LINDAS, `lindas.admin.ch`). Der Datensatz wird täglich aus Zefix
+nachgeführt; Anmeldung oder Schlüssel braucht es keine. Abgefragt wird per
+SPARQL, zuerst der Firmenname, dann die Adresse der Rechtseinheit; die
+Quelle («lindas») und die UID stehen im Protokoll. Die Daten stehen unter
+«Open use» mit Quellenangabe.
+
+Ein **Zefix-Zugang bleibt optional**: Unter *Quelle* lässt sich *Zefix-Zugang*
+wählen (oder *Automatisch*, das bei hinterlegten Zugangsdaten Zefix nimmt).
+Die Zugangsdaten vergibt das Bundesamt für Justiz auf Anfrage an
+zefix@bj.admin.ch. Fehlt der Zugang, wird nicht abgefragt.
+
+Fällt die Abfrage aus (kein Netz, Fehler 503), steht das einmal je Meldung
+im Protokoll; die Stellen bleiben sonst unverändert. Ist für eine Firma kein
+deckender Eintrag zu finden, wird nichts geraten und nichts geändert.
+
+## Termine aus Einladungen
+
+Wird eine Antwort als Einladung erkannt, liest AutoApplication Termin,
+Uhrzeit, Ort oder Videolink, Ansprechperson, mitzubringende Unterlagen und
+eine Frist. Der Knopf **Nächste Schritte** im Tab **Bewerbungen** zeigt die
+Angaben zur Prüfung; erst mit **Übernehmen** entsteht der Termin, und das
+Häkchen **Kalenderdatei** schreibt eine `.ics`-Datei mit Erinnerung zwei Tage
+vorher in den Ordner `termine` und öffnet sie im Kalender. Ungeprüft wird
+nichts eingetragen. Der nächste bestätigte Termin steht auf der Übersicht.
+
+## Statistik
+
+Der Tab **Statistik** zählt verschickte Bewerbungen, Antworten, Einladungen
+und Bewerbungen ohne Rückmeldung – je Briefvorlage, je Trefferquotengruppe,
+je Firma und je Quelle. Bei weniger als fünf Fällen steht dort ausdrücklich,
+dass die Zahl noch keine Aussage ist.
+
 ## Wo die Daten liegen
 
 Alles im Benutzerordner `%USERPROFILE%\AutoApplication` (Linux/macOS:
@@ -604,6 +704,7 @@ Alles im Benutzerordner `%USERPROFILE%\AutoApplication` (Linux/macOS:
 | `daten.db` | Stellen, Bewerbungen, Antworten (mit vollem Text und Gelesen-Kennzeichen), Protokoll (SQLite) |
 | `vorlagen.json` | Vorlagen |
 | `anschreiben/` | erzeugte Anschreiben als PDF |
+| `termine/` | Kalenderdateien zu bestätigten Gesprächsterminen |
 | `outlook_token.json` | Anmeldung bei Microsoft (nur eigener Benutzer) |
 | `autoapplication.log` | Protokoll für die Fehlersuche |
 
@@ -631,7 +732,7 @@ Aufbau:
 ```
 src/autoapplication/
   app.py              Start, Selbsttest, Tageslauf ohne Fenster
-  core/               Konfiguration, Ablage, ostjob.ch, KI, Vorlagen, Outlook, Gmail (IMAP), Ablauf, Updater
+  core/               Konfiguration, Ablage, ostjob.ch, JobScout24, Handelsregister (LINDAS/Zefix), KI, Vorlagen, Outlook, Gmail (IMAP), Ablauf, Updater
   data/templates.json Standardvorlagen
   data/ocr-test.png  Testbild für die Diagnose der Texterkennung
   ui/                 Oberfläche (PySide6)
@@ -664,10 +765,13 @@ Das Skript braucht Python und Inno Setup 6 (`ISCC.exe`).
 
 ## Grenzen
 
-- Die Stellensuche nutzt die JSON-Schnittstelle von ostjob.ch. Ändert das
-  Portal Adresse oder Format, steht das im Protokoll – es wird nicht still
-  nichts getan. Solange die API ausgeschaltet ist, wird sie gar nicht erst
-  abgefragt.
+- Die Stellensuche nutzt die JSON-Schnittstelle von ostjob.ch und, wenn
+  eingeschaltet, die Such- und Detailseiten von JobScout24. Ändert ein Portal
+  Adresse, Format oder Seitenaufbau, steht das im Protokoll – es wird nicht
+  still nichts getan. Solange eine Quelle ausgeschaltet ist, wird sie gar
+  nicht erst abgefragt. JobScout24 liefert seine Angaben als HTML; ändert
+  sich der Aufbau, fehlen die betroffenen Felder, bis der Parser nachgezogen
+  ist. Den Kanton nennt JobScout24 nur bei mehrdeutigen Orten.
 - Nicht jede Anzeige nennt eine E-Mail-Adresse. Dann bleibt der Entwurf ohne
   Empfänger stehen und die Adresse wird von Hand ergänzt (oder die
   Online-Bewerbung im Feld „Stelle öffnen“ benutzt).

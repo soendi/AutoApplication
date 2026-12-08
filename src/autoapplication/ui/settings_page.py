@@ -168,6 +168,16 @@ class SettingsPage(QWidget):
         self.email = QLineEdit()
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
+        # Für den Bewerbungsreife-Check: Ausbildung und Ausweise.
+        self.ausbildung = QLineEdit()
+        self.ausbildung.setPlaceholderText(
+            "z. B. Speditionskaufmann EFZ, Kaufmännische Lehre"
+        )
+        self.ausweise = QLineEdit()
+        self.ausweise.setPlaceholderText(
+            "z. B. Führerausweis Kat. B, Arbeitsbewilligung CH, "
+            "Bereitschaft zu Schichtarbeit"
+        )
         # Aus der privaten Adresse werden die Koordinaten fuer die Suche
         # geholt; der Hinweis nennt die gefundene Adresse.
         self.address_hint = QLabel("")
@@ -256,6 +266,8 @@ class SettingsPage(QWidget):
             self.telefon,
             self.email,
             self.verfuegbar,
+            self.ausbildung,
+            self.ausweise,
         ):
             field.setFixedHeight(line_height)
         # Kurze Beschriftung: Ein langer Knopf wuerde die Felder schmal druecken.
@@ -283,6 +295,14 @@ class SettingsPage(QWidget):
                 self.faehigkeiten, self.faehigkeiten_button, "Fähigkeiten"
             )
         )
+        ausweise_hint = QLabel(
+            "Diese Angaben prüft der Bewerbungsreife-Check gegen die "
+            "Anforderungen der Anzeige: Ausbildung, Ausweis, Bewilligung, "
+            "Schichtarbeit, Erfahrung, Sprache und Wohnsitz. Was hier fehlt, "
+            "bleibt «unklar» – die Stelle landet dann in der Prüfliste."
+        )
+        ausweise_hint.setObjectName("Hint")
+        ausweise_hint.setWordWrap(True)
         for label, field, button in (
             ("Vorname", self.vorname, None),
             ("Nachname", self.nachname, None),
@@ -292,6 +312,8 @@ class SettingsPage(QWidget):
             ("Telefon", self.telefon, None),
             ("E-Mail", self.email, None),
             ("Verfügbar", self.verfuegbar, None),
+            ("Ausbildung", self.ausbildung, None),
+            ("Ausweise, Bewilligungen", self.ausweise, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
         ):
@@ -320,6 +342,8 @@ class SettingsPage(QWidget):
             if field is self.wohnort:
                 # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
                 person_form.addRow("", self.address_hint)
+            if field is self.ausweise:
+                person_form.addRow("", ausweise_hint)
             if field is self.verfuegbar:
                 # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
                 # Person von den Stichworten.
@@ -533,6 +557,15 @@ class SettingsPage(QWidget):
         self.min_percent.setRange(0, 100)
         self.min_percent.setSuffix(" %")
         matching_form.addRow("Mindestens Trefferquote", self.min_percent)
+        self.readiness_gate = QCheckBox(
+            "Automatik nur bei erfüllten Pflichtanforderungen"
+        )
+        self.readiness_gate.setToolTip(
+            "Ist eingeschaltet: Die Automatik legt nur dann einen Entwurf an, "
+            "wenn keine Pflichtanforderung offen ist. Unklare oder fehlende "
+            "Anforderungen führen in die Prüfliste."
+        )
+        matching_form.addRow("", self.readiness_gate)
         matching_hint = QLabel(
             "Gefundene Stellen werden nur vorgemerkt. Den Entwurf bereiten Sie "
             "in der Stellenliste mit einem Klick vor – erst dann entsteht eine "
@@ -546,6 +579,62 @@ class SettingsPage(QWidget):
         matching_hint.setObjectName("Hint")
         matching_form.addRow("", matching_hint)
         ostjob.addWidget(matching)
+
+        # ------------------------------------------------------------------
+        sources = QGroupBox("Zweite Stellequelle und Firmenregister")
+        sources_layout = QVBoxLayout(sources)
+        sources_form = QFormLayout()
+        self.jobscout24_enabled = QCheckBox(
+            "JobScout24 zusätzlich abfragen (Inserate wie auf jobs.ch)"
+        )
+        self.jobscout24_enabled.setToolTip(
+            "JobScout24 zeigt dieselben Inserate wie jobs.ch. Gelesen werden "
+            "nur die Such- und Detailseiten, die robots.txt erlaubt – ohne "
+            "Anmeldung und höchstens eine Anfrage pro Sekunde."
+        )
+        sources_form.addRow("", self.jobscout24_enabled)
+        source_hint = QLabel(
+            "Die zweite Quelle sucht mit denselben Begriffen, demselben Ort "
+            "und denselben Filtern (Pensum, Arbeitsweg, Kantone, Ausschluss "
+            "und Alter). Den vollen Inseratstext holt sie aus der "
+            "Detailseite. Dieselbe Stelle wird nur einmal eingetragen – "
+            "erkannt an Firma, Titel und Ort."
+        )
+        source_hint.setObjectName("Hint")
+        source_hint.setWordWrap(True)
+        sources_form.addRow("", source_hint)
+        self.zefix_enabled = QCheckBox(
+            "Firmenname, UID, Sitz, Adresse und Kanton im Handelsregister prüfen"
+        )
+        sources_form.addRow("", self.zefix_enabled)
+        self.company_source = QComboBox()
+        self.company_source.addItem(
+            "Automatisch: Zefix nur mit Zugang, sonst offene Daten", "auto"
+        )
+        self.company_source.addItem(
+            "Offene Daten des Bundes (LINDAS), ohne Zugangsdaten", "lindas"
+        )
+        self.company_source.addItem("Zefix-Zugang (nur mit Zugangsdaten)", "zefix")
+        sources_form.addRow("Quelle", self.company_source)
+        self.zefix_user = QLineEdit()
+        self.zefix_user.setPlaceholderText("Benutzername (E-Mail), optional")
+        self.zefix_password = QLineEdit()
+        self.zefix_password.setEchoMode(QLineEdit.EchoMode.Password)
+        self.zefix_password.setPlaceholderText("Passwort, optional")
+        sources_form.addRow("Zefix-Benutzer", self.zefix_user)
+        sources_form.addRow("Zefix-Passwort", self.zefix_password)
+        company_hint = QLabel(
+            "Ohne Zugangsdaten läuft der Abgleich über die offenen Daten des "
+            "Bundes (LINDAS, täglich aktualisiert, keine Anmeldung). Ein "
+            "Zefix-Zugang auf Anfrage bei zefix@bj.admin.ch bleibt optional; "
+            "dann wird die REST-Schnittstelle befragt. Quelle und UID stehen "
+            "im Protokoll."
+        )
+        company_hint.setObjectName("Hint")
+        company_hint.setWordWrap(True)
+        sources_form.addRow("", company_hint)
+        sources_layout.addLayout(sources_form)
+        ostjob.addWidget(sources)
 
         # ------------------------------------------------------------------
         ai = QGroupBox("KI (optional)")
@@ -759,6 +848,9 @@ class SettingsPage(QWidget):
         automation_form = QFormLayout(automation)
         self.daily_time = QLineEdit()
         self.daily_time.setPlaceholderText("07:30")
+        self.daily_time_label = QLabel("Täglicher Lauf um")
+        self.hourly = QCheckBox("Lauf immer zur vollen Stunde")
+        self.hourly.toggled.connect(self._hourly_toggled)
         self.auto_on_start = QCheckBox("Beim Start einen Tageslauf ausführen")
         self.check_replies = QCheckBox("Posteingang regelmässig prüfen")
         self.follow_up_days = QSpinBox()
@@ -770,7 +862,8 @@ class SettingsPage(QWidget):
         )
         self.auto_prepare.toggled.connect(self._confirm_auto_prepare)
         for label, field in (
-            ("Täglicher Lauf um", self.daily_time),
+            (self.daily_time_label, self.daily_time),
+            ("", self.hourly),
             ("", self.auto_on_start),
             ("", self.check_replies),
             ("Nachfrage ohne Antwort nach", self.follow_up_days),
@@ -787,6 +880,15 @@ class SettingsPage(QWidget):
         auto_prepare_hint.setWordWrap(True)
         auto_prepare_hint.setObjectName("Hint")
         automation_form.addRow("", auto_prepare_hint)
+        hourly_hint = QLabel(
+            "Mit «Lauf immer zur vollen Stunde» sucht AutoApplication jede "
+            "Stunde zur vollen Stunde; die Uhrzeit für den täglichen Lauf ist "
+            "dann ausgeschaltet. Aktiv ist immer nur eine der beiden "
+            "Varianten."
+        )
+        hourly_hint.setWordWrap(True)
+        hourly_hint.setObjectName("Hint")
+        automation_form.addRow("", hourly_hint)
         automation_tab.addWidget(automation)
 
         save_row = QHBoxLayout()
@@ -1325,6 +1427,8 @@ class SettingsPage(QWidget):
         self.email.setText(settings.text("profile.email"))
 
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
+        self.ausbildung.setText(settings.text("profile.ausbildung"))
+        self.ausweise.setText(settings.text("profile.ausweise"))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
         self._load_languages(settings.languages())
@@ -1361,6 +1465,21 @@ class SettingsPage(QWidget):
 
         self.min_score.setValue(int(settings.number("matching.min_score", 2)))
         self.min_percent.setValue(int(settings.number("matching.min_percent", 50)))
+        self.readiness_gate.setChecked(
+            settings.flag("matching.readiness_gate", True)
+        )
+        self.jobscout24_enabled.setChecked(
+            settings.flag("search.jobscout24_enabled", False)
+        )
+        self.zefix_enabled.setChecked(
+            settings.flag("company.zefix_enabled", False)
+        )
+        index = self.company_source.findData(
+            settings.text("company.source", "auto").strip().lower()
+        )
+        self.company_source.setCurrentIndex(index if index >= 0 else 0)
+        self.zefix_user.setText(settings.text("company.zefix_user"))
+        self.zefix_password.setText(settings.text("company.zefix_password"))
 
         self.ai_enabled.setChecked(settings.flag("ai.enabled"))
         provider = settings.text("ai.provider", "openai").strip().lower()
@@ -1388,6 +1507,10 @@ class SettingsPage(QWidget):
         self._load_letter_templates()
 
         self.daily_time.setText(settings.text("automation.daily_time", "07:30"))
+        self.hourly.blockSignals(True)
+        self.hourly.setChecked(settings.flag("automation.hourly", False))
+        self.hourly.blockSignals(False)
+        self._hourly_toggled(self.hourly.isChecked())
         self.auto_on_start.setChecked(settings.flag("automation.auto_on_start", True))
         self.check_replies.setChecked(settings.flag("automation.check_replies", True))
         self.follow_up_days.setValue(int(settings.number("automation.follow_up_days", 14)))
@@ -1402,7 +1525,11 @@ class SettingsPage(QWidget):
     # ------------------------------------------------------------------
     def save(self) -> None:
         time_text = self.daily_time.text().strip()
-        if time_text and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", time_text):
+        if (
+            not self.hourly.isChecked()
+            and time_text
+            and not re.fullmatch(r"([01]?\d|2[0-3]):[0-5]\d", time_text)
+        ):
             QMessageBox.warning(
                 self, "Uhrzeit", "Bitte die Uhrzeit als HH:MM angeben, z. B. 07:30."
             )
@@ -1416,6 +1543,8 @@ class SettingsPage(QWidget):
         settings.set("profile.telefon", self.telefon.text().strip())
         settings.set("profile.email", self.email.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
+        settings.set("profile.ausbildung", self.ausbildung.text().strip())
+        settings.set("profile.ausweise", self.ausweise.text().strip())
         settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
         settings.set(
             "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())
@@ -1465,6 +1594,18 @@ class SettingsPage(QWidget):
 
         settings.set("matching.min_score", self.min_score.value())
         settings.set("matching.min_percent", self.min_percent.value())
+        settings.set(
+            "matching.readiness_gate", self.readiness_gate.isChecked()
+        )
+        settings.set(
+            "search.jobscout24_enabled", self.jobscout24_enabled.isChecked()
+        )
+        settings.set("company.zefix_enabled", self.zefix_enabled.isChecked())
+        settings.set(
+            "company.source", self.company_source.currentData() or "auto"
+        )
+        settings.set("company.zefix_user", self.zefix_user.text().strip())
+        settings.set("company.zefix_password", self.zefix_password.text().strip())
 
         settings.set("ai.enabled", self.ai_enabled.isChecked())
         settings.set("ai.provider", self.ai_provider.currentData() or "openai")
@@ -1490,6 +1631,7 @@ class SettingsPage(QWidget):
         )
 
         settings.set("automation.daily_time", time_text or "07:30")
+        settings.set("automation.hourly", self.hourly.isChecked())
         settings.set("automation.auto_on_start", self.auto_on_start.isChecked())
         settings.set("automation.check_replies", self.check_replies.isChecked())
         settings.set("automation.follow_up_days", self.follow_up_days.value())
@@ -1745,6 +1887,11 @@ class SettingsPage(QWidget):
         self.ai_status.setObjectName("Ok" if ok else "Hint")
         self.ai_status.style().unpolish(self.ai_status)
         self.ai_status.style().polish(self.ai_status)
+
+    def _hourly_toggled(self, checked: bool) -> None:
+        """Volle Stunde und feste Uhrzeit schliessen sich gegenseitig aus."""
+        self.daily_time.setEnabled(not checked)
+        self.daily_time_label.setEnabled(not checked)
 
     AUTO_PREPARE_WARNING = (
         "ACHTUNG: Diese Einstellung erstellt für jede neue passende Stelle "

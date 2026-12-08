@@ -1,0 +1,498 @@
+"""Stellen von JobScout24 holen.
+
+JobScout24 gehoert zu JobCloud und zeigt dieselben Inserate wie jobs.ch - oft
+unter derselben Kennung. Die Suchseite ``/de/jobs/`` und die Detailseite
+``/de/job/<id>/`` sind laut ``robots.txt`` fuer den Abruf erlaubt. Gesperrt
+sind Konten, Bewerbungs- und Profilseiten sowie gefilterte Suchadressen mit
+``employment_grade_*``, ``page_size``, ``publication_date`` und
+``work_languages``. Deshalb wird nur mit ``term``, ``location`` und ``page``
+gesucht; Pensum, Arbeitsweg, Kantone, Ausschluss-Stichworte und Alter filtert
+das Programm selbst - wie bei ostjob.ch.
+
+Die Suchseite liefert je Treffer Titel, Firma, Ort, Pensum, Vertragsart und
+das Alter der Anzeige, aber keinen Text. Den vollen Inseratstext, die Adresse
+mit Strasse und PLZ, die Koordinaten, das Publikationsdatum und die Frist
+nennt die Detailseite als schema.org-``JobPosting``. Erst damit stehen
+dieselben Angaben bereit wie bei ostjob.ch (Beschreibung, Kontakt,
+Bewerbungsweg, Arbeitsweg).
+"""
+
+from __future__ import annotations
+
+import html as html_module
+import json
+import logging
+import re
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from dataclasses import replace
+from datetime import date, datetime, timedelta, timezone
+from typing import Any, Callable
+
+from .config import Settings
+from .models import Job
+from .ostjob import home_coordinates, job_matches
+from .text import (
+    canton_name,
+    contact_name,
+    contact_person,
+    emails,
+    format_workload,
+    haversine_km,
+    parse_date,
+)
+
+log = logging.getLogger(__name__)
+
+BASE = "https://www.jobscout24.ch"
+SEARCH_PATH = "/de/jobs/"
+DETAIL_PATH = "/de/job/{source_id}/"
+# Höflich bleiben: eine Anfrage im Abstand von rund einer Sekunde.
+DELAY = 0.9
+HEADERS = {
+    "Accept": "text/html,application/xhtml+xml",
+    "Accept-Language": "de-CH,de;q=0.9,en;q=0.8",
+    "User-Agent": (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+        "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    ),
+}
+
+_CARD = 'data-testid="vacancy-search-result"'
+_LINK = re.compile(r'href="(?:https://www\.jobscout24\.ch)?/de/job/([0-9a-fA-F-]{36})/"')
+_TITLE = re.compile(r"<h2[^>]*>(.*?)</h2>", re.S)
+_COMPANY_BLOCK = re.compile(r"grid-area_companydetails.*?</div>", re.S)
+_PARAGRAPH = re.compile(r"<p[^>]*>(.*?)</p>", re.S)
+_SNIPPET = re.compile(r'data-slot="description"[^>]*>(.*?)</div>', re.S)
+_BADGE = re.compile(r'badge badge--size_default[^>]*>(.*?)</div>', re.S)
+_TAGS = re.compile(r"<[^>]+>")
+_LD = re.compile(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+_CITY_SUFFIX = re.compile(r"^(.*?)[\s,(]+([A-Z]{2})\)?\s*$")
+_RELATIVE = re.compile(
+    r"vor\s+(\d+)\s*"
+    r"(tag|tage|tagen|woche|wochen|monat|monaten|stunde|stunden)"
+)
+_WORKLOAD = re.compile(r"(\d{1,3})\s*(?:[-–]\s*(\d{1,3}))?\s*%")
+
+
+class Jobscout24Error(RuntimeError):
+    """Abruf bei JobScout24 fehlgeschlagen - Meldung fuer die Oberflaeche."""
+
+
+def _clean(fragment: str) -> str:
+    """HTML-Fragment als reiner Text, Leerraum zusammengefasst."""
+    text = _TAGS.sub(" ", fragment or "")
+    text = html_module.unescape(text).replace("\u00a0", " ")
+    return re.sub(r"\s+", " ", text).strip()
+
+
+def town(settings: Settings) -> str:
+    """Ortsname fuer die Suche - ohne PLZ und Kantonskuerzel.
+
+    In den Einstellungen steht der Ort in der Form von ostjob.ch, etwa
+    ``Balgach 9436 (SG)``. JobScout24 kennt nur den Namen.
+    """
+    raw = settings.text("search.place") or settings.text("search.place_value")
+    match = re.match(r"^\s*([^\d(]+)", raw or "")
+    value = (match.group(1) if match else raw or "").strip(" ,-–")
+    return re.sub(r"\s+", " ", value)
+
+
+def parse_relative_date(text: str, reference: date | None = None) -> str:
+    """«Vor 2 Wochen» in ein Datum uebersetzen; sonst leer."""
+    value = _clean(text).casefold()
+    if not value:
+        return ""
+    reference = reference or date.today()
+    if "heute" in value or "soeben" in value or "gerade" in value:
+        return reference.isoformat()
+    if "gestern" in value:
+        return (reference - timedelta(days=1)).isoformat()
+    match = _RELATIVE.search(value)
+    if not match:
+        return ""
+    number = int(match.group(1))
+    unit = match.group(2)
+    if unit.startswith(("stunde",)):
+        days = 0
+    elif unit.startswith(("tag",)):
+        days = number
+    elif unit.startswith(("woche",)):
+        days = number * 7
+    else:
+        days = number * 30
+    return (reference - timedelta(days=days)).isoformat()
+
+
+def workload_range(text: str) -> tuple[int, int]:
+    """Pensum aus «80-100%» oder «100%» lesen; sonst (0, 0)."""
+    match = _WORKLOAD.search(text or "")
+    if not match:
+        return 0, 0
+    low = int(match.group(1))
+    high = int(match.group(2) or low)
+    if low > high:
+        low, high = high, low
+    return max(0, min(100, low)), max(0, min(100, high))
+
+
+def split_city(value: str) -> tuple[str, str]:
+    """Ort und Kanton trennen.
+
+    Die Suchseite schreibt den Kanton nur bei mehrdeutigen Orten dazu
+    (``Wangen SZ``). Steht dort kein bekanntes Kuerzel, bleibt der Kanton
+    leer - geraten wird nichts.
+    """
+    text = _clean(value)
+    match = _CITY_SUFFIX.match(text)
+    if match:
+        code = match.group(2)
+        canton = canton_name(code)
+        if canton != code:
+            city = match.group(1).strip(" ,-–")
+            if city:
+                return city, canton
+    return text, ""
+
+
+def _card_job(block: str, reference: date) -> Job | None:
+    """Eine Trefferkarte der Suchseite als Stellenanzeige."""
+    link = _LINK.search(block)
+    if link is None:
+        return None
+    source_id = link.group(1)
+    title_match = _TITLE.search(block)
+    title = _clean(title_match.group(1)) if title_match else ""
+    if not title:
+        return None
+    company = ""
+    city = ""
+    canton = ""
+    company_block = _COMPANY_BLOCK.search(block)
+    if company_block is not None:
+        paragraphs = [_clean(item) for item in _PARAGRAPH.findall(company_block.group(0))]
+        paragraphs = [item for item in paragraphs if item]
+        company = paragraphs[0] if paragraphs else ""
+        if len(paragraphs) > 1:
+            city, canton = split_city(paragraphs[1])
+    snippet_match = _SNIPPET.search(block)
+    snippet = _clean(snippet_match.group(1)) if snippet_match else ""
+    badges = [_clean(item) for item in _BADGE.findall(block)]
+    workload_text = next((item for item in badges if "%" in item), "")
+    published = next(
+        (found for item in badges if (found := parse_relative_date(item, reference))),
+        "",
+    )
+    low, high = workload_range(workload_text)
+    url = f"{BASE}{DETAIL_PATH.format(source_id=source_id)}"
+    return Job(
+        id=f"jobscout24:{source_id}",
+        source="jobscout24",
+        source_id=source_id,
+        title=title,
+        company=company,
+        city=city,
+        canton=canton,
+        workload=format_workload(low, high),
+        workload_min=low,
+        workload_max=high,
+        url=url,
+        apply_url=url,
+        published=published,
+        description=snippet,
+        raw={
+            "urlApplication": url,
+            # Der Text der Karte ist nur ein Auszug; die Detailseite fehlt noch.
+            "jobscout24": {"detail_pending": True},
+        },
+    )
+
+
+def parse_results(text: str, reference: date | None = None) -> list[Job]:
+    """Alle Trefferkarten einer Suchseite in Stellenanzeigen uebersetzen."""
+    reference = reference or date.today()
+    jobs: list[Job] = []
+    for block in (text or "").split(_CARD)[1:]:
+        job = _card_job(block, reference)
+        if job is not None:
+            jobs.append(job)
+    return jobs
+
+
+def _walk(value: Any) -> list[dict[str, Any]]:
+    """Alle Objekte eines JSON-LD-Dokuments, auch unter ``@graph``."""
+    if isinstance(value, list):
+        found: list[dict[str, Any]] = []
+        for item in value:
+            found.extend(_walk(item))
+        return found
+    if isinstance(value, dict):
+        return [value] + _walk(value.get("@graph"))
+    return []
+
+
+def jobposting(html: str) -> dict[str, Any] | None:
+    """Das schema.org-``JobPosting`` einer Detailseite."""
+    for block in _LD.findall(html or ""):
+        try:
+            data = json.loads(html_module.unescape(block))
+        except ValueError:
+            continue
+        for item in _walk(data):
+            if item.get("@type") == "JobPosting":
+                return item
+    return None
+
+
+def parse_detail(
+    html: str, source_id: str = "", reference: date | None = None
+) -> Job | None:
+    """Die Detailseite als vollstaendige Stellenanzeige."""
+    posting = jobposting(html)
+    if posting is None:
+        return None
+    reference = reference or date.today()
+    identifier = posting.get("identifier") if isinstance(posting.get("identifier"), dict) else {}
+    key = str((identifier or {}).get("value") or source_id or "").strip()
+    title = _clean(str(posting.get("title") or ""))
+    if not title:
+        return None
+    description = str(posting.get("description") or "").strip()
+    organization = posting.get("hiringOrganization")
+    organization = organization if isinstance(organization, dict) else {}
+    location = posting.get("jobLocation")
+    location = location if isinstance(location, dict) else {}
+    address = location.get("address")
+    address = address if isinstance(address, dict) else {}
+    geo = location.get("geo")
+    geo = geo if isinstance(geo, dict) else {}
+    city, canton = split_city(str(address.get("addressLocality") or ""))
+    region = str(address.get("addressRegion") or "").strip()
+    if region:
+        canton = canton_name(region)
+    low, high = workload_range(str(posting.get("workHours") or ""))
+    parsed = parse_date(str(posting.get("datePosted") or ""))
+    published = (parsed or reference).isoformat()
+    url = str(posting.get("url") or "").strip() or (
+        f"{BASE}{DETAIL_PATH.format(source_id=key)}" if key else ""
+    )
+    contact_email = next(iter(emails(description)), "")
+    keywords = [
+        str(item).strip()
+        for item in (
+            posting.get("occupationalCategory"),
+            posting.get("industry"),
+        )
+        if item and str(item).strip()
+    ]
+    skills = posting.get("skills")
+    if isinstance(skills, list):
+        keywords.extend(str(item).strip() for item in skills if str(item).strip())
+    return Job(
+        id=f"jobscout24:{key}",
+        source="jobscout24",
+        source_id=key,
+        title=title,
+        company=_clean(str(organization.get("name") or "")),
+        city=city,
+        zip=str(address.get("postalCode") or "").strip(),
+        street=str(address.get("streetAddress") or "").strip(),
+        canton=canton,
+        workload=format_workload(low, high),
+        workload_min=low,
+        workload_max=high,
+        url=url,
+        apply_url=url,
+        contact_email=contact_email,
+        contact_name=contact_person(description) or contact_name(description),
+        published=published,
+        description=description,
+        keywords=keywords,
+        home_office=bool(
+            posting.get("jobLocationType")
+            or "homeoffice" in description.casefold()
+        ),
+        raw={
+            "urlApplication": url,
+            "jobscout24": {
+                "employment_type": posting.get("employmentType") or "",
+                "valid_through": posting.get("validThrough") or "",
+                "industry": posting.get("industry") or "",
+                "category": posting.get("occupationalCategory") or "",
+                "latitude": geo.get("latitude"),
+                "longitude": geo.get("longitude"),
+            },
+        },
+    )
+
+
+def detail_job(
+    html: str,
+    source_id: str = "",
+    home: tuple[float, float] | None = None,
+    reference: date | None = None,
+) -> Job | None:
+    """Detailseite als Anzeige, mit Arbeitsweg ab der eigenen Adresse."""
+    job = parse_detail(html, source_id=source_id, reference=reference)
+    if job is None or home is None:
+        return job
+    raw = job.raw.get("jobscout24") if isinstance(job.raw, dict) else {}
+    try:
+        lat = float((raw or {}).get("latitude"))
+        lng = float((raw or {}).get("longitude"))
+    except (TypeError, ValueError):
+        return job
+    return replace(job, distance_km=haversine_km(home[0], home[1], lat, lng))
+
+
+class Jobscout24Client:
+    """Duenner Client fuer Such- und Detailseiten."""
+
+    def __init__(
+        self,
+        timeout: float = 25.0,
+        fetch: Callable[[str, float], str] | None = None,
+        delay: float | None = None,
+    ) -> None:
+        self.timeout = timeout
+        self.fetch = fetch
+        self.delay = DELAY if delay is None else delay
+
+    def _get(self, url: str) -> str:
+        try:
+            if self.fetch is not None:
+                return self.fetch(url, self.timeout)
+            if self.delay:
+                time.sleep(self.delay)
+            request = urllib.request.Request(url, headers=HEADERS)
+            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+                return response.read().decode("utf-8", errors="replace")
+        except urllib.error.HTTPError as exc:
+            raise Jobscout24Error(
+                f"JobScout24 antwortet mit Fehler {exc.code}."
+            ) from exc
+        except (urllib.error.URLError, OSError) as exc:
+            raise Jobscout24Error(f"JobScout24 ist nicht erreichbar: {exc}") from exc
+
+    def search_page(self, term: str = "", location: str = "", page: int = 1) -> str:
+        """Eine Suchseite holen - nur mit den erlaubten Parametern."""
+        params: dict[str, str] = {}
+        if (term or "").strip():
+            params["term"] = term.strip()
+        if (location or "").strip():
+            params["location"] = location.strip()
+        if page > 1:
+            params["page"] = str(int(page))
+        url = BASE + SEARCH_PATH
+        if params:
+            url = f"{url}?{urllib.parse.urlencode(params)}"
+        return self._get(url)
+
+    def detail_page(self, source_id: str) -> str:
+        """Die Detailseite einer Anzeige holen."""
+        key = (source_id or "").strip()
+        if not key:
+            raise Jobscout24Error("Diese Anzeige hat bei JobScout24 keine Kennung.")
+        try:
+            return self._get(f"{BASE}{DETAIL_PATH.format(source_id=key)}")
+        except Jobscout24Error as exc:
+            if "404" in str(exc) or "410" in str(exc):
+                raise Jobscout24Error(
+                    "Die Anzeige ist bei JobScout24 nicht mehr vorhanden."
+                ) from exc
+            raise
+
+
+def search_jobs(
+    settings: Settings,
+    client: Jobscout24Client | None = None,
+    now: datetime | None = None,
+    home: tuple[float, float] | None = None,
+) -> list[Job]:
+    """Alle Suchbegriffe abarbeiten und die Anzeigen vollstaendig nachladen."""
+    client = client or Jobscout24Client()
+    moment = now or datetime.now(timezone.utc)
+    reference = moment.date()
+    if home is None:
+        home = home_coordinates(settings)
+    location = town(settings)
+    terms = settings.search_terms() or [""]
+    max_pages = max(1, int(settings.number("search.max_pages", 1) or 1))
+    budget = max(0, int(settings.number("search.jobscout24_details", 40) or 0))
+
+    seen: set[str] = set()
+    candidates: list[Job] = []
+    for term in terms:
+        for page in range(1, max_pages + 1):
+            try:
+                html = client.search_page(term, location, page)
+            except Jobscout24Error:
+                if page == 1:
+                    raise  # erste Seite: das ist ein Fehler der Quelle
+                break
+            cards = parse_results(html, reference)
+            if not cards:
+                break
+            for card in cards:
+                if card.id in seen:
+                    continue
+                seen.add(card.id)
+                if job_matches(card, settings, reference):
+                    candidates.append(card)
+
+    result: list[Job] = []
+    skipped = 0
+    for card in candidates:
+        if budget <= 0:
+            # Ohne Detailseite bleibt nur der Auszug der Karte - die Stelle
+            # geht nicht verloren und laesst sich spaeter neu abrufen.
+            result.append(card)
+            skipped += 1
+            continue
+        try:
+            html = client.detail_page(card.source_id)
+        except Jobscout24Error as exc:
+            log.warning("jobscout24: %s (%s)", exc, card.source_id)
+            result.append(card)
+            skipped += 1
+            continue
+        budget -= 1
+        job = detail_job(html, card.source_id, home, reference)
+        if job is None:
+            result.append(card)
+            skipped += 1
+            continue
+        job = replace(
+            job,
+            title=job.title or card.title,
+            company=job.company or card.company,
+            city=job.city or card.city,
+            canton=job.canton or card.canton,
+        )
+        if job_matches(job, settings, reference):
+            result.append(job)
+    if skipped:
+        log.info("jobscout24: %d Anzeige(n) ohne vollstaendigen Text", skipped)
+    result.sort(key=lambda item: item.published or "", reverse=True)
+    log.info("jobscout24: %d Stellen nach dem Filtern", len(result))
+    return result
+
+
+__all__ = [
+    "BASE",
+    "DETAIL_PATH",
+    "Jobscout24Client",
+    "Jobscout24Error",
+    "SEARCH_PATH",
+    "detail_job",
+    "jobposting",
+    "parse_detail",
+    "parse_relative_date",
+    "parse_results",
+    "search_jobs",
+    "split_city",
+    "town",
+    "workload_range",
+]
