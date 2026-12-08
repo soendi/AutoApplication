@@ -416,6 +416,24 @@ def test_retry_gives_up_after_the_second_attempt() -> None:
     assert slept == [10.0]
 
 
+def test_default_imap_connection_has_a_socket_timeout(monkeypatch) -> None:
+    """Ein hängender Verbindungsaufbau darf den Abruf nicht blockieren."""
+    from autoapplication.core import imap_mail as module
+
+    calls: dict[str, object] = {}
+
+    class Recorder:
+        def __init__(self, host, port, **kwargs) -> None:
+            calls["host"] = host
+            calls["port"] = port
+            calls["timeout"] = kwargs.get("timeout")
+
+    monkeypatch.setattr(module.imaplib, "IMAP4_SSL", Recorder)
+    client = GmailImapClient("ich@example.com", "apppasswort")
+    client._imap_factory()
+    assert calls == {"host": "imap.gmail.com", "port": 993, "timeout": 30}
+
+
 def test_connection_test_checks_smtp_too() -> None:
     smtp = FakeSmtp()
     client = _client(FakeImap(), smtp=smtp)

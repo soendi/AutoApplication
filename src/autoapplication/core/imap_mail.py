@@ -40,6 +40,10 @@ INBOX_LIMIT = 50
 # Ein kurzer Netzausfall soll nicht als Warnung im Protokoll stehen: Nach
 # dieser Pause wird der Abruf einmal wiederholt.
 RETRY_DELAY = 10.0
+# Haengt der Verbindungsaufbau (etwa hinter einem schluckenden WLAN), bricht
+# der Socket nach dieser Zeit ab. Sonst blockierte ein haengender Versuch den
+# Fuenf-Minuten-Abruf dauerhaft, und der Wiederholversuch kaeme nie dran.
+SOCKET_TIMEOUT = 30
 MONTHS = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -166,10 +170,14 @@ class GmailImapClient:
         self.retry_delay = retry_delay
         self._sleep = sleep
         self._imap_factory = imap_factory or (
-            lambda: imaplib.IMAP4_SSL(IMAP_HOST, 993)
+            lambda: imaplib.IMAP4_SSL(
+                IMAP_HOST, 993, timeout=SOCKET_TIMEOUT
+            )
         )
         self._smtp_factory = smtp_factory or (
-            lambda: smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=30)
+            lambda: smtplib.SMTP(
+                SMTP_HOST, SMTP_PORT, timeout=SOCKET_TIMEOUT
+            )
         )
 
     # ------------------------------------------------------------------

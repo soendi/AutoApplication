@@ -1,3 +1,21 @@
+## AutoApplication 1.2.3
+
+### Verbessert
+
+- **Kein hängender Gmail-Abruf mehr.** Der IMAP-Aufbau bricht nach 30
+  Sekunden ab, wenn die Verbindung nicht zustande kommt – etwa hinter einem
+  WLAN, das Pakete verschluckt. Vorher konnte ein solcher Versuch den Abruf
+  alle fünf Minuten dauerhaft blockieren, und der seit 1.2.2 eingebaute
+  Wiederholversuch kam nie zum Zug. Der Timeout gilt auch für Lesen und
+  Schreiben auf der offenen Verbindung.
+- **Wiederholversuch auch für Outlook.** Die Microsoft-Anbindung erzeugte bei
+  kurzen Netzaussetzern dieselben Warnungen im Protokoll. Versandprüfung,
+  Posteingang und die Entwurfsprüfung wiederholen sich jetzt gleich wie bei
+  Gmail: einmal nach zehn Sekunden, und erst der zweite Fehlversuch landet
+  im Protokoll. Eine abgelehnte Anmeldung oder ein Graph-Fehler wird nicht
+  wiederholt; Entwürfe anlegen und Versand bleiben ohne Wiederholung, damit
+  nichts doppelt entsteht.
+
 ## AutoApplication 1.2.2
 
 ### Verbessert

@@ -27,10 +27,21 @@ AUTHORITY = "https://login.microsoftonline.com"
 SCOPES = "offline_access User.Read Mail.ReadWrite Mail.Send"
 MAX_SIMPLE_ATTACHMENT = 3 * 1024 * 1024  # Grenze fuer einfache Anhaenge in Graph
 JSON_HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
+# Ein kurzer Netzausfall soll nicht als Warnung im Protokoll stehen: Nach
+# dieser Pause wird der Abruf einmal wiederholt (wie bei Gmail).
+RETRY_DELAY = 10.0
 
 
 class OutlookError(RuntimeError):
     """Fehler mit einer Meldung, die direkt angezeigt werden kann."""
+
+
+class OutlookConnectionError(OutlookError):
+    """Verbindungsfehler: kein Netz, DNS, Zeitüberschreitung, Abbruch.
+
+    Nur dieser Fall wird wiederholt – eine abgelehnte Anmeldung oder ein
+    Graph-Fehler 401 bleibt sofort stehen.
+    """
 
 
 @dataclass
@@ -61,7 +72,9 @@ def _request(
         payload = error.read().decode("utf-8", errors="replace")
         status = error.code
     except (urllib.error.URLError, OSError) as error:
-        raise OutlookError(f"Keine Verbindung zu Microsoft: {error}") from error
+        raise OutlookConnectionError(
+            f"Keine Verbindung zu Microsoft: {error}"
+        ) from error
     try:
         parsed = json.loads(payload) if payload else {}
     except ValueError:
@@ -262,9 +275,31 @@ class OutlookClient:
         self,
         auth: GraphAuth,
         request: Callable[..., tuple[int, dict[str, Any]]] | None = None,
+        retry_delay: float = RETRY_DELAY,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.auth = auth
         self.request = request or _request
+        self.retry_delay = retry_delay
+        self._sleep = sleep
+
+    def _retry(self, action: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Abruf einmal nach kurzer Pause wiederholen.
+
+        Sekunden-Aussetzer sind nach zehn Sekunden meist vorbei. Erst wenn
+        auch der zweite Versuch scheitert, geht der Fehler weiter und landet
+        im Protokoll. Entwürfe anlegen und Versand werden nicht wiederholt.
+        """
+        try:
+            return action(*args, **kwargs)
+        except (OutlookConnectionError, urllib.error.URLError, OSError) as first:
+            log.info(
+                "Outlook-Abruf fehlgeschlagen, neuer Versuch in %.0f s: %s",
+                self.retry_delay,
+                first,
+            )
+            self._sleep(self.retry_delay)
+            return action(*args, **kwargs)
 
     # ------------------------------------------------------------------
     def _call(
@@ -335,6 +370,10 @@ class OutlookClient:
         return created
 
     def sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Die letzten Mails aus «Gesendete Elemente» – mit Wiederholung."""
+        return self._retry(self._sent_recent, limit)
+
+    def _sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
         """Die letzten Mails aus «Gesendete Elemente» (hoechstens ``limit``)."""
         body = self._call(
             "GET",
@@ -350,6 +389,10 @@ class OutlookClient:
         return list(body.get("value") or [])
 
     def inbox_since(self, since_iso: str, top: int = 50) -> list[dict[str, Any]]:
+        """Nachrichten im Posteingang ab einem Zeitpunkt – mit Wiederholung."""
+        return self._retry(self._inbox_since, since_iso, top)
+
+    def _inbox_since(self, since_iso: str, top: int = 50) -> list[dict[str, Any]]:
         """Nachrichten im Posteingang ab einem Zeitpunkt."""
         body = self._call(
             "GET",
@@ -370,6 +413,14 @@ class OutlookClient:
         return self._call("GET", "/me", params={"$select": "displayName,mail,userPrincipalName"})
 
     def draft_exists(self, draft_id: str) -> bool:
+        """Steht der Entwurf noch im Entwurfsordner? (mit Wiederholung)
+
+        Der Pfad über den Ordner zählt: Eine gelöschte oder bereits gesendete
+        Mail liegt nicht mehr in «Entwürfe» und liefert 404.
+        """
+        return self._retry(self._draft_exists, draft_id)
+
+    def _draft_exists(self, draft_id: str) -> bool:
         """Steht der Entwurf noch im Entwurfsordner?
 
         Der Pfad über den Ordner zählt: Eine gelöschte oder bereits gesendete

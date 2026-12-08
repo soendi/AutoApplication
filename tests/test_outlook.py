@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+import urllib.error
 import urllib.parse
 
 import pytest
@@ -8,6 +9,7 @@ import pytest
 from autoapplication.core.outlook import (
     GraphAuth,
     OutlookClient,
+    OutlookConnectionError,
     OutlookError,
     Tokens,
 )
@@ -25,6 +27,21 @@ class FakeRequest:
             {"method": method, "url": url, "data": data, "headers": headers or {}}
         )
         return self.responses.pop(0)
+
+
+class FlakyRequest(FakeRequest):
+    """Scheitert zuerst an einer Liste von Verbindungsfehlern."""
+
+    def __init__(
+        self, responses: list[tuple[int, dict]], failures: list[Exception]
+    ) -> None:
+        super().__init__(responses)
+        self.failures = list(failures)
+
+    def __call__(self, method, url, data=None, headers=None, timeout=30.0):
+        if self.failures:
+            raise self.failures.pop(0)
+        return super().__call__(method, url, data=data, headers=headers, timeout=timeout)
 
 
 def _auth_with_token() -> GraphAuth:
@@ -171,6 +188,58 @@ def test_draft_exists_reads_the_message_and_handles_404() -> None:
     assert "/me/mailFolders/drafts/messages/m1" in urllib.parse.unquote_plus(
         request.calls[0]["url"]
     )
+
+
+def test_graph_requests_use_a_timeout(monkeypatch) -> None:
+    """Ein hängender Verbindungsaufbau darf den Abruf nicht blockieren."""
+    from autoapplication.core import outlook as module
+
+    seen: dict[str, object] = {}
+
+    def fake_urlopen(request, timeout=None):
+        seen["timeout"] = timeout
+        raise module.urllib.error.URLError("timed out")
+
+    monkeypatch.setattr(module.urllib.request, "urlopen", fake_urlopen)
+    with pytest.raises(OutlookConnectionError):
+        module._request("GET", "https://graph.example")
+    assert seen["timeout"] == 30.0
+
+
+def test_sent_recent_retries_once_after_a_connection_error() -> None:
+    request = FlakyRequest(
+        [(200, {"value": [{"id": "1"}]})],
+        [OutlookConnectionError("Keine Verbindung zu Microsoft: timed out")],
+    )
+    slept: list[float] = []
+    client = OutlookClient(_auth_with_token(), request=request, sleep=slept.append)
+    messages = client.sent_recent(10)
+    assert messages == [{"id": "1"}]
+    assert len(request.calls) == 1
+    assert slept == [10.0]
+
+
+def test_inbox_since_retries_after_a_dropped_connection() -> None:
+    request = FlakyRequest(
+        [(200, {"value": [{"id": "2"}]})],
+        [urllib.error.URLError("EOF occurred in violation of protocol")],
+    )
+    slept: list[float] = []
+    client = OutlookClient(_auth_with_token(), request=request, sleep=slept.append)
+    assert client.inbox_since("2026-11-01T00:00:00+00:00") == [{"id": "2"}]
+    assert slept == [10.0]
+
+
+def test_rejected_login_is_not_retried() -> None:
+    request = FakeRequest([(401, {"error": {"message": "InvalidAuthenticationToken"}})])
+    slept: list[float] = []
+    client = OutlookClient(_auth_with_token(), request=request, sleep=slept.append)
+    with pytest.raises(OutlookError) as error:
+        client.sent_recent(10)
+    assert "InvalidAuthenticationToken" in str(error.value)
+    # Kein Verbindungsfehler: genau ein Versuch, keine Pause.
+    assert len(request.calls) == 1
+    assert slept == []
 
 
 def test_graph_error_becomes_outlook_error() -> None:
