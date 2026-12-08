@@ -333,6 +333,40 @@ def test_search_finds_the_site_when_the_known_domain_has_no_text() -> None:
     assert "raphael-sg.ch" in source
 
 
+def test_search_skips_a_single_surname_and_takes_the_company_domain() -> None:
+    # Bing liefert zu «Hänel & Co» zuerst eine private Seite mit «Rolf Hänel».
+    # Der einzelne Nachname und der Ort belegen keine Firma; erst haenel.ch
+    # traegt den Firmennamen (Umlaut als ae) und wird gelesen.
+    def fetcher(url: str) -> str:
+        if "bing.com/search" in url:
+            return _rss(
+                "https://www.urlaub-mit-zeit.de/",
+                "https://www.haenel.ch/",
+            )
+        if "urlaub-mit-zeit.de" in url:
+            return (
+                "<html><body><p>Blog von Rolf Hänel über Ausflüge in die "
+                "Region Altstätten.</p></body></html>"
+            )
+        if "haenel.ch" in url:
+            return (
+                "<html><body><p>Hänel & Co in Altstätten entwickelt "
+                "Vertikalliften und Umlaufregale.</p></body></html>"
+            )
+        return ""
+
+    job = _job(
+        company="Hänel & Co",
+        city="Altstätten",
+        contact_email="",
+        raw={},
+    )
+    assert search_company_site(job, fetcher) == (
+        "haenel.ch",
+        "https://www.haenel.ch/",
+    )
+
+
 def test_search_without_a_matching_page_invents_nothing() -> None:
     def fetcher(url: str) -> str:
         if "bing.com/search" in url:

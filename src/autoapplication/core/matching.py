@@ -660,6 +660,55 @@ _LANGUAGE_ALIASES: dict[str, tuple[str, ...]] = {
 }
 
 
+# Manche Inserate nennen die Sprachen nur als Kuerzel: «Sprache DE/FR» oder
+# «Support bei Kundenanfragen (DE+FR)». Ein einzelnes «IT» in «IT-Systemen»
+# zaehlt nicht - dafuer braucht es ein Sprachlabel direkt davor.
+_LANGUAGE_CODES: dict[str, tuple[str, ...]] = {
+    "deutsch": ("DE",),
+    "englisch": ("EN",),
+    "franzosisch": ("FR",),
+    "italienisch": ("IT",),
+    "spanisch": ("ES",),
+}
+_CODE = r"(?:DE|EN|FR|IT|ES)"
+_CODE_GROUP = re.compile(
+    rf"\b{_CODE}\b(?:\s*(?:[/+&,]|und)\s*{_CODE}\b)+",
+    re.IGNORECASE,
+)
+# Fuer Kuerzel braucht es einen Sprachkontext, nicht nur eine Bedingung:
+# «Lieferungen nach DE/FR» ist keine Sprachforderung.
+_LANGUAGE_SIGNAL = re.compile(
+    r"(?:sprach(?:e|en|kenntnis(?:se|sen)?|ig|lich|fahigkeit|faehigkeit|"
+    r"kompetenz|level)|kenntnis(?:se|sen)?|muttersprache|fliessend|"
+    r"verhandlungssicher|niveau|fluent|native|a1|a2|b1|b2|c1|c2)"
+)
+
+
+def _language_code_required(
+    line: str, name: str, in_requirements: bool = False
+) -> bool:
+    """Steht die Sprache als Kuerzel in einer echten Sprachangabe?"""
+    codes = _LANGUAGE_CODES.get(_fold(name))
+    if not codes or not line:
+        return False
+    if not in_requirements and not _LANGUAGE_SIGNAL.search(_fold(line)):
+        return False
+    if _CODE_GROUP.search(line):
+        return any(
+            re.search(rf"\b{re.escape(code)}\b", line, re.IGNORECASE)
+            for code in codes
+        )
+    return any(
+        re.search(
+            rf"\b(?:sprache|sprachkenntnisse|kenntnisse|niveau|level)\b"
+            rf"\s*[:\-]?\s*{re.escape(code)}\b",
+            line,
+            re.IGNORECASE,
+        )
+        for code in codes
+    )
+
+
 def _language_aliases(name: str) -> tuple[str, ...]:
     """Schreibweisen einer Sprache, die in einer Anzeige zaehlen."""
     key = _fold(name)
@@ -769,6 +818,8 @@ def _language_is_required(job: dict[str, Any], name: str) -> bool:
             in_requirements = True
         for sentence in re.split(r"(?<=[.!?;])\s+", line):
             folded_sentence = _fold(sentence)
+            if _language_code_required(sentence, name, in_requirements):
+                return True
             if not pattern.search(folded_sentence):
                 continue
             if in_requirements or _LANGUAGE_CUE.search(folded_sentence):

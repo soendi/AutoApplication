@@ -311,6 +311,37 @@ def test_templates_take_languages_from_the_profile() -> None:
     assert "Ich spreche" not in empty
 
 
+def test_haenel_service_ad_puts_languages_into_the_letter() -> None:
+    template = next(
+        item for item in load_defaults() if item.id == "tapetenwechsel"
+    )
+    job = _job(
+        title="Technischer Sachbearbeiter Service",
+        description=(
+            "Ihre Aufgaben:\n"
+            "- Telefonischer Support bei Kundenanfragen (DE+FR)\n\n"
+            "Ihre Qualifikation:\n"
+            "- Sprache DE/FR\n"
+            "- Technisches Verständnis\n"
+        ),
+    )
+    job.company = "Hänel & Co"
+    job.city = "Altstätten"
+    profile = {
+        "sprachen_liste": [
+            {"sprache": "Deutsch", "niveau": "Muttersprache"},
+            {"sprache": "Englisch", "niveau": "gut"},
+            {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+        ]
+    }
+    _subject, body = render_mail(template, profile, job)
+    assert (
+        "Ich spreche Deutsch als Muttersprache und Französisch auf "
+        "Grundkenntnisniveau."
+    ) in body
+    assert "Englisch" not in body
+
+
 def test_old_language_sentences_are_replaced(tmp_path) -> None:
     path = tmp_path / "vorlagen.json"
     legacy = (

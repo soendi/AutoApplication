@@ -10,6 +10,7 @@ from __future__ import annotations
 import inspect
 import logging
 import re
+import unicodedata
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
@@ -554,6 +555,76 @@ def company_tokens(company: str) -> list[str]:
     return result
 
 
+def _ascii(value: str) -> str:
+    """Vergleichsform ohne Umlaute und Akzente - auch fuer Domainnamen.
+
+    «Hänel» wird zu «haenel», damit «haenel.ch» als Firmentreffer zaehlt.
+    «Rolf Hänel» allein bleibt aber ein Personenname und kein Firmenbeleg.
+    """
+    text = (
+        (value or "")
+        .casefold()
+        .replace("ä", "ae")
+        .replace("ö", "oe")
+        .replace("ü", "ue")
+        .replace("ß", "ss")
+    )
+    text = unicodedata.normalize("NFKD", text)
+    return "".join(char for char in text if not unicodedata.combining(char))
+
+
+def _domain_carries_name(domain: str, company: str) -> bool:
+    """Traegt die Domain einen unterscheidbaren Teil des Firmennamens?"""
+    flat = re.sub(r"[^a-z0-9]", "", _ascii(domain))
+    if not flat:
+        return False
+    for token in company_tokens(company):
+        key = re.sub(r"[^a-z0-9]", "", _ascii(token))
+        if len(key) >= 4 and key in flat:
+            return True
+    return False
+
+
+def _full_name_in(page: str, company: str) -> bool:
+    """Steht der ganze Firmenname auf der Seite - nicht nur ein Nachname?"""
+    words = [
+        word
+        for word in re.findall(r"[a-z0-9]+", _ascii(company))
+        if len(word) >= 2
+    ]
+    if len(words) < 2:
+        return False
+    pattern = r"\b" + r"\W+".join(re.escape(word) for word in words) + r"\b"
+    return bool(re.search(pattern, _ascii(page)))
+
+
+def _name_hits(page: str, company: str) -> int:
+    """Wie viele unterscheidbare Namensteile die Seite nennt."""
+    hay = _ascii(page)
+    return sum(
+        1
+        for token in company_tokens(company)
+        if re.search(r"\b%s\b" % re.escape(_ascii(token)), hay)
+    )
+
+
+def _candidate_matches(company: str, city: str, domain: str, page: str) -> bool:
+    """Nur eine Seite, die Firma und Ort wirklich belegt.
+
+    Ein einzelner Namensteil wie «Hänel» genuegt nicht: Bing liefert dazu
+    auch private Seiten («Rolf Hänel»). Ohne Firmentreffer in der Domain
+    braucht es deshalb den ganzen Firmennamen oder mindestens zwei
+    unterscheidbare Namensteile. Der Ort allein ist kein Firmenbeleg.
+    """
+    hay = _ascii(page)
+    full = _full_name_in(page, company)
+    hits = _name_hits(page, company)
+    if _domain_carries_name(domain, company):
+        place = _ascii(" ".join((city or "").split()))
+        return full or hits >= 1 or bool(place and place in hay)
+    return full or hits >= 2
+
+
 def _names_unit(title: str) -> bool:
     """Traegt der Titel ein Kuerzel wie RAV, HR oder IT?"""
     return any(weight >= UNIT_SCORE for weight in title_terms(title).values())
@@ -677,8 +748,7 @@ def search_company_site(
 
     query = f'"{company}" {(job.city or "").strip()}'.strip()
     html = fetch(_SEARCH_URL.format(query=quote(query)))
-    tokens = company_tokens(company)
-    city = (job.city or "").strip().casefold()
+    city = (job.city or "").strip()
     tried = 0
     for url in search_results(html):
         domain = domain_of(url)
@@ -690,10 +760,7 @@ def search_company_site(
             break
         tried += 1
         page = fetch(url)
-        hay = f"{url} {readable(page)}".casefold()
-        if (tokens and any(token in hay for token in tokens)) or (
-            city and city in hay
-        ):
+        if _candidate_matches(company, city, domain, readable(page)):
             return domain, url
     return "", ""
 

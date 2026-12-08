@@ -1,3 +1,25 @@
+## AutoApplication 1.0.90
+
+### Verbessert
+
+- **Firmensuche belegt den Firmennamen.** Ein einzelner Nachnamenstreffer wie
+  «Rolf Hänel» gilt nicht mehr als Firmenwebsite. Ohne Firmentreffer in der
+  Domain muss der ganze Firmenname auf der Seite stehen oder mindestens zwei
+  unterscheidbare Namensteile; der Ort allein genügt nicht. So wird
+  «Hänel & Co» nicht mehr der falschen Seite `urlaub-mit-zeit.de` zugeordnet.
+- **Sprachkürzel im Inserat.** Anzeigen wie das Hänel-Service-Inserat nennen
+  die Sprachen als `DE/FR` oder `DE+FR`. Diese Kürzel werden erkannt, aber nur
+  in einem Anforderungsabschnitt oder bei einem klaren Sprachsignal wie
+  «Sprache» oder «Sprachkenntnisse». «Lieferungen nach DE/FR» zählt nicht als
+  Sprachforderung.
+
+### Behoben
+
+- **Sprachsatz im Brief.** Der Hänel-Service-Text erzeugt jetzt den Satz
+  «Ich spreche Deutsch als Muttersprache und Französisch auf
+  Grundkenntnisniveau.»; Englisch bleibt weg, weil das Inserat nur Deutsch und
+  Französisch fordert.
+
 ## AutoApplication 1.0.89
 
 ### Neu

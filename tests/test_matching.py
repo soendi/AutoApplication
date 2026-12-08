@@ -174,6 +174,55 @@ def test_language_words_in_region_and_names_do_not_count() -> None:
     assert personal_fit(job, [], [], languages) is None
 
 
+def test_haenel_service_ad_recognises_language_codes() -> None:
+    # Das Hänel-Inserat nennt die Sprachen im Service nur als Kuerzel.
+    job = _job(
+        title="Technischer Sachbearbeiter Service",
+        company="Hänel & Co",
+        city="Altstätten",
+        description=(
+            "Ihre Aufgaben:\n"
+            "- Unterstützung unserer Kunden per Telefon/E-Mail bei technischen "
+            "Fragen\n"
+            "- Telefonischer Support bei Kundenanfragen (DE+FR)\n\n"
+            "Ihre Qualifikation:\n"
+            "- Sprache DE/FR\n"
+            "- Technisches Verständnis und elektrotechnische Erfahrung\n"
+        ),
+        keywords="",
+    )
+    languages = [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {"sprache": "Englisch", "niveau": "gut"},
+        {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+    ]
+    detail = language_fit_detail(job, languages)
+    assert detail == (1.4, 2)
+    assert personal_fit(job, [], [], languages) == 70
+
+
+def test_language_codes_in_delivery_lines_do_not_count() -> None:
+    # «DE/FR» nennt hier Laender, keine Sprachen: kein Anforderungsabschnitt
+    # und kein Sprachsignal in der Zeile.
+    job = _job(
+        title="Sachbearbeiter Export",
+        company="Muster Logistik AG",
+        description=(
+            "Ihre Aufgaben:\n"
+            "- Lieferungen nach DE/FR\n"
+            "- Zollpapiere für Sendungen nach DE/FR erstellen\n"
+            "- Disposition und Terminüberwachung\n"
+        ),
+        keywords="",
+    )
+    languages = [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+    ]
+    assert language_fit_detail(job, languages) == (0.0, 0)
+    assert personal_fit(job, [], [], languages) is None
+
+
 def test_language_needs_a_requirement_context() -> None:
     languages = [{"sprache": "Deutsch", "niveau": "Muttersprache"}]
     generic = _job(
