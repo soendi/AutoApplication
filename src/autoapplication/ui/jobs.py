@@ -48,7 +48,7 @@ from ..core.matching import (
 )
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
-from ..core.salary import salary_mention
+from ..core.salary import canton_code, raw_text, salary_calculation, salary_hint
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import (
     choose_template,
@@ -57,7 +57,7 @@ from ..core.templates import (
     score_template,
 )
 from ..core.text import format_date, normalize
-from .dialogs import BrokerCandidatesDialog
+from .dialogs import BrokerCandidatesDialog, SalaryDialog
 
 # Google Maps mit der Route von der eigenen Adresse zur Stelle.
 MAPS_ROUTE = "https://www.google.com/maps/dir/?api=1"
@@ -210,6 +210,7 @@ COLUMNS = (
     "Adresse",
     "PLZ",
     "Ort",
+    "Kanton",  # Kürzel aus der PLZ: «SG»
     "Weg",
     "Ansprechperson",
     "E-Mail",
@@ -231,6 +232,7 @@ CENTERED = {
     "Datum",
     "Pensum",
     "PLZ",
+    "Kanton",
     "Weg",
     "Interessen",
     "Fähigkeiten",
@@ -249,6 +251,7 @@ FILTER_COLUMNS = (
     "Adresse",
     "PLZ",
     "Ort",
+    "Kanton",
     "Weg",
     "Ansprechperson",
     "E-Mail",
@@ -277,6 +280,7 @@ FLAG_FILTER_LABELS = {
     "Adresse": ("Nur mit Adresse", "Nur ohne Adresse"),
     "PLZ": ("Nur mit PLZ", "Nur ohne PLZ"),
     "Ort": ("Nur mit Ort", "Nur ohne Ort"),
+    "Kanton": ("Nur mit Kanton", "Nur ohne Kanton"),
     "Ansprechperson": ("Nur mit Person", "Nur ohne Person"),
     "E-Mail": ("Nur mit E-Mail", "Nur ohne E-Mail"),
     "Reife": ("Nur mit Reife", "Nur ohne Reife"),
@@ -335,6 +339,7 @@ DEFAULT_WIDTHS = {
     "Adresse": 160,
     "PLZ": 55,
     "Ort": 100,
+    "Kanton": 62,
     "Weg": 66,
     "Ansprechperson": 120,
     "E-Mail": 175,
@@ -452,6 +457,21 @@ def register_detail(job: dict[str, Any]) -> tuple[str, str]:
     return label, "\n".join(lines)
 
 
+def _canton_of(job: dict[str, Any]) -> str:
+    """Kantonskürzel der Stelle: Angabe aus dem Inserat, sonst aus der PLZ."""
+    return canton_code(job.get("canton"), job.get("zip"))
+
+
+def _salary_of(job: dict[str, Any]) -> str:
+    """Der Satz zum Gehalt: Beschreibung, Titel, Stichworte, Rohdatensatz."""
+    return salary_hint(
+        job.get("description"),
+        job.get("title"),
+        job.get("keywords"),
+        raw_text(job.get("raw")),
+    )
+
+
 def _sort_value(
     item: tuple[Any, ...],
     column: int,
@@ -465,7 +485,7 @@ def _sort_value(
     if header == "F":
         return 1 if job.get("has_form") else 0
     if header == "G":
-        return 1 if salary_mention(job.get("description")) else 0
+        return 1 if _salary_of(job) else 0
     if header == "Datum":
         # ISO-Datum aus der Ablage sortiert richtig, auch wenn dd.mm. steht.
         return str(job.get("published") or job.get("first_seen") or "")
@@ -484,6 +504,8 @@ def _sort_value(
         return int(zone) if zone.isdigit() else 0
     if header == "Ort":
         return str(job.get("city") or "").casefold()
+    if header == "Kanton":
+        return _canton_of(job).casefold()
     if header == "Weg":
         distance = job.get("distance_km")
         # Ohne Angabe steht die Zeile vorne (aufsteigend) bzw. hinten.
@@ -1077,13 +1099,16 @@ class JobsPage(QWidget):
             present = bool(job.get("has_form"))
             return present if mode == "with" else not present
         if header == "G":
-            present = bool(salary_mention(job.get("description")))
+            present = bool(_salary_of(job))
             return present if mode == "with" else not present
         if header == "Pensum":
             span = workload_range(job.get("workload"))
             if span is None:
                 return False
             return span[0] <= int(value or 0) <= span[1]
+        if header == "Kanton":
+            present = bool(_canton_of(job))
+            return present if mode == "with" else not present
         if header in FLAG_FILTER_FIELDS:
             present = bool(
                 str(job.get(FLAG_FILTER_FIELDS[header]) or "").strip()
@@ -1610,10 +1635,10 @@ class JobsPage(QWidget):
             badge, badge_tip = readiness_badge(readiness_state)
             register_label, register_tip = register_detail(job)
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
-            salary_hint = salary_mention(job.get("description"))
+            salary_tip = _salary_of(job)
             values = {
                 "F": "F" if job.get("has_form") else "",
-                "G": "G" if salary_hint else "",
+                "G": "G" if salary_tip else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
                 "Titel": job.get("title") or "",
                 "Pensum": job.get("workload") or "",
@@ -1622,6 +1647,7 @@ class JobsPage(QWidget):
                 "Adresse": job.get("street") or "–",
                 "PLZ": job.get("zip") or "–",
                 "Ort": job.get("city") or "",
+                "Kanton": _canton_of(job),
                 "Weg": (
                     f"{job.get('distance_km'):.0f} km"
                     if job.get("distance_km") is not None
@@ -1644,8 +1670,8 @@ class JobsPage(QWidget):
                     if value:
                         item.setToolTip("Bewerbungsformular")
                 elif header == "G":
-                    if salary_hint:
-                        item.setToolTip(salary_hint)
+                    if salary_tip:
+                        item.setToolTip(salary_tip)
                 elif header == "Ansprechperson":
                     item.setToolTip(
                         "Ansprechperson aus der Anzeige"
@@ -1811,18 +1837,28 @@ class JobsPage(QWidget):
         job = self._selected()
         if job is None:
             return
-        menu, fetch, undo, route = self.context_menu(job)
+        menu, fetch, undo, route, salary = self.context_menu(job)
         chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen is fetch:
+        if chosen is salary:
+            self.show_salary(job)
+        elif chosen is fetch:
             self.window.refresh_job(str(job.get("id") or ""))
         elif undo is not None and chosen is undo:
             self.unignore([job])
         elif route is not None and chosen is route:
             self.show_route(job)
 
-    def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, Any, Any, Any]:
-        """Menue einer Zeile: Route, neu holen, Ignoranz zuruecknehmen."""
+    def context_menu(
+        self, job: dict[str, Any]
+    ) -> tuple[QMenu, Any, Any, Any, Any]:
+        """Menue einer Zeile: Gehalt, Route, neu holen, Ignoranz zuruecknehmen."""
         menu = QMenu(self)
+        salary = menu.addAction("Gehalt …")
+        salary.setToolTip(
+            "Zeigt in einem eigenen Fenster, wie die Lohnvorstellung "
+            "berechnet ist: Medianlohn, Aufrundung, Jahreslohn und "
+            "Monatslohn."
+        )
         route = menu.addAction("Route anzeigen …")
         route.setToolTip(
             "Google Maps mit der Route von Ihrer Adresse zur Adresse der "
@@ -1848,7 +1884,51 @@ class JobsPage(QWidget):
                 "bestimmt (passend oder nicht passend); eine vorhandene "
                 "Bewerbung bleibt «beworben»."
             )
-        return menu, fetch, undo, route
+        return menu, fetch, undo, route, salary
+
+    def show_salary(self, job: dict[str, Any]) -> None:
+        """Aufstellung der Lohnvorstellung für eine Stelle zeigen.
+
+        Grundlage sind die Angaben der Anzeige und die Mediane des BFS. Nennt
+        die Anzeige keinen Lohn und fragt sie nicht danach, sagt ein Hinweis
+        das - gerechnet wird dann nichts.
+        """
+        profile = self.window.settings.profile()
+        text = "\n".join(
+            str(part)
+            for part in (
+                job.get("description"),
+                job.get("title"),
+                raw_text(job.get("raw")),
+            )
+            if part
+        )
+        rows = salary_calculation(
+            profile,
+            str(job.get("title") or ""),
+            text,
+            canton=_canton_of(job),
+        )
+        if not rows:
+            QMessageBox.information(
+                self,
+                "Gehalt",
+                "Diese Anzeige fragt nicht nach dem Gehalt. Eine "
+                "Lohnvorstellung entsteht nur, wenn im Inserat ein Lohnwort "
+                "steht, etwa «Gehaltsvorstellung».",
+            )
+            return
+        heading = str(job.get("title") or "Stelle")
+        if job.get("company"):
+            heading = f"{heading} – {job.get('company')}"
+        note = (
+            "Grundlage sind die Medianlöhne des BFS (LSE 2022) nach "
+            "Ausbildung, Geschlecht, Region und Alter. Der Jahreslohn enthält "
+            "den 13. Monatslohn. Nennt die Anzeige einen Monatslohn, gilt "
+            "dieser mal 13. Die Schrittweite steht unter Einstellungen > "
+            "Persönlich > «Gehalt (aufrunden auf)»."
+        )
+        SalaryDialog(self, heading, rows, note).exec()
 
     def show_route(self, job: dict[str, Any]) -> None:
         """Google Maps mit der Route von der eigenen Adresse zur Stelle öffnen."""

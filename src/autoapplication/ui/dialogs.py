@@ -1217,3 +1217,49 @@ class DraftPreviewDialog(QDialog):
             self.betreff.setFocus()
             return
         super().accept()
+
+
+class SalaryDialog(QDialog):
+    """Aufstellung der Lohnvorstellung: Median, Aufrundung, Jahres- und Monatslohn."""
+
+    def __init__(
+        self,
+        parent: Any,
+        heading: str,
+        rows: list[tuple[str, str]],
+        note: str = "",
+    ) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Gehalt")
+        self.resize(640, 320)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        title = QLabel(heading)
+        title.setObjectName("CardTitle")
+        title.setWordWrap(True)
+        layout.addWidget(title)
+
+        form = QFormLayout()
+        form.setHorizontalSpacing(16)
+        form.setVerticalSpacing(8)
+        for label, value in rows:
+            caption = QLabel(label)
+            caption.setObjectName("Hint")
+            text = QLabel(value)
+            text.setWordWrap(True)
+            form.addRow(caption, text)
+        layout.addLayout(form)
+
+        if note:
+            hint = QLabel(note)
+            hint.setObjectName("Hint")
+            hint.setWordWrap(True)
+            layout.addWidget(hint)
+        layout.addStretch(1)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)

@@ -159,3 +159,29 @@ def test_passend_und_nicht_passend_decken_alle_stellen_ab() -> None:
     # gespeicherte Status ein anderer ist.
     assert ("ohne_passung", 64) in passend
     assert ("beworben", 80) not in passend
+
+
+def test_column_g_finds_the_salary_in_the_raw_record() -> None:
+    from autoapplication.ui.jobs import _salary_of
+
+    # «Gehaltsvorstellung» steht nur im Rohdatensatz, etwa im Kontaktblock.
+    row = {
+        "description": "Aufgaben im Laden.",
+        "title": "Filialleiter",
+        "raw": '{"contact": {"text": "Bitte senden Sie uns Ihre Unterlagen mit Gehaltsvorstellung."}}',
+    }
+    assert "Gehaltsvorstellung" in _salary_of(row)
+
+    # Weiches Trennzeichen aus dem Portal: das Suchwort bleibt erkennbar.
+    soft = {"description": "Gehalts\u00advorstellung erbeten."}
+    assert _salary_of(soft) == "Gehaltsvorstellung erbeten."
+
+
+def test_the_canton_column_reads_zip_and_ad_text() -> None:
+    from autoapplication.ui.jobs import _canton_of
+
+    assert _canton_of({"city": "St. Gallen", "zip": "9000"}) == "SG"
+    assert _canton_of({"canton": "AR"}) == "AR"
+    assert _canton_of({"canton": "St. Gallen", "zip": "9000"}) == "SG"
+    # Ohne PLZ und ohne Angabe bleibt die Spalte leer.
+    assert _canton_of({"city": "St. Gallen"}) == ""

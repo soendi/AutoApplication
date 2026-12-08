@@ -64,6 +64,7 @@ from .ostjob import (
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
 from .salary import (
     add_salary_line,
+    canton_code,
     canton_of_job,
     salary_basis,
     salary_sentence,
@@ -1910,6 +1911,14 @@ class Pipeline:
         ):
             if value and value != getattr(job, key):
                 updates[key] = value
+        # Kanton aus der PLZ: «9000» ergibt «SG», auch wenn das Inserat keinen
+        # Kanton nannte. Das gilt bei jeder Ergänzung, auch wenn nur die
+        # Strasse nachgetragen wird und die PLZ schon stimmt. Es ist kein
+        # Adress-Fortschritt und zählt nicht als Ergänzung, sonst belegt es
+        # den knappen Platz je Lauf.
+        code = canton_code(job.canton, done.zip or job.zip)
+        if code and code != str(job.canton or "").strip().upper():
+            self.store.update_job(job.id, canton=code)
         centre = False
         if job.distance_km is None and (done.zip or done.city):
             home = home_coordinates(self.settings)
@@ -2719,6 +2728,11 @@ class Pipeline:
                     continue
             is_new = self.store.upsert_job(job, now=stamp)
             if is_new:
+                # Kanton sofort aus der PLZ eintragen; das Inserat nennt ihn
+                # oft nicht.
+                code = canton_code(job.canton, job.zip)
+                if code and code != job.canton.strip().upper():
+                    self.store.update_job(job.id, canton=code)
                 summary.new += 1
                 key = identity_key(
                     {"title": job.title, "company": job.company, "city": job.city}

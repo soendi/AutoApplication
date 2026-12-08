@@ -202,6 +202,15 @@ class SettingsPage(QWidget):
         self.ausbildung.setPlaceholderText(
             "z. B. Speditionskaufmann EFZ, Kaufmännische Lehre"
         )
+        # Schrittweite der Lohnvorstellung: Der Jahreslohn wird auf diesen
+        # Betrag aufgerundet, statt immer auf 10 000 Franken.
+        self.gehalt_rundung = QLineEdit()
+        self.gehalt_rundung.setPlaceholderText("z. B. 10000")
+        self.gehalt_rundung.setToolTip(
+            "Betrag in Franken, auf den der Jahreslohn aufgerundet wird. "
+            "Standard: 10000. Bei 5000 wird aus CHF 82 300 zum Beispiel "
+            "CHF 85 000."
+        )
         # Aus der privaten Adresse werden die Koordinaten fuer die Suche
         # geholt; der Hinweis nennt die gefundene Adresse.
         self.address_hint = QLabel("")
@@ -292,6 +301,7 @@ class SettingsPage(QWidget):
             self.geburtstag,
             self.verfuegbar,
             self.ausbildung,
+            self.gehalt_rundung,
         ):
             field.setFixedHeight(line_height)
         # Kurze Beschriftung: Ein langer Knopf wuerde die Felder schmal druecken.
@@ -331,6 +341,7 @@ class SettingsPage(QWidget):
             ("Geburtsdatum", self.geburtstag, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Ausbildung", self.ausbildung, None),
+            ("Gehalt (aufrunden auf)", self.gehalt_rundung, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
         ):
@@ -365,6 +376,12 @@ class SettingsPage(QWidget):
                 gap = QWidget()
                 gap.setFixedHeight(14)
                 person_form.addRow(gap)
+            if field is self.gehalt_rundung:
+                # Luft zwischen dem Gehalt und den Interessen: die beiden
+                # Angaben gehoeren nicht zusammen.
+                salary_gap = QWidget()
+                salary_gap.setFixedHeight(14)
+                person_form.addRow(salary_gap)
         # Unter den Faehigkeiten folgen die Sprachen als eigene Tabelle.
         languages_caption = QLabel("Sprachen")
         languages_caption.setAlignment(
@@ -384,6 +401,11 @@ class SettingsPage(QWidget):
         language_buttons.addWidget(self.remove_language_button)
         language_buttons.addStretch(1)
         languages_layout.addLayout(language_buttons)
+        # Luft zwischen den Faehigkeiten und den Sprachen: die Sprachen sind
+        # eine eigene Angabe.
+        skills_gap = QWidget()
+        skills_gap.setFixedHeight(14)
+        person_form.addRow(skills_gap)
         person_form.addRow(languages_caption, languages)
         languages_hint = QLabel(
             "Beispiel: Deutsch / Muttersprache, Englisch / gute mündliche und "
@@ -1685,6 +1707,7 @@ class SettingsPage(QWidget):
         self.geburtstag.setText(settings.text("profile.geburtsdatum"))
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.ausbildung.setText(settings.text("profile.ausbildung"))
+        self.gehalt_rundung.setText(settings.text("profile.gehalt_rundung"))
         merkmale = settings.capabilities()
         for key, box in self.merkmale_boxes.items():
             box.blockSignals(True)
@@ -1813,6 +1836,10 @@ class SettingsPage(QWidget):
         settings.set("profile.geburtsdatum", self.geburtstag.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.ausbildung", self.ausbildung.text().strip())
+        settings.set(
+            "profile.gehalt_rundung",
+            re.sub(r"\D", "", self.gehalt_rundung.text()) or "10000",
+        )
         settings.set(
             "profile.merkmale",
             {key: box.isChecked() for key, box in self.merkmale_boxes.items()},

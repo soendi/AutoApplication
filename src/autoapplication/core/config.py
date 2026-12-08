@@ -51,6 +51,8 @@ DEFAULTS: dict[str, Any] = {
         # Für den Bewerbungsreife-Check: abgeschlossene Ausbildung und
         # Ausweise/Bewilligungen, z. B. «Führerausweis Kat. B».
         "ausbildung": "",
+        # Aufrundung der Lohnvorstellung in Schritten von so vielen Franken.
+        "gehalt_rundung": "10000",
         "ausweise": "",
         # Häkchen für Ausstattung, Ausweise und Bereitschaft. Sie sind bei
         # der Installation aus; der Bewerbungsreife-Check prüft sie gegen

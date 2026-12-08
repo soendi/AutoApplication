@@ -2097,7 +2097,8 @@ def test_register_identity_fills_address_and_canton(tmp_path) -> None:
     assert row["company"] == "Muster Logistik AG"
     assert row["zip"] == "9436"
     assert row["street"] == "Hauptstrasse 1"
-    assert row["canton"] == "St. Gallen"
+    # Gespeichert wird nur das Kürzel, auch wenn das Register den Namen nennt.
+    assert row["canton"] == "SG"
     assert "CHE123456789" in row["raw"]
     assert "lindas" in row["raw"]
     info = json.loads(row["raw"])["register"]
@@ -3155,3 +3156,103 @@ def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
     preview = pipeline.draft_preview(job.id)
     assert "Region Ostschweiz" in preview["salary_basis"]
     assert "CHF 130'000" in preview["salary_basis"]
+
+
+def test_new_jobs_get_the_canton_from_the_zip(tmp_path) -> None:
+    page = "Muster Logistik AG, Bahnhofstrasse 12, 9436 Balgach"
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[UNRELATED], page_fetcher=lambda url: page
+    )
+    pipeline.run_search()
+    row = store.get_job(UNRELATED.id)
+    assert row["zip"] == "9436"
+    assert row["canton"] == "SG"
+
+
+def test_completing_addresses_writes_the_canton_as_short_code(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[])
+    job = Job(
+        id="ostjob:kanton",
+        source="ostjob",
+        source_id="kanton",
+        title="Filialleiter",
+        company="Muster AG",
+        street="Marktgasse 1",
+        zip="8645",
+        city="Rapperswil-Jona",
+        canton="St. Gallen",
+        contact_email="hr@muster.ch",
+        contact_name="Frau Meier",
+        published="2026-11-19",
+    )
+    store.upsert_job(job, now="2026-11-19T08:00:00+00:00")
+    pipeline.complete_all_addresses()
+    assert store.get_job("ostjob:kanton")["canton"] == "SG"
+
+
+class _DoneAddress:
+    street = "Bahnhofstrasse 12"
+    zip = "9436"
+    city = "Balgach"
+    ready = True
+
+
+class _LookupAddress:
+    """Adressabgleich ohne Netz: liefert Strasse, PLZ und Ort."""
+
+    def complete(self, **kwargs):
+        return _DoneAddress()
+
+    def address_coordinates(self, *args):
+        return None
+
+    def town_centre(self, *args):
+        return None
+
+
+def test_canton_follows_a_street_that_was_added_later(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[])
+    # PLZ und Ort stimmen schon; nur die Strasse fehlt.
+    job = Job(
+        id="ostjob:strasse",
+        source="ostjob",
+        source_id="strasse",
+        title="Filialleiter",
+        company="Muster AG",
+        zip="9436",
+        city="Balgach",
+        contact_email="hr@muster.ch",
+        contact_name="Frau Meier",
+        published="2026-11-19",
+    )
+    store.upsert_job(job, now="2026-11-19T08:00:00+00:00")
+    pipeline._address_lookup = lambda: _LookupAddress()
+
+    assert pipeline._complete_address(Job.from_row(store.get_job("ostjob:strasse")))
+
+    row = store.get_job("ostjob:strasse")
+    assert row["street"] == "Bahnhofstrasse 12"
+    assert row["zip"] == "9436"
+    # Der Kanton folgt der PLZ, auch wenn nur die Strasse dazukam.
+    assert row["canton"] == "SG"
+
+
+def test_a_new_search_corrects_a_stored_canton_from_the_zip(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[UNRELATED], page_fetcher=lambda url: ""
+    )
+    # Gespeichert mit falschem Kanton, die PLZ 9436 gehört zu St. Gallen.
+    old = Job(
+        id=UNRELATED.id,
+        source="ostjob",
+        source_id=UNRELATED.source_id,
+        title=UNRELATED.title,
+        company=UNRELATED.company,
+        city="Balgach",
+        zip="9436",
+        canton="AR",
+        published="2026-11-01",
+    )
+    store.upsert_job(old, now="2026-11-01T08:00:00+00:00")
+    pipeline.run_search()
+    assert store.get_job(UNRELATED.id)["canton"] == "SG"

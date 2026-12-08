@@ -15,6 +15,7 @@ Angabe zur Ausbildung nach Berufsgruppe. Gerundet wird immer auf die nächsten
 from __future__ import annotations
 
 import csv
+import json
 import logging
 import re
 from datetime import date
@@ -286,9 +287,59 @@ _SIGN_OFF = re.compile(
 )
 
 
+# Unsichtbare Zeichen aus dem Portal: «Gehalts­vorstellung» hat sonst
+# kein Suchwort.
+_INVISIBLE = re.compile(r"[\u00ad\u200b\u200c\u200d\ufeff]")
+
+
+def plain_ad_text(text: str | None) -> str:
+    """Anzeigentext lesbar: ohne HTML, ohne unsichtbare Zeichen."""
+    value = strip_html(text)
+    value = _INVISIBLE.sub("", value)
+    return value.replace("\u00a0", " ").replace("\u2011", "-")
+
+
 def asks_for_salary(text: str | None) -> bool:
     """Fragt die Anzeige nach dem Gehalt oder der Gehaltsvorstellung?"""
-    return bool(_ASK.search(str(text or "")))
+    return bool(_ASK.search(plain_ad_text(text)))
+
+
+def salary_hint(*texts: str | None) -> str:
+    """Satz zum Gehalt aus mehreren Texten; der erste Treffer gilt."""
+    for text in texts:
+        found = salary_mention(text)
+        if found:
+            return found
+    return ""
+
+
+def raw_text(raw: Any) -> str:
+    """Lesbarer Text aus dem Rohdatensatz einer Anzeige.
+
+    Sucht auch Wörter, die nur im Rohdatensatz stehen – etwa im Kontaktblock
+    neben der Beschreibung.
+    """
+    if not raw:
+        return ""
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw)
+        except (TypeError, ValueError):
+            return plain_ad_text(raw)
+    parts: list[str] = []
+
+    def walk(value: Any) -> None:
+        if isinstance(value, str):
+            parts.append(value)
+        elif isinstance(value, dict):
+            for item in value.values():
+                walk(item)
+        elif isinstance(value, (list, tuple)):
+            for item in value:
+                walk(item)
+
+    walk(raw)
+    return plain_ad_text("\n".join(parts))
 
 
 def salary_mention(text: str | None) -> str:
@@ -299,7 +350,7 @@ def salary_mention(text: str | None) -> str:
     """
     if not str(text or "").strip():
         return ""
-    plain = strip_html(text)
+    plain = plain_ad_text(text)
     for part in re.split(r"(?<=[.!?])\s+|\n{2,}", plain):
         sentence = " ".join(part.split())
         if not sentence or not _ASK.search(sentence):
@@ -316,7 +367,7 @@ def monthly_from_ad(text: str | None) -> int | None:
     Nur Beträge zwischen 2 000 und 25 000 gelten als Monatslohn; höhere
     Zahlen sind Jahreslöhne und werden übergangen.
     """
-    for match in _AMOUNT.finditer(str(text or "")):
+    for match in _AMOUNT.finditer(plain_ad_text(text)):
         digits = re.sub(r"\D", "", match.group(1))
         if not digits:
             continue
@@ -454,6 +505,28 @@ def canton_of_job(canton: str | None, zip_code: str | None = "") -> str:
     return canton_for_zip(zip_code)
 
 
+def canton_code(value: str | None, zip_code: str | None = "") -> str:
+    """Kantonskürzel aus der PLZ, sonst aus der Angabe: «St. Gallen» → «SG».
+
+    Die PLZ entscheidet, solange es eine gibt: Sie gilt auch dann, wenn die
+    Angabe im Inserat einen anderen Kanton nennt. Ohne PLZ zählt die Angabe;
+    «SG, TG» ergibt «SG». Ohne Treffer bleibt es leer.
+    """
+    from_zip = canton_for_zip(zip_code)
+    if from_zip:
+        return from_zip
+    for part in re.split(r"[,;/]", str(value or "")):
+        text = part.strip()
+        code = text.upper()
+        if REGION_CANTONS.get(code):
+            return code
+        folded = text.casefold()
+        for short, name in CANTONS.items():
+            if folded == name.casefold():
+                return short
+    return ""
+
+
 def region_of(canton: str | None) -> str:
     """Grossregion aus Kantonskürzel oder Kantonsnamen; leer, wenn unbekannt.
 
@@ -555,6 +628,17 @@ def round_up(value: int, step: int = ROUNDING) -> int:
     return ((value + step - 1) // step) * step
 
 
+def rounding_step(profile: dict[str, Any]) -> int:
+    """Schritt für die Aufrundung aus den Einstellungen.
+
+    «Gehalt (aufrunden auf)» in «Persönlich»; ohne brauchbare Angabe gilt
+    der Standardwert von 10 000 Franken.
+    """
+    raw = re.sub(r"\D", "", str(profile.get("gehalt_rundung") or ""))
+    value = int(raw) if raw else 0
+    return value if value > 0 else ROUNDING
+
+
 def annual_expectation(
     profile: dict[str, Any],
     title: str = "",
@@ -571,9 +655,10 @@ def annual_expectation(
     """
     if not asks_for_salary(description):
         return None
+    step = rounding_step(profile)
     monthly = monthly_from_ad(description)
     if monthly is not None:
-        return round_up(monthly * 13)
+        return round_up(monthly * 13, step)
     # Ausbildung zählt zuerst; ohne Angabe die Berufsgruppe aus dem Titel.
     level = education_level(profile.get("ausbildung"))
     group = "" if level else occupational_group(title, description)
@@ -585,7 +670,7 @@ def annual_expectation(
         canton,
     )
     # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
-    return round_up(median * 12)
+    return round_up(median * 12, step)
 
 
 def format_chf(amount: int) -> str:
@@ -654,13 +739,14 @@ def salary_basis(
     """
     if not asks_for_salary(description):
         return ""
+    step = rounding_step(profile)
     monthly = monthly_from_ad(description)
     if monthly is not None:
         brutto = monthly * 13
         return (
             f"Monatslohn aus der Anzeige CHF {format_chf(monthly)} x 13 = "
             f"CHF {format_chf(brutto)}, aufgerundet auf "
-            f"CHF {format_chf(round_up(brutto))}."
+            f"CHF {format_chf(round_up(brutto, step))}."
         )
     level = education_level(profile.get("ausbildung"))
     group = "" if level else occupational_group(title, description)
@@ -685,8 +771,68 @@ def salary_basis(
     return (
         f"{source}, Median CHF {format_chf(median)} im Monat "
         f"({_GENDER_LABEL[index]}), {band}, x 12 = CHF {format_chf(brutto)}, "
-        f"Jahreslohn aufgerundet auf CHF {format_chf(round_up(brutto))}."
+        f"Jahreslohn aufgerundet auf CHF {format_chf(round_up(brutto, step))}."
     )
+
+
+def salary_calculation(
+    profile: dict[str, Any],
+    title: str = "",
+    description: str = "",
+    *,
+    today: date | None = None,
+    canton: str = "",
+) -> list[tuple[str, str]]:
+    """Aufstellung der Lohnvorstellung: je Zeile eine Angabe mit Wert.
+
+    Medianlohn, Aufrundung, Jahreslohn inklusive 13. Monatslohn und der
+    Monatslohn daraus. Leer, wenn die Anzeige nicht nach dem Lohn fragt.
+    """
+    if not asks_for_salary(description):
+        return []
+    step = rounding_step(profile)
+    monthly = monthly_from_ad(description)
+    if monthly is not None:
+        median = f"CHF {format_chf(monthly)} im Monat (aus der Anzeige)"
+        brutto = monthly * 13
+    else:
+        level = education_level(profile.get("ausbildung"))
+        group = "" if level else occupational_group(title, description)
+        median_value = _median_monthly(
+            profile,
+            group,
+            age_on(profile.get("geburtsdatum"), today),
+            level,
+            canton,
+        )
+        source = (
+            f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+            if level
+            else f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+        )
+        region = region_of(canton)
+        if region:
+            source += f", Region {REGION_LABEL[region]}"
+        median = (
+            f"CHF {format_chf(median_value)} im Monat ({source}, "
+            f"{_GENDER_LABEL[_gender_index(profile)]})"
+        )
+        # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
+        brutto = median_value * 12
+    rounded = round_up(brutto, step)
+    return [
+        ("Medianlohn", median),
+        (
+            "Aufrundung",
+            f"+CHF {format_chf(rounded - brutto)} auf CHF {format_chf(rounded)} "
+            f"(Schritte von CHF {format_chf(step)})",
+        ),
+        ("Jahreslohn inkl. 13. Monatslohn", f"CHF {format_chf(rounded)}"),
+        (
+            "Monatslohn (Jahreslohn : 13)",
+            f"CHF {format_chf(int(round(rounded / 13)))}",
+        ),
+    ]
 
 
 def mentions_salary(text: str | None) -> bool:

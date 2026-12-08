@@ -305,14 +305,14 @@ def test_context_menu_offers_undo_only_for_ignored_jobs(app, tmp_path) -> None:
     window = _Window(jobs, tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, undo, _route = page.context_menu(jobs[0])
+    menu, _fetch, undo, _route, _salary = page.context_menu(jobs[0])
     assert "Nicht mehr ignorieren" in [action.text() for action in menu.actions()]
     assert undo is not None
     page.unignore([jobs[0]])
     assert window.unignored == ["ignoriert"]
 
     # Bei einer offenen Stelle steht der Punkt gar nicht im Menue.
-    menu, _fetch, undo, _route = page.context_menu(jobs[1])
+    menu, _fetch, undo, _route, _salary = page.context_menu(jobs[1])
     assert "Nicht mehr ignorieren" not in [action.text() for action in menu.actions()]
     assert undo is None
 
@@ -461,7 +461,7 @@ def test_context_menu_opens_the_route(app, tmp_path) -> None:
     window = _Window([job], tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, _undo, route = page.context_menu(job)
+    menu, _fetch, _undo, route, _salary = page.context_menu(job)
 
     assert "Route anzeigen …" in [action.text() for action in menu.actions()]
     assert route.isEnabled()
@@ -475,6 +475,22 @@ def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
     job = _job("leer", "passend")
     page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
 
-    _menu, _fetch, _undo, route = page.context_menu(job)
+    _menu, _fetch, _undo, route, _salary = page.context_menu(job)
 
     assert not route.isEnabled()
+
+
+def test_context_menu_offers_the_salary_calculation(app, tmp_path) -> None:
+    job = _job("gehalt", "passend")
+    job.update({"description": "Bitte mit Gehaltsvorstellung.", "zip": "9000"})
+    window = _Window([job], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+
+    menu, _fetch, _undo, _route, salary = page.context_menu(job)
+
+    texts = [action.text() for action in menu.actions()]
+    # «Gehalt …» steht oben im Menue und ist wählbar.
+    assert texts[0] == "Gehalt …"
+    assert salary.isEnabled()
+    # Der Mauszeiger nennt, was das Fenster zeigt.
+    assert "Medianlohn" in salary.toolTip()

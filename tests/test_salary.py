@@ -9,6 +9,9 @@ import pytest
 from autoapplication.core.salary import (
     add_salary_line,
     canton_for_zip,
+    canton_code,
+    rounding_step,
+    salary_calculation,
     canton_of_job,
     age_on,
     annual_expectation,
@@ -18,10 +21,13 @@ from autoapplication.core.salary import (
     format_chf,
     mentions_salary,
     monthly_from_ad,
+    raw_text,
     region_of,
+    salary_hint,
     occupational_group,
     round_up,
     salary_basis,
+    salary_mention,
     salary_sentence,
 )
 
@@ -330,3 +336,107 @@ KNOWN_CITIES = (
 @pytest.mark.parametrize("canton, city, plz", KNOWN_CITIES)
 def test_each_canton_has_a_known_city_in_the_plz_table(canton, city, plz) -> None:
     assert canton_for_zip(plz) == canton, f"{plz} {city} sollte {canton} sein"
+
+
+def test_salary_mention_ignores_invisible_characters() -> None:
+    # Portale setzen weiche Trennzeichen oder geschützte Leerzeichen ein.
+    assert salary_mention("Gehalts\u00advorstellung erbeten.") == (
+        "Gehaltsvorstellung erbeten."
+    )
+    assert asks_for_salary("Bitte Gehalts\u00a0vorstellung angeben.") is True
+    assert asks_for_salary("Bitte Gehalts\u2011vorstellung angeben.") is True
+
+
+def test_salary_hint_reads_the_raw_record_of_the_ad() -> None:
+    # Der Satz steht nur im Rohdatensatz, nicht in der Beschreibung.
+    raw = {
+        "contact": {"text": "Senden Sie uns Ihre Unterlagen mit Gehaltsvorstellung."},
+        "title": "Filialleiter",
+    }
+    assert salary_hint("", raw_text(raw)) == (
+        "Senden Sie uns Ihre Unterlagen mit Gehaltsvorstellung."
+    )
+    assert salary_hint("Nur Aufgaben.", raw_text(raw)) == (
+        "Senden Sie uns Ihre Unterlagen mit Gehaltsvorstellung."
+    )
+    assert salary_hint("Nur Aufgaben.") == ""
+
+
+def test_canton_code_reads_name_case_and_zip() -> None:
+    assert canton_code("St. Gallen") == "SG"
+    assert canton_code("st. gallen") == "SG"
+    assert canton_code("SG, TG") == "SG"
+    assert canton_code("") == ""
+    assert canton_code("", "9436") == "SG"
+    assert canton_code("", "1201") == "GE"
+    # Ein Ortsname ist kein Kanton; dann entscheidet die PLZ.
+    assert canton_code("Balgach", "8645") == "SG"
+    assert canton_code("Unbekannt") == ""
+
+
+def _chf(text: str) -> int:
+    """Ersten Frankenbetrag aus einem Text lesen: «CHF 6'790 im Monat» → 6790."""
+    return int(text.replace("CHF", "").replace("'", "").replace("+", "").split()[0])
+
+
+def test_salary_calculation_lists_the_four_lines() -> None:
+    profile = {"geschlecht": "m", "ausbildung": "efz", "gehalt_rundung": "5000"}
+    rows = salary_calculation(
+        profile, "Filialleiter", "Bitte mit Gehaltsvorstellung.", canton="SG"
+    )
+    assert [label for label, _ in rows] == [
+        "Medianlohn",
+        "Aufrundung",
+        "Jahreslohn inkl. 13. Monatslohn",
+        "Monatslohn (Jahreslohn : 13)",
+    ]
+    median = _chf(rows[0][1])
+    annual = _chf(rows[2][1])
+    # Der Jahreslohn ist der Median mal 12, aufgeschlagen auf 5000 Franken.
+    assert annual == round_up(median * 12, 5000)
+    assert annual % 5000 == 0
+    assert "Schritte von CHF 5'000" in rows[1][1]
+    assert _chf(rows[3][1]) == round(annual / 13)
+
+
+def test_salary_calculation_takes_a_monthly_wage_from_the_ad() -> None:
+    rows = salary_calculation(
+        {"gehalt_rundung": "1000"},
+        "Verkäufer",
+        "Wir zahlen CHF 6'500.– pro Monat. Gehaltsvorstellung erwünscht.",
+    )
+    assert rows[0][1] == "CHF 6'500 im Monat (aus der Anzeige)"
+    # 6 500 x 13 = 84 500, aufgerundet auf 85 000.
+    assert rows[2][1] == "CHF 85'000"
+    assert rows[3][1] == "CHF 6'538"
+
+
+def test_salary_calculation_is_empty_without_a_salary_question() -> None:
+    assert salary_calculation({}, "Techniker", "Nur Aufgaben und ein Team.") == []
+
+
+def test_the_rounding_step_comes_from_the_settings() -> None:
+    assert rounding_step({}) == 10_000
+    assert rounding_step({"gehalt_rundung": "5000"}) == 5000
+    assert rounding_step({"gehalt_rundung": "5'000"}) == 5000
+    # Unlesbare Angabe: der Standardwert gilt weiter.
+    assert rounding_step({"gehalt_rundung": "viel"}) == 10_000
+    assert rounding_step({"gehalt_rundung": "0"}) == 10_000
+    # Die Lohnvorstellung selbst folgt dem Schritt.
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    amount = annual_expectation(
+        {"geschlecht": "m", "gehalt_rundung": "5000", "ausbildung": "efz"},
+        "Filialleiter",
+        text,
+        canton="SG",
+    )
+    assert amount is not None and amount % 5000 == 0
+
+
+def test_the_zip_decides_the_canton_when_both_are_known() -> None:
+    # Die PLZ gilt, auch wenn das Inserat einen anderen Kanton nennt.
+    assert canton_code("AR", "9000") == "SG"
+    assert canton_code("St. Gallen", "8645") == "SG"
+    # Ohne PLZ zählt die Angabe.
+    assert canton_code("AR") == "AR"
+    assert canton_code("SG, TG") == "SG"

@@ -205,3 +205,17 @@ def test_invalid_birth_date_warns_and_saves_nothing(app, tmp_path, monkeypatch) 
     assert Settings(path).load().text("profile.geburtsdatum") == "14.03.1985"
     assert Settings(path).load().text("profile.vorname") == "Erika"
 
+
+
+def test_the_salary_rounding_is_saved_as_a_number(app, tmp_path) -> None:
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+    # Das Feld steht zwischen Ausbildung und Interessen.
+    assert page.gehalt_rundung.text() == "10000"
+    page.gehalt_rundung.setText("5'000")
+    page.save()
+    assert Settings(path).load().text("profile.gehalt_rundung") == "5000"
+    # Ein leeres Feld fällt auf den Standardwert zurück.
+    page.gehalt_rundung.setText("")
+    page.save()
+    assert Settings(path).load().text("profile.gehalt_rundung") == "10000"

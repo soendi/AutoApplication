@@ -1,3 +1,30 @@
+## AutoApplication 1.2.9
+
+### Neu
+
+- **Spalte «Kanton».** Die Stellenliste hat jetzt drei eigene Spalten: PLZ,
+  Ort und Kanton. Die Spalte «Kanton» zeigt nur das Kürzel, etwa «SG». Der
+  Wert kommt aus der PLZ; ohne PLZ aus der Angabe im Inserat. Sortierung und
+  Filter im Tabellenkopf gehören dazu.
+- **«Gehalt …» im Kontextmenü.** Der Rechtsklick auf eine Stelle öffnet ein
+  eigenes Fenster mit der Aufstellung der Lohnvorstellung: Medianlohn,
+  Aufrundung, Jahreslohn inkl. 13. Monatslohn und Monatslohn (Jahreslohn : 13).
+- **«Gehalt (aufrunden auf)».** Neues Feld unter **Persönliches** zwischen
+  Ausbildung und Interessen. Der Jahreslohn wird auf diesen Betrag
+  aufgerundet, statt immer auf 10 000 Franken. Standard bleibt 10 000; ein
+  leeres Feld gilt wie der Standard.
+
+### Behoben
+
+- **Spalte «G» blieb leer, obwohl «Gehaltsvorstellung» im Inserat stand.** Die
+  Spalte durchsucht jetzt auch Titel, Stichworte und den Rohdatensatz der
+  Anzeige, nicht nur die Beschreibung. Unsichtbare Zeichen wie ein weiches
+  Trennzeichen oder ein geschütztes Leerzeichen trennen das Suchwort nicht
+  mehr.
+- **Kanton beim Adressabgleich.** «Adressen vervollständigen» setzt den Kanton
+  jetzt bei jeder Ergänzung, auch wenn nur die Strasse nachgetragen wird und
+  die PLZ schon stimmt. Die PLZ entscheidet, solange es eine gibt.
+
 ## AutoApplication 1.2.8
 
 ### Neu

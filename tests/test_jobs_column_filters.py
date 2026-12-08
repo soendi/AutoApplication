@@ -225,6 +225,7 @@ def test_every_requested_column_has_a_filter_symbol(app, tmp_path) -> None:
         "Adresse",
         "PLZ",
         "Ort",
+        "Kanton",
         "Weg",
         "Ansprechperson",
         "E-Mail",
@@ -642,3 +643,21 @@ def test_salary_column_filters_with_and_without(app, tmp_path) -> None:
 
     page.apply_column_filter("G", None)
     assert page.table.rowCount() == 2
+
+
+def test_zip_place_and_canton_have_their_own_columns(app, tmp_path) -> None:
+    # Drei Spalten: PLZ, Ort und Kanton; das Kürzel kommt aus der PLZ.
+    assert COLUMNS.index("Kanton") == COLUMNS.index("Ort") + 1
+    page = _page(tmp_path, [_job("a", city="St. Gallen", zip="9000")])
+    place = page.table.item(0, COLUMNS.index("Ort"))
+    canton = page.table.item(0, COLUMNS.index("Kanton"))
+    assert place is not None and place.text() == "St. Gallen"
+    assert canton is not None and canton.text() == "SG"
+    # Ein ausgeschriebener Kanton erscheint als Kürzel.
+    page = _page(tmp_path, [_job("b", city="Balgach", canton="St. Gallen")])
+    canton = page.table.item(0, COLUMNS.index("Kanton"))
+    assert canton is not None and canton.text() == "SG"
+    # Ohne PLZ und ohne Angabe bleibt die Spalte leer.
+    page = _page(tmp_path, [_job("c", city="Balgach")])
+    canton = page.table.item(0, COLUMNS.index("Kanton"))
+    assert canton is not None and canton.text() == ""

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .models import Job
+from .salary import canton_code
 from .text import application_email, clean_email, now_iso, parse_date
 
 # Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle»,
@@ -347,6 +348,8 @@ class Store:
         row = job.to_row()
         # «mailto: name@firma.ch» und Leerzeichen gehoeren nicht in die Ablage.
         row["contact_email"] = clean_email(row.get("contact_email"))
+        # Der Kanton steht immer als Kuerzel zur PLZ: «9000» ergibt «SG».
+        row["canton"] = canton_code(row.get("canton"), row.get("zip"))
         stamp = now or ""
         with self._db() as db:
             existing = db.execute(
@@ -362,6 +365,9 @@ class Store:
                     "expired_at = '', "
                     "street = CASE WHEN ? <> '' THEN ? ELSE street END, "
                     "zip = CASE WHEN ? <> '' THEN ? ELSE zip END, "
+                    # Der Kanton folgt der PLZ, auch wenn die PLZ selbst
+                    # unverändert bleibt; ohne neue Angabe bleibt er stehen.
+                    "canton = CASE WHEN ? <> '' THEN ? ELSE canton END, "
                     # Leere Angaben aus der neuen Portalantwort nachtragen;
                     # bereits gefuellte Felder bleiben unangetastet.
                     "title = CASE WHEN title = '' THEN ? ELSE title END, "
@@ -379,6 +385,8 @@ class Store:
                         row["street"],
                         row["zip"],
                         row["zip"],
+                        row.get("canton") or "",
+                        row.get("canton") or "",
                         row["title"],
                         row["company"],
                         row["city"],
@@ -461,6 +469,15 @@ class Store:
             changes["contact_email"] = clean_email(changes["contact_email"])
         if not changes:
             return
+        if "zip" in changes or "canton" in changes:
+            # Neue PLZ oder neuer Kanton: das Kuerzel folgt der PLZ.
+            current = self.get_job(job_id) or {}
+            code = canton_code(
+                changes.get("canton", current.get("canton")),
+                changes.get("zip", current.get("zip")),
+            )
+            if code:
+                changes["canton"] = code
         assignments = ", ".join(f"{key} = ?" for key in changes)
         with self._db() as db:
             db.execute(
