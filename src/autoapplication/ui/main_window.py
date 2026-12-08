@@ -682,6 +682,9 @@ class MainWindow(QMainWindow):
                 f"{sent} verschickte Mail(s) erkannt, {replies} Antworten ausgewertet.",
                 15_000,
             )
+            # Fehlte ein Entwurf im Postfach, ist die Bewerbung weg: die
+            # Listen muessen den Eintrag loslassen.
+            self.refresh_all()
 
         self.run_task(
             work,
@@ -710,6 +713,7 @@ class MainWindow(QMainWindow):
         def done(result: tuple[int, int]) -> None:
             self._mail_running = False
             sent, replies = result
+            removed = int(getattr(self.pipeline, "draft_removals", 0) or 0)
             parts = []
             if sent:
                 parts.append(f"{sent} verschickte Mail(s) erkannt")
@@ -717,6 +721,9 @@ class MainWindow(QMainWindow):
                 parts.append(
                     f"{replies} neue Antwort{'en' if replies != 1 else ''} ausgewertet"
                 )
+            if removed:
+                wort = "Entwurf" if removed == 1 else "Entwürfe"
+                parts.append(f"{removed} {wort} im Postfach fehlt – Stelle wieder frei")
             if parts:
                 self.statusBar().showMessage(" · ".join(parts), 12_000)
                 self.refresh_all()

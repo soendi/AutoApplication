@@ -121,6 +121,15 @@ _SKIP_SECTIONS = (
     "benefits",
 )
 _GENDER_MARK = re.compile(r"\s*\((?:m/w/d|w/m/d|m/w|x|gn\*?)\)", re.IGNORECASE)
+# Woerter, mit denen der Auszug nie enden darf: sonst bricht der Satz im
+# Anschreiben mitten in einer Aufzaehlung ab («... die verkaufsfertige
+# Zubereitung von»).
+_DANGLING_ENDINGS = re.compile(
+    r"\s+(?:ab|als|am|an|auf|aus|bei|beim|bis|bzw\.?|durch|ein|eine|einem|einen|"
+    r"einer|eines|f\u00fcr|gegen|im|in|inkl\.?|je|mit|nach|oder|ohne|per|pro|seit|"
+    r"sowie|statt|\u00fcber|um|und|unter|vom|von|vor|w\u00e4hrend|wie|zu|zum|zur)$",
+    re.IGNORECASE,
+)
 
 
 def job_requirements(text: str | None, limit: int = 200) -> str:
@@ -194,7 +203,13 @@ def job_requirements(text: str | None, limit: int = 200) -> str:
         # («... oder die»).
         comma = cut.rfind(", ")
         chosen = cut[:comma] if comma >= limit // 2 else cut.rsplit(" ", 1)[0]
-    chosen = re.sub(r"\s+(?:oder|und|sowie|bzw\.?)$", "", chosen)
+    # Nie auf einem haengenden Wort enden: «... die verkaufsfertige
+    # Zubereitung von» wird zu «... die verkaufsfertige Zubereitung».
+    while True:
+        shorter = _DANGLING_ENDINGS.sub("", chosen)
+        if shorter == chosen:
+            break
+        chosen = shorter
     return chosen.strip(" ,;:.")
 
 

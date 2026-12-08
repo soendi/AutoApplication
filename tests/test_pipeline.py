@@ -990,7 +990,12 @@ def test_vanished_draft_frees_the_job_again(tmp_path) -> None:
     assert application["status"] == "entwurf"
     # Der Entwurf wurde im Postfach gelöscht und liegt auch nicht in «Gesendet».
     outlook.drafts.clear()
-    assert pipeline.check_drafts() == 0
+    seen: list[str] = []
+    assert pipeline.check_drafts(report=seen.append) == 0
+    # Die Oberfläche erfährt von der frei gewordenen Stelle; sonst bliebe die
+    # Zeile in der Liste stehen.
+    assert pipeline.draft_removals == 1
+    assert any("Stelle wieder frei" in line for line in seen)
     # Die Bewerbung verschwindet, die Stelle ist wieder frei für einen neuen
     # Entwurf von Hand.
     assert store.get_application(application["id"]) is None
@@ -3029,3 +3034,21 @@ def test_without_a_street_the_commute_goes_to_the_town_centre(tmp_path) -> None:
     )
     assert row["distance_km"] is not None
     assert row["distance_km"] < 5
+
+
+def test_draft_removals_are_zero_again_without_a_missing_draft(tmp_path) -> None:
+    pipeline, store, outlook, _ = _pipeline(tmp_path)
+    pipeline.run_search()
+    pipeline.prepare_application(MATCHING.id)
+    application = store.list_applications()[0]
+    store.update_application(
+        application["id"],
+        created_at=(datetime.now(timezone.utc) - timedelta(minutes=30)).isoformat(),
+    )
+    outlook.drafts.clear()
+    assert pipeline.check_drafts() == 0
+    assert pipeline.draft_removals == 1
+
+    # Beim nächsten Lauf ist nichts mehr zu entfernen.
+    assert pipeline.check_drafts() == 0
+    assert pipeline.draft_removals == 0

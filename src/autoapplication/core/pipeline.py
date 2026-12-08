@@ -785,6 +785,8 @@ class Pipeline:
         self._page_texts: dict[str, str] = {}
         # Firmenadressen je Domain nur einmal im Netz suchen.
         self._address_cache: dict[str, tuple[str, str, str]] = {}
+        # Bewerbungen, deren Entwurf im Postfach fehlte (je Versandpruefung).
+        self.draft_removals = 0
         # PLZ, Ort und Strasse je Stelle pruefen; einmal je Lauf.
         self._addresses: addresses.AddressLookup | None = None
         # Geoportal und Telefonbuch; im Test durch eine Attrappe ersetzbar.
@@ -911,7 +913,14 @@ class Pipeline:
         job_id = self.store.delete_application(application_id)
         row = self.store.get_job(job_id) if job_id else None
         if row:
-            self.store.update_job(job_id, status=self.fit_status(row))
+            # Die neue Einteilung ist nur die Zugabe: Loeschen muss auch dann
+            # gelten, wenn die Trefferquote nicht berechnet werden kann.
+            try:
+                status = self.fit_status(row)
+            except Exception as exc:  # noqa: BLE001 - die Stelle bleibt frei
+                log.warning("Einteilung nach dem Loeschen fehlt: %s", exc)
+                status = "neu"
+            self.store.update_job(job_id, status=status)
         self.store.log(
             "bewerbung",
             f"Bewerbung gelöscht: {application.get('company') or ''} "
@@ -3510,6 +3519,7 @@ class Pipeline:
         Bewerbung ein Entwurf. ``report`` meldet die Schritte an die
         Statusleiste.
         """
+        self.draft_removals = 0
         if not self.outlook_ready():
             return 0
         client = self.outlook()
@@ -3549,12 +3559,15 @@ class Pipeline:
                     client, str(application.get("draft_id") or "")
                 ):
                     self.delete_application(int(application["id"]))
+                    self.draft_removals += 1
                     self.store.log(
                         "bewerbung",
                         f"Entwurf im Postfach fehlt – Stelle wieder frei: "
                         f"{application.get('company') or ''} "
                         f"({application.get('title') or ''})",
                     )
+                    if report is not None:
+                        report("Entwurf im Postfach fehlt – Stelle wieder frei")
                 continue
             sent_at = str(message.get("sentDateTime") or "")
             self.store.update_application(

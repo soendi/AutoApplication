@@ -1,3 +1,26 @@
+## AutoApplication 1.2.7
+
+### Behoben
+
+- **Der Anforderungs-Auszug endet nicht mehr auf einem hängenden Wort.** Der
+  Satz «Gefragt sind unter anderem: …» übernimmt höchstens 200 Zeichen aus der
+  Ausschreibung. War das Inserat an dieser Stelle mitten im Satz zu Ende, blieb
+  bisher ein Rest wie «… die verkaufsfertige Zubereitung von.» stehen. Jetzt
+  fällt ein hängendes Wort (von, mit, für, und, der, die, in …) weg, und der
+  Satz endet lesbar.
+- **Die Liste wird nach der Postfach-Prüfung neu aufgebaut.** Wurde ein Entwurf
+  im Postfach gelöscht, entfernte die Prüfung die Bewerbung zwar aus der
+  Ablage, die Liste zeigte die Zeile aber weiter. Sie blieb damit sichtbar,
+  obwohl die Stelle längst wieder frei war – und ein Klick auf «Bewerbung
+  löschen» lief ins Leere. Die Listen werden jetzt nach jeder Prüfung neu
+  gelesen; die Statusleiste meldet «Entwurf im Postfach fehlt – Stelle wieder
+  frei».
+- **Bewerbung löschen meldet Fehler und räumt die Zeile weg.** Scheitert das
+  Löschen, wird die Liste trotzdem neu eingelesen und der Grund im Fenster
+  gezeigt; eine veraltete Zeile verschwindet damit. Zusätzlich hält ein Fehler
+  bei der Trefferquote das Löschen nicht mehr auf – die Stelle bekommt dann
+  «Neu» statt einer Einteilung.
+
 ## AutoApplication 1.2.6
 
 ### Neu

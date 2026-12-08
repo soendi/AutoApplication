@@ -346,3 +346,17 @@ def test_job_requirements_is_empty_when_only_metadata_is_left() -> None:
 
 def test_job_requirements_skips_benefits() -> None:
     assert job_requirements("Unsere Benefits:\n- Firmenabo\n- moderne Büros") == ""
+
+
+def test_job_requirements_does_not_end_on_a_hanging_word() -> None:
+    # Der Auszug wird bei 200 Zeichen geschnitten; «Zubereitung von» darf
+    # nicht als halber Satz im Anschreiben stehen bleiben.
+    text = (
+        "Sie leiten das Team, beraten Kundschaft in Verkaufsgesprächen, führen "
+        "administrative Tätigkeiten aus und übernehmen neben der Sicherstellung "
+        "des Ladenbildes die verkaufsfertige Zubereitung von."
+    )
+    excerpt = job_requirements(text)
+    assert not excerpt.endswith(" von")
+    assert excerpt.endswith("Zubereitung")
+    assert len(excerpt) <= 200

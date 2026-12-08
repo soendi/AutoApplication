@@ -204,3 +204,88 @@ def test_retry_button_only_for_draft_without_mail(app) -> None:
 
     section.table.setCurrentCell(1, TITLE_COLUMN)
     assert not page.retry_button.isEnabled()
+
+
+class _DeleteStore(_Store):
+    """Ablage, die eine Zeile beim Löschen wirklich wegnimmt."""
+
+    def __init__(self, applications: list[dict]) -> None:
+        super().__init__(applications)
+        self.deleted: list[int] = []
+
+    def delete(self, application_id: int) -> None:
+        self.deleted.append(application_id)
+        self.applications = [
+            row for row in self.applications if int(row["id"]) != application_id
+        ]
+
+
+class _DeletePipeline:
+    def __init__(self, store: _DeleteStore, *, error: str = "") -> None:
+        self.store = store
+        self.error = error
+        self.calls: list[int] = []
+
+    def delete_application(self, application_id: int) -> None:
+        self.calls.append(application_id)
+        # Der Eintrag kann schon weg sein: Dann liegt die Zeile nur noch in
+        # der Anzeige, und die Ablage kennt sie nicht mehr.
+        if self.error:
+            raise ValueError(self.error)
+        self.store.delete(application_id)
+
+
+def _delete_window(store: _DeleteStore, pipeline: _DeletePipeline) -> _Window:
+    window = _Window(store)
+    window.pipeline = pipeline  # type: ignore[assignment]
+    return window
+
+
+def test_delete_application_removes_the_row(app, monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    store = _DeleteStore([_application(1, status="gesendet")])
+    pipeline = _DeletePipeline(store)
+    window = _delete_window(store, pipeline)
+    calls: list[int] = []
+    window.refresh_all = lambda: calls.append(1)  # type: ignore[method-assign]
+    page = ApplicationsPage(window)
+    page.refresh()
+    assert [row["id"] for row in page.sections[0].rows()] == [1]
+
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+    )
+    page.delete_application(page.sections[0].rows()[0])
+
+    assert pipeline.calls == [1]
+    assert page.sections[0].rows() == []
+    assert page.hint.text() == "0 Bewerbungen"
+    assert calls == [1]
+
+
+def test_delete_application_rebuilds_the_list_after_an_error(app, monkeypatch) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    store = _DeleteStore([_application(1, status="gesendet")])
+    pipeline = _DeletePipeline(store, error="Bewerbung nicht gefunden.")
+    window = _delete_window(store, pipeline)
+    page = ApplicationsPage(window)
+    page.refresh()
+    row = page.sections[0].rows()[0]
+    # Die Ablage kennt die Zeile nicht mehr; nur die Anzeige hält sie noch.
+    store.delete(int(row["id"]))
+    warnings: list[str] = []
+
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes
+    )
+    monkeypatch.setattr(
+        QMessageBox, "warning", lambda _parent, _title, text, *a: warnings.append(text)
+    )
+    page.delete_application(row)
+
+    # Die veraltete Zeile verschwindet trotzdem aus der Liste.
+    assert page.sections[0].rows() == []
+    assert page.hint.text() == "0 Bewerbungen"
+    assert warnings and "nicht löschen" in warnings[0]

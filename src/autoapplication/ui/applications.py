@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from pathlib import Path
 from typing import Any
 
@@ -40,6 +41,8 @@ from ..core.text import format_date, format_datetime, now_iso
 from .dialogs import NextStepsDialog
 from .flow_layout import FlowLayout
 from .theme import APPLICATION_COLOR_NAMES, APPLICATION_COLORS
+
+log = logging.getLogger(__name__)
 
 STATUS_LABELS = {
     "entwurf": "Entwurf",
@@ -606,12 +609,29 @@ class ApplicationsPage(QWidget):
             "Der Eintrag verschwindet aus den Bewerbungen, und die Stelle "
             "steht wieder in der Stellenliste – Sie können sich erneut "
             "darauf bewerben.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
         )
         if answer != QMessageBox.StandardButton.Yes:
             return
-        self.window.pipeline.delete_application(int(application["id"]))
-        self.refresh()
-        self.window.refresh_all()
+        error = ""
+        try:
+            self.window.pipeline.delete_application(int(application["id"]))
+        except Exception as exc:  # noqa: BLE001 - die Liste muss neu aufgebaut werden
+            # Auch wenn das Loeschen scheitert, wird die Liste neu gelesen: eine
+            # Zeile, die in der Ablage nicht mehr steht, verschwindet damit.
+            error = str(exc) or type(exc).__name__
+            log.warning("Bewerbung nicht gelöscht: %s", error)
+        finally:
+            self.refresh()
+            self.window.refresh_all()
+        if error:
+            QMessageBox.warning(
+                self,
+                "Bewerbung löschen",
+                f"Die Bewerbung bei {company} liess sich nicht löschen: {error}\n\n"
+                "Die Liste wurde neu eingelesen.",
+            )
 
     def open_row(self, section: ApplicationSection, row: int) -> None:
         """Doppelklick je Tabelle: eigene Mail, Antworten oder Absage."""
