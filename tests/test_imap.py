@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import imaplib
+import ssl
 from email import policy
 from email.message import EmailMessage
 from email.parser import BytesParser
@@ -330,6 +331,89 @@ def test_inbox_since_normalizes_sender_and_body() -> None:
     assert first["receivedDateTime"]
     assert "HTML" in messages[1]["body"]["content"]
     assert "<b>" not in messages[1]["body"]["content"]
+
+
+def _headers_message(subject: str = "Bewerbung") -> bytes:
+    message = EmailMessage()
+    message["From"] = "ich@example.com"
+    message["Subject"] = subject
+    message["Date"] = formatdate(localtime=True)
+    message["Message-ID"] = "<sent@example.com>"
+    message.set_content("Text")
+    return message.as_bytes()
+
+
+def test_sent_recent_retries_once_after_a_dns_error() -> None:
+    """Ein Sekunden-Aussetzer beim Namensdienst kostet keinen Protokolleintrag."""
+    fake = FakeImap(sent=[_headers_message()])
+    attempts: list[int] = []
+    slept: list[float] = []
+
+    def factory():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise OSError(11001, "getaddrinfo failed")
+        return fake
+
+    client = GmailImapClient(
+        "ich@example.com",
+        "apppasswort",
+        imap_factory=factory,
+        sleep=slept.append,
+    )
+    sent = client.sent_recent(100)
+    assert len(attempts) == 2
+    assert slept == [10.0]
+    assert sent[0]["subject"] == "Bewerbung"
+
+
+def test_inbox_since_retries_after_a_dropped_connection() -> None:
+    class EofImap(FakeImap):
+        """Bricht die erste Sitzung mitten in der Anfrage ab."""
+
+        broken = False
+
+        def select(self, name, readonly: bool = False):
+            if not self.broken:
+                self.broken = True
+                raise ssl.SSLError(
+                    "EOF occurred in violation of protocol (_ssl.c:2427)"
+                )
+            return super().select(name, readonly)
+
+    fake = EofImap(inbox=[_message("Re: Bewerbung", "hr@firma.example")])
+    slept: list[float] = []
+    client = GmailImapClient(
+        "ich@example.com",
+        "apppasswort",
+        imap_factory=lambda: fake,
+        sleep=slept.append,
+    )
+    messages = client.inbox_since("2026-11-01T00:00:00+00:00")
+    assert messages[0]["subject"] == "Re: Bewerbung"
+    assert slept == [10.0]
+
+
+def test_retry_gives_up_after_the_second_attempt() -> None:
+    attempts: list[int] = []
+    slept: list[float] = []
+
+    def factory():
+        attempts.append(1)
+        raise OSError(11001, "getaddrinfo failed")
+
+    client = GmailImapClient(
+        "ich@example.com",
+        "apppasswort",
+        imap_factory=factory,
+        sleep=slept.append,
+    )
+    with pytest.raises(ImapError) as error:
+        client.inbox_since("2026-11-01T00:00:00+00:00")
+    assert "getaddrinfo" in str(error.value)
+    # Genau zwei Versuche, genau eine Pause.
+    assert len(attempts) == 2
+    assert slept == [10.0]
 
 
 def test_connection_test_checks_smtp_too() -> None:

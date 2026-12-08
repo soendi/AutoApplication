@@ -1,3 +1,18 @@
+## AutoApplication 1.2.2
+
+### Verbessert
+
+- **Kurze Netzaussetzer beim Gmail-Abruf.** Schlägt die Versandprüfung oder
+  der Posteingang an einem Verbindungsfehler fehl – etwa «getaddrinfo
+  failed» (der Name von `imap.gmail.com` war kurz nicht auflösbar) oder
+  «EOF occurred in violation of protocol» (die verschlüsselte Verbindung
+  brach mitten in der Anfrage ab) –, wiederholt AutoApplication den Abruf
+  einmal nach zehn Sekunden. Erst wenn auch der zweite Versuch scheitert,
+  steht die Warnung im Protokoll. Aussetzer von wenigen Sekunden, wie sie
+  beim Aufwachen aus dem Standby oder beim WLAN-Wechsel vorkommen, tauchen
+  damit nicht mehr als Fehler auf. Entwürfe anlegen und Versand werden nicht
+  wiederholt, damit nichts doppelt entsteht.
+
 ## AutoApplication 1.2.1
 
 ### Neu

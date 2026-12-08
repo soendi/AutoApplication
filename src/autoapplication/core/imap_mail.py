@@ -37,6 +37,9 @@ SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
 MAX_ATTACHMENT = 15 * 1024 * 1024  # Gmail erlaubt 25 MB; Sicherheitsabstand
 INBOX_LIMIT = 50
+# Ein kurzer Netzausfall soll nicht als Warnung im Protokoll stehen: Nach
+# dieser Pause wird der Abruf einmal wiederholt.
+RETRY_DELAY = 10.0
 MONTHS = (
     "Jan", "Feb", "Mar", "Apr", "May", "Jun",
     "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
@@ -155,9 +158,13 @@ class GmailImapClient:
         *,
         imap_factory: Callable[[], Any] | None = None,
         smtp_factory: Callable[[], Any] | None = None,
+        retry_delay: float = RETRY_DELAY,
+        sleep: Callable[[float], None] = time.sleep,
     ) -> None:
         self.email = (email or "").strip()
         self.password = password or ""
+        self.retry_delay = retry_delay
+        self._sleep = sleep
         self._imap_factory = imap_factory or (
             lambda: imaplib.IMAP4_SSL(IMAP_HOST, 993)
         )
@@ -168,6 +175,25 @@ class GmailImapClient:
     # ------------------------------------------------------------------
     def configured(self) -> bool:
         return bool(self.email and self.password)
+
+    def _retry(self, action: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+        """Abruf einmal nach kurzer Pause wiederholen.
+
+        WLAN- und DNS-Aussetzer von wenigen Sekunden («getaddrinfo failed»,
+        «EOF occurred in violation of protocol») sind nach zehn Sekunden
+        meist vorbei. Erst wenn auch der zweite Versuch scheitert, geht der
+        Fehler weiter und landet im Protokoll.
+        """
+        try:
+            return action(*args, **kwargs)
+        except (ImapError, OSError, imaplib.IMAP4.error) as first:
+            log.info(
+                "Gmail-Abruf fehlgeschlagen, neuer Versuch in %.0f s: %s",
+                self.retry_delay,
+                first,
+            )
+            self._sleep(self.retry_delay)
+            return action(*args, **kwargs)
 
     @contextmanager
     def _imap(self) -> Iterator[Any]:
@@ -333,6 +359,10 @@ class GmailImapClient:
 
     # ------------------------------------------------------------------
     def sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
+        """Die letzten Mails aus «Gesendet» – mit einem Wiederholversuch."""
+        return self._retry(self._sent_recent, limit)
+
+    def _sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
         """Die letzten Mails aus dem Ordner Gesendet (hoechstens ``limit``).
 
         Gelesen werden nur die Kopfzeilen. Der Textteil wird ausschliesslich
@@ -437,6 +467,12 @@ class GmailImapClient:
 
     # ------------------------------------------------------------------
     def inbox_since(self, since_iso: str, top: int = INBOX_LIMIT) -> list[dict[str, Any]]:
+        """Nachrichten im Posteingang ab einem Zeitpunkt – mit Wiederholung."""
+        return self._retry(self._inbox_since, since_iso, top)
+
+    def _inbox_since(
+        self, since_iso: str, top: int = INBOX_LIMIT
+    ) -> list[dict[str, Any]]:
         """Nachrichten im Posteingang ab einem Zeitpunkt."""
         try:
             from datetime import datetime
