@@ -54,7 +54,7 @@ from ..core.geocode import (
 from ..core.imap_mail import GmailImapClient
 from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.readiness import CAPABILITIES
-from ..core.text import werdegang_rows, werdegang_text
+from ..core.text import parse_date, werdegang_rows, werdegang_text
 from .dialogs import DeviceLoginDialog, PlaceChoiceDialog, PostalCodeChoiceDialog
 from .workers import Task
 
@@ -116,6 +116,12 @@ def _split_terms(value: str) -> list[str]:
     return [part for part in parts if part]
 
 
+def _iso_date(value: str) -> str:
+    """Datum aus einem Feld als ISO-Text; leer, wenn nichts Brauchbares da steht."""
+    parsed = parse_date(value)
+    return parsed.isoformat() if parsed is not None else ""
+
+
 class SettingsPage(QWidget):
     def __init__(self, window: Any) -> None:
         super().__init__()
@@ -148,6 +154,7 @@ class SettingsPage(QWidget):
         mail_tab = self._tab("E-Mail und Anhänge (Unterlagen)")
         # «&&» zeigt einen einzelnen «&» an; sonst deutet Qt ihn als Tastenkürzel.
         automation_tab = self._tab("KI && Automatisierung")
+        database_tab = self._tab("Datenbank")
 
         # ------------------------------------------------------------------
         person = QGroupBox("Person")
@@ -168,6 +175,16 @@ class SettingsPage(QWidget):
         self.wohnort = QLineEdit()
         self.telefon = QLineEdit()
         self.email = QLineEdit()
+        # Anrede in Mail und Anschreiben: «m» oder «f». Ohne Angabe bleibt die
+        # Formulierung offen (etwa «Exportleiter/in»).
+        self.gender = QComboBox()
+        self.gender.addItem("keine Angabe", "")
+        self.gender.addItem("männlich", "m")
+        self.gender.addItem("weiblich", "f")
+        self.gender.setToolTip(
+            "Steuert die Anrede im Betrieb: «Exportleiter/in Seefracht» wird "
+            "zu «Exportleiter Seefracht» oder «Exportleiterin Seefracht»."
+        )
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
         # Für den Bewerbungsreife-Check: Ausbildung und Ausweise.
@@ -291,18 +308,6 @@ class SettingsPage(QWidget):
                 self.faehigkeiten, self.faehigkeiten_button, "Fähigkeiten"
             )
         )
-        ausweise_hint = QLabel(
-            "Ausweise, Bewilligungen und Bereitschaft haken Sie unten an. "
-            "Der Bewerbungsreife-Check prüft diese Angaben gegen die "
-            "Anforderungen der Anzeige: Ausbildung, Ausweis, Bewilligung, "
-            "Schichtarbeit, Erfahrung, Sprache und Wohnsitz. Was weder hier "
-            "noch unten angegeben ist, bleibt «unklar» oder gilt als Lücke – "
-            "die Stelle landet dann in der Prüfliste.\n"
-            "Angaben aus dem früheren Feld «Ausweise, Bewilligungen» (z. B. "
-            "«ADR-Schein») bleiben gespeichert und zählen weiter als Beleg."
-        )
-        ausweise_hint.setObjectName("Hint")
-        ausweise_hint.setWordWrap(True)
         for label, field, button in (
             ("Vorname", self.vorname, None),
             ("Nachname", self.nachname, None),
@@ -311,6 +316,7 @@ class SettingsPage(QWidget):
             ("Ort", self.wohnort, None),
             ("Telefon", self.telefon, None),
             ("E-Mail", self.email, None),
+            ("Geschlecht", self.gender, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Ausbildung", self.ausbildung, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
@@ -341,11 +347,9 @@ class SettingsPage(QWidget):
             if field is self.wohnort:
                 # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
                 person_form.addRow("", self.address_hint)
-            if field is self.ausbildung:
-                person_form.addRow("", ausweise_hint)
-            if field is self.verfuegbar:
-                # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
-                # Person von den Stichworten.
+            if field is self.gender:
+                # Luft nach dem Geschlecht: die beiden Angaben darunter
+                # (Verfügbar, Ausbildung) gehoeren zusammen.
                 gap = QWidget()
                 gap.setFixedHeight(14)
                 person_form.addRow(gap)
@@ -431,16 +435,54 @@ class SettingsPage(QWidget):
         # Bewerbungsreife-Check sie einzeln prüfen kann. Drei Spalten: Die
         # Erklärung in der Klammer braucht Platz, fünf Spalten würden den
         # Reiter breiter als das Fenster machen.
-        columns = 3
+        # Von oben nach unten aufgebaut, nicht von links nach rechts: In
+        # jeder Spalte stehen die Angaben einer Gruppe untereinander, damit
+        # die Kategorien als Block lesbar sind.
         devices = QGroupBox("Ausstattung, Ausweise und Bereitschaft")
         devices_grid = QGridLayout(devices)
+        devices_grid.setHorizontalSpacing(24)
+        devices_grid.setVerticalSpacing(6)
         self.merkmale_boxes: dict[str, QCheckBox] = {}
-        for index, (key, caption) in enumerate(CAPABILITIES):
-            box = QCheckBox(caption)
+        captions = dict(CAPABILITIES)
+        captions["wochenende"] = "Bereitschaft zur Wochenendarbeit"
+        captions["pikettdienst"] = "Bereitschaft zum Pikettdienst"
+        captions["adr"] = "ADR-Schein"
+
+        def add_box(key: str, column: int, row: int) -> QCheckBox:
+            box = QCheckBox(captions.get(key, key))
             self.merkmale_boxes[key] = box
-            devices_grid.addWidget(
-                box, index // columns, index % columns
-            )
+            devices_grid.addWidget(box, row, column)
+            return box
+
+        # Spalte 1: Bewilligung und Bereitschaft.
+        for row, key in enumerate(
+            ("arbeitsbewilligung", "schicht", "wochenende", "pikettdienst")
+        ):
+            add_box(key, 0, row)
+        # Spalte 2: Ausstattung samt allen Kategorien auf einmal.
+        add_box("auto", 1, 0)
+        self.all_categories = QCheckBox("Alle Kategorien")
+        self.all_categories.setToolTip(
+            "Hakt alle Führerausweis-Kategorien in einem Schritt an oder ab; "
+            "einzeln wählbar bleiben sie in den Spalten rechts."
+        )
+        self.all_categories.setTristate(True)
+        devices_grid.addWidget(self.all_categories, 1, 1)
+        add_box("staplerschein", 1, 2)
+        add_box("adr", 1, 3)
+        # Spalten 3 und 4: die Kategorien, jede Spalte von oben nach unten.
+        category_keys = [
+            key for key, _caption in CAPABILITIES if key.startswith("kat_")
+        ]
+        half = (len(category_keys) + 1) // 2
+        for index, key in enumerate(category_keys):
+            add_box(key, 2 + index // half, index % half)
+        for key in category_keys:
+            self.merkmale_boxes[key].toggled.connect(self._sync_all_categories)
+        # Ein Klick auf das Sammel-Häkchen wirkt, auch wenn es wegen einer
+        # einzelnen abgewählten Kategorie gerade ungehakt aussieht.
+        self.all_categories.clicked.connect(self._toggle_all_categories)
+
         devices_hint = QLabel(
             "Der Bewerbungsreife-Check vergleicht diese Häkchen mit den "
             "Pflichtanforderungen der Anzeige: Fordert sie etwas davon, gilt "
@@ -449,13 +491,7 @@ class SettingsPage(QWidget):
         )
         devices_hint.setObjectName("Hint")
         devices_hint.setWordWrap(True)
-        devices_grid.addWidget(
-            devices_hint,
-            (len(CAPABILITIES) + columns - 1) // columns,
-            0,
-            1,
-            columns,
-        )
+        devices_grid.addWidget(devices_hint, half, 0, 1, 4)
         personal.addWidget(devices)
 
         # ------------------------------------------------------------------
@@ -917,6 +953,68 @@ class SettingsPage(QWidget):
         hourly_hint.setObjectName("Hint")
         automation_form.addRow("", hourly_hint)
         automation_tab.addWidget(automation)
+
+        # ------------------------------------------------------------------
+        # Datenbank: fehlerhaft gelesene Stellen wieder loswerden, damit sie
+        # beim naechsten Lauf neu eingelesen werden. Gelöscht wird nach
+        # Aufnahmedatum, Herkunft und Status - nie ohne Rückfrage.
+        database = QGroupBox("Stellen löschen")
+        database_form = QFormLayout(database)
+        self.delete_from = QLineEdit()
+        self.delete_from.setPlaceholderText("z. B. 01.11.2026 – leer = von Anfang")
+        self.delete_to = QLineEdit()
+        self.delete_to.setPlaceholderText("z. B. 08.12.2026 – leer = bis heute")
+        date_row = QWidget()
+        date_layout = QHBoxLayout(date_row)
+        date_layout.setContentsMargins(0, 0, 0, 0)
+        date_layout.setSpacing(8)
+        date_layout.addWidget(self.delete_from, 1)
+        date_layout.addWidget(QLabel("bis"), 0)
+        date_layout.addWidget(self.delete_to, 1)
+        database_form.addRow("Aufnahmedatum von", date_row)
+        self.delete_source = QComboBox()
+        self.delete_source.addItem("Alle Herkünfte", "")
+        self.delete_source.addItem("Ostjob", "ostjob")
+        self.delete_source.addItem("JobScout24", "jobscout24")
+        self.delete_status = QComboBox()
+        self.delete_status.addItem("Alle Stellen", "")
+        self.delete_status.addItem("Ignoriert", "ignoriert")
+        self.delete_status.addItem("Archiviert", "archiviert")
+        self.delete_status.addItem("Ohne Passung", "ohne_passung")
+        self.delete_status.addItem("Passend", "passend")
+        database_form.addRow("Herkunft", self.delete_source)
+        database_form.addRow("Filter", self.delete_status)
+        self.delete_count = QLabel("")
+        self.delete_count.setObjectName("Hint")
+        self.delete_count.setWordWrap(True)
+        database_form.addRow("Betroffen", self.delete_count)
+        for combo in (self.delete_source, self.delete_status):
+            combo.currentIndexChanged.connect(self._update_delete_count)
+        for field in (self.delete_from, self.delete_to):
+            field.editingFinished.connect(self._update_delete_count)
+        count_button = QPushButton("Betroffene Stellen zählen")
+        count_button.clicked.connect(self._update_delete_count)
+        self.delete_button = QPushButton("Gefilterte Stellen endgültig löschen …")
+        self.delete_button.setObjectName("Danger")
+        self.delete_button.clicked.connect(self.delete_filtered_jobs)
+        database_buttons = QHBoxLayout()
+        database_buttons.setSpacing(8)
+        database_buttons.addWidget(count_button)
+        database_buttons.addWidget(self.delete_button)
+        database_buttons.addStretch(1)
+        database_form.addRow("", database_buttons)
+        database_hint = QLabel(
+            "Beim Löschen werden die Stellen sofort entfernt. Beim nächsten "
+            "Lauf liest das Programm sie erneut ein, falls sie in der Anzeige "
+            "noch stehen. Bewerbungen zu gelöschten Stellen verschwinden mit; "
+            "das Protokoll bleibt erhalten. Das Aufnahmedatum ist der Tag, an "
+            "dem die Stelle eingelesen wurde – leer heisst: keine Grenze."
+        )
+        database_hint.setObjectName("Hint")
+        database_hint.setWordWrap(True)
+        database_form.addRow("", database_hint)
+        database_tab.addWidget(database)
+        self._update_delete_count()
 
         save_row = QHBoxLayout()
         self.save_button = QPushButton("Einstellungen speichern")
@@ -1443,6 +1541,123 @@ class SettingsPage(QWidget):
         for item in self.brokers.selectedItems():
             self.brokers.takeItem(self.brokers.row(item))
 
+    # ------------------------------------------------------------------
+    def _toggle_all_categories(self, _checked: bool = False) -> None:
+        """«Alle Kategorien»: alle Führerausweis-Häkchen auf einmal setzen.
+
+        Sind schon alle gesetzt, nimmt ein Klick sie alle zurück; sonst
+        setzt er alle. So bleibt der Klick auch dann wirksam, wenn das
+        Häkchen wegen einer einzelnen Kategorie «aus» zeigt.
+        """
+        boxes = [
+            box
+            for key, box in self.merkmale_boxes.items()
+            if key.startswith("kat_")
+        ]
+        target = not all(box.isChecked() for box in boxes)
+        for box in boxes:
+            box.blockSignals(True)
+            box.setChecked(target)
+            box.blockSignals(False)
+        self._sync_all_categories()
+
+    def _sync_all_categories(self, *_args: Any) -> None:
+        """Das Sammel-Häkchen zeigt «an», sobald wirklich alle Kategorien an sind."""
+        boxes = [
+            box
+            for key, box in self.merkmale_boxes.items()
+            if key.startswith("kat_")
+        ]
+        self.all_categories.blockSignals(True)
+        self.all_categories.setChecked(bool(boxes) and all(box.isChecked() for box in boxes))
+        self.all_categories.blockSignals(False)
+
+    # ------------------------------------------------------------------
+    def _delete_filters(self) -> dict[str, str]:
+        """Was der Löschfilter gerade auswählt."""
+        return {
+            "source": self.delete_source.currentData() or "",
+            "status": self.delete_status.currentData() or "",
+            "start": _iso_date(self.delete_from.text()),
+            "end": _iso_date(self.delete_to.text()),
+        }
+
+    def _update_delete_count(self) -> None:
+        """Zahl der betroffenen Stellen im Reiter «Datenbank» nachführen."""
+        store = getattr(self.window, "store", None)
+        if store is None or not hasattr(store, "count_jobs"):
+            self.delete_count.setText("")
+            return
+        count = int(store.count_jobs(**self._delete_filters()))
+        if count == 0:
+            text = "Keine Stelle betroffen."
+        elif count == 1:
+            text = "1 Stelle betroffen."
+        else:
+            text = f"{count} Stellen betroffen."
+        self.delete_count.setText(text)
+        self.delete_button.setEnabled(count > 0)
+
+    def delete_filtered_jobs(self) -> None:
+        """Gefilterte Stellen nach Rückfrage endgültig löschen."""
+        store = getattr(self.window, "store", None)
+        if store is None or not hasattr(store, "delete_jobs"):
+            return
+        for label, field in (
+            ("Aufnahmedatum von", self.delete_from),
+            ("Aufnahmedatum bis", self.delete_to),
+        ):
+            value = field.text().strip()
+            if value and not _iso_date(value):
+                QMessageBox.warning(
+                    self,
+                    "Datum",
+                    f"{label}: «{value}» ist kein Datum. "
+                    "Bitte als TT.MM.JJJJ oder JJJJ-MM-TT eingeben.",
+                )
+                return
+        filters = self._delete_filters()
+        count = int(store.count_jobs(**filters))
+        if count <= 0:
+            QMessageBox.information(
+                self,
+                "Stellen löschen",
+                "Zu diesem Filter gibt es keine Stelle.",
+            )
+            return
+        plural = "1 Stelle wird" if count == 1 else f"{count} Stellen werden"
+        answer = QMessageBox.question(
+            self,
+            "Stellen endgültig löschen",
+            f"{plural} endgültig gelöscht. Die Daten sind danach weg; "
+            "beim nächsten Lauf liest das Programm sie erneut ein, falls die "
+            "Anzeigen noch bestehen. Bewerbungen zu diesen Stellen werden "
+            "ebenfalls entfernt.\n\nWirklich löschen?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        removed = int(store.delete_jobs(**filters))
+        message = (
+            "1 Stelle gelöscht."
+            if removed == 1
+            else f"{removed} Stellen gelöscht."
+        )
+        store.log(
+            "datenbank",
+            f"Datenbank: {message} "
+            f"(Herkunft {filters['source'] or 'alle'}, "
+            f"Filter {filters['status'] or 'alle'}, "
+            f"Aufnahmedatum {filters['start'] or 'offen'}–{filters['end'] or 'offen'})",
+        )
+        self._update_delete_count()
+        refresh = getattr(self.window, "refresh_all", None)
+        if callable(refresh):
+            refresh()
+        self.window.statusBar().showMessage(message, 6000)
+        QMessageBox.information(self, "Stellen gelöscht", message)
+
     def load(self) -> None:
         settings = self.window.settings
         self.vorname.setText(settings.text("profile.vorname"))
@@ -1452,12 +1667,17 @@ class SettingsPage(QWidget):
         self.wohnort.setText(settings.text("profile.wohnort"))
         self.telefon.setText(settings.text("profile.telefon"))
         self.email.setText(settings.text("profile.email"))
+        gender_index = self.gender.findData(settings.text("profile.geschlecht"))
+        self.gender.setCurrentIndex(gender_index if gender_index >= 0 else 0)
 
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.ausbildung.setText(settings.text("profile.ausbildung"))
         merkmale = settings.capabilities()
         for key, box in self.merkmale_boxes.items():
+            box.blockSignals(True)
             box.setChecked(bool(merkmale.get(key)))
+            box.blockSignals(False)
+        self._sync_all_categories()
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
         self._load_languages(settings.languages())
@@ -1571,6 +1791,7 @@ class SettingsPage(QWidget):
         settings.set("profile.wohnort", self.wohnort.text().strip())
         settings.set("profile.telefon", self.telefon.text().strip())
         settings.set("profile.email", self.email.text().strip())
+        settings.set("profile.geschlecht", self.gender.currentData() or "")
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.ausbildung", self.ausbildung.text().strip())
         settings.set(

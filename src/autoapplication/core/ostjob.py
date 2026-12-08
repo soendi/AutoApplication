@@ -19,9 +19,11 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
+from . import geocode
 from .config import Settings
 from .models import Job
 from .text import (
+    CANTONS,
     contact_name,
     contact_person,
     emails,
@@ -57,6 +59,67 @@ HEADERS = {
 
 class OstjobError(RuntimeError):
     """Stellenabruf fehlgeschlagen - Meldung fuer die Oberflaeche."""
+
+
+# Ortsangaben der Portale tragen Zusaetze, die in der Spalte «Ort» nichts
+# verloren haben: «Vilters-Wang + 2 Standorte», «Region St. Gallen».
+_EXTRA_SITES = re.compile(
+    r"\s*(?:\+|,|/|und)?\s*\d+\s*(?:weitere[nr]?\s+)?"
+    r"(?:standorte?|filialen?|niederlassungen?|stellen)\b.*$",
+    re.IGNORECASE,
+)
+_PLACE_SUFFIX = re.compile(
+    r"\s*,?\s*(?:CH-)?\d{4}(?:\s*\([A-Za-z]{2}\))?\s*$"
+)
+_PLACE_SUFFIX_CANTON = re.compile(r"\s*\([A-Za-z]{2}\)\s*$")
+_REGION_PREFIX = re.compile(
+    r"^(?:region|kanton|bezirk|amt|gemeinde)\s+", re.IGNORECASE
+)
+# «Buchs SG» bleibt stehen: der Kantonszusatz unterscheidet Orte gleichen
+# Namens und ist Teil der Ortsangabe. Nur der Regionsname faellt weg.
+_CANTON_NAMES = {normalize(name) for name in CANTONS.values()}
+
+
+def clean_place(value: str | None) -> str:
+    """Ort ohne Zusaetze - hoechstens ein Ort, nie eine Region.
+
+    «Vilters-Wang + 2 Standorte» wird zu «Vilters-Wang», «Region St. Gallen»
+    zu leer: der Regionsname ist kein Ort, und geraten wird nichts. Steht der
+    Kanton in Klammern oder als Kuerzel am Ende («Wangen SZ»), faellt er weg.
+    """
+    text = " ".join(str(value or "").replace("\u00a0", " ").split())
+    if not text:
+        return ""
+    text = _EXTRA_SITES.sub("", text).strip(" ,-–+;/")
+    # «Balgach 9436 (SG)» nennt PLZ und Kanton; in der Spalte Ort steht nur
+    # der Ort.
+    text = _PLACE_SUFFIX.sub("", text).strip(" ,-–+;/")
+    text = _PLACE_SUFFIX_CANTON.sub("", text).strip(" ,-–+;/")
+    # «Region Bern» ist eine Gegend, «Bern» als Ortsangabe dagegen die Stadt.
+    # Nur der Regionsname faellt weg, nicht der gleichnamige Ort.
+    region = bool(_REGION_PREFIX.match(text))
+    text = _REGION_PREFIX.sub("", text).strip(" ,-–")
+    if not text or (region and normalize(text) in _CANTON_NAMES):
+        return ""
+    return text
+
+
+def clean_zip(value: str | None) -> str:
+    """Postleitzahl als vier Ziffern («CH-9436» wird zu «9436»)."""
+    digits = re.sub(r"\D", "", str(value or ""))
+    return digits[:4] if len(digits) >= 4 else ""
+
+
+def distance_limit_km(settings: Settings) -> float:
+    """Hoechste Entfernung fuer Stellen ohne Suchradius beim Portal.
+
+    Der Arbeitsweg ist die harte Grenze. Ist er nicht gesetzt, gilt der
+    Umkreis der Suche.
+    """
+    commute = settings.number("search.max_commute_km", 0)
+    if commute > 0:
+        return commute
+    return settings.number("search.radius_km", 0)
 
 
 @dataclass
@@ -249,8 +312,16 @@ def parse_vacancy(
         source_id=source_id,
         title=title,
         company=str(_pick(item, "companyName", "company_name") or company.get("name") or "").strip(),
-        city=str(_pick(item, "workplaceCity", "workplace_city") or company.get("city") or "").strip(),
-        zip=str(_pick(item, "workplaceZip", "workplace_zip") or company.get("zip") or "").strip(),
+        city=clean_place(
+            _pick(item, "workplaceCity", "workplace_city")
+            or company.get("city")
+            or ""
+        ),
+        zip=clean_zip(
+            _pick(item, "workplaceZip", "workplace_zip")
+            or company.get("zip")
+            or ""
+        ),
         street=_street(company, item),
         canton=canton,
         workload=format_workload(

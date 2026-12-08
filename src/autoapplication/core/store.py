@@ -188,6 +188,12 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+-- Stellen werden nach Status, Herkunft und Aufnahmedatum gefiltert (Liste,
+-- Uebersicht und Loeschen); diese Indizes halten die Abfragen schlank.
+CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
+CREATE INDEX IF NOT EXISTS idx_jobs_source ON jobs(source);
+CREATE INDEX IF NOT EXISTS idx_jobs_first_seen ON jobs(first_seen);
+CREATE INDEX IF NOT EXISTS idx_jobs_expired ON jobs(expired_at);
 """
 
 
@@ -473,6 +479,106 @@ class Store:
             template_id=template_id or "",
             keywords=json.dumps(keywords, ensure_ascii=False),
         )
+
+    @staticmethod
+    def _job_filter(
+        *,
+        source: str = "",
+        status: str = "",
+        start: str = "",
+        end: str = "",
+    ) -> tuple[list[str], list[Any]]:
+        """Bedingungen fuer die Auswahl in Einstellungen > Datenbank.
+
+        ``start`` und ``end`` sind ISO-Daten und grenzen das Aufnahmedatum
+        (``first_seen``) ein - also wann die Stelle eingelesen wurde, nicht
+        wann sie erschienen ist. Leere Angaben filtern nicht.
+        """
+        conditions: list[str] = []
+        values: list[Any] = []
+        if source:
+            conditions.append("source = ?")
+            values.append(source)
+        if status:
+            conditions.append("status = ?")
+            values.append(status)
+        if start:
+            conditions.append("substr(first_seen, 1, 10) >= ?")
+            values.append(start[:10])
+        if end:
+            conditions.append("substr(first_seen, 1, 10) <= ?")
+            values.append(end[:10])
+        return conditions, values
+
+    def count_jobs(
+        self,
+        *,
+        source: str = "",
+        status: str = "",
+        start: str = "",
+        end: str = "",
+    ) -> int:
+        """Wie viele Stellen ein Loeschfilter treffen wuerde."""
+        conditions, values = self._job_filter(
+            source=source, status=status, start=start, end=end
+        )
+        query = "SELECT COUNT(*) AS total FROM jobs"
+        if conditions:
+            query += " WHERE " + " AND ".join(conditions)
+        with self._db() as db:
+            row = db.execute(query, values).fetchone()
+        return int((row["total"] if row else 0) or 0)
+
+    def delete_jobs(
+        self,
+        *,
+        source: str = "",
+        status: str = "",
+        start: str = "",
+        end: str = "",
+    ) -> int:
+        """Stellen nach Filter endgueltig entfernen.
+
+        Zugehoerige Bewerbungen samt Antworten und Terminen verschwinden mit:
+        Eine Bewerbung ohne Stelle waere im Programm nicht mehr bedienbar.
+        Das Protokoll (``events``) bleibt als Nachweis erhalten. Rueckgabe:
+        Anzahl der geloeschten Stellen.
+        """
+        conditions, values = self._job_filter(
+            source=source, status=status, start=start, end=end
+        )
+        where = (" WHERE " + " AND ".join(conditions)) if conditions else ""
+        with self._db() as db:
+            rows = db.execute(
+                "SELECT id FROM jobs" + where, values
+            ).fetchall()
+            job_ids = [str(row["id"]) for row in rows]
+            if not job_ids:
+                return 0
+            marks = ", ".join("?" for _ in job_ids)
+            app_rows = db.execute(
+                f"SELECT id FROM applications WHERE job_id IN ({marks})",
+                job_ids,
+            ).fetchall()
+            app_ids = [int(row["id"]) for row in app_rows]
+            if app_ids:
+                app_marks = ", ".join("?" for _ in app_ids)
+                db.execute(
+                    f"DELETE FROM replies WHERE application_id IN ({app_marks})",
+                    app_ids,
+                )
+                db.execute(
+                    f"DELETE FROM appointments WHERE application_id IN ({app_marks})",
+                    app_ids,
+                )
+                db.execute(
+                    f"DELETE FROM applications WHERE id IN ({app_marks})", app_ids
+                )
+            db.execute(
+                f"DELETE FROM appointments WHERE job_id IN ({marks})", job_ids
+            )
+            db.execute(f"DELETE FROM jobs WHERE id IN ({marks})", job_ids)
+        return len(job_ids)
 
     def get_job(self, job_id: str) -> dict[str, Any] | None:
         with self._db() as db:

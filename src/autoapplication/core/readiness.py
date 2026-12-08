@@ -66,6 +66,8 @@ CAPABILITIES: tuple[tuple[str, str], ...] = (
     ("arbeitsbewilligung", "Arbeitsbewilligung CH"),
     ("schicht", "Bereitschaft zur Schichtarbeit"),
     ("wochenende", "Wochenendarbeit"),
+    ("pikettdienst", "Bereitschaft zum Pikettdienst"),
+    ("adr", "ADR-Schein"),
 )
 CAPABILITY_LABELS = dict(CAPABILITIES)
 
@@ -245,7 +247,17 @@ _CAPABILITY_HINTS = {
     "staplerschein": ("staplerschein", "staplerausweis", "gabelstapler"),
     "schicht": ("schicht",),
     "wochenende": ("wochenendarbeit", "wochenende", "samstagsarbeit"),
+    "pikettdienst": ("pikett",),
+    "adr": ("adr-schein", "adr schein", "adr-bescheinigung", "adr", "gefahrgut"),
 }
+# Pikettdienst und ADR-Schein aus der Anzeige lesen.
+_ONCALL = re.compile(
+    r"\bpikett(?:dienst|bereitschaft|einsatz|pikett)?\b"
+)
+_ADR = re.compile(
+    r"\badr(?:[-\s](?:schein|bescheinigung|ausweis|schulung))?\b"
+    r"(?![-\s]?(?:konvention|übereinkommen|uebereinkommen|abkommen))"
+)
 _YEARS = re.compile(
     r"\b(?:mindestens\s+)?(\d{1,2})\s*(?:\+)?\s*jahre?n?\s+"
     r"(?:berufs)?erfahrung(?:\s+(?:in|mit)\s+"
@@ -448,6 +460,16 @@ def requirements(job: dict[str, Any]) -> list[Requirement]:
                     detail="schicht",
                 )
             )
+        if _ONCALL.search(folded):
+            add(
+                Requirement(
+                    kind="pikett",
+                    label="Bereitschaft zum Pikettdienst",
+                    detail="pikettdienst",
+                )
+            )
+        if _ADR.search(folded):
+            add(Requirement(kind="adr", label="ADR-Schein", detail="adr"))
         if _REGION.search(folded):
             add(Requirement(kind="wohnsitz", label="Wohnsitz in der Region"))
         for match in _YEARS.finditer(folded):
@@ -732,7 +754,14 @@ def check_readiness(
             status, reason = _licence_status(
                 requirement.detail or "B", evidence, licences, caps
             )
-        elif requirement.kind in {"schicht", "auto", "stapler", "wochenende"}:
+        elif requirement.kind in {
+            "schicht",
+            "auto",
+            "stapler",
+            "wochenende",
+            "pikett",
+            "adr",
+        }:
             status, reason = _capability_status(requirement, evidence, caps)
         elif requirement.kind == "bewilligung":
             status, reason = _permit_status(evidence, licences, caps)

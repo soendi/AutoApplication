@@ -25,16 +25,40 @@ def test_name_near_email_reads_the_surroundings() -> None:
 
 
 def test_name_near_email_reads_the_address_itself() -> None:
-    # «Mueller» ist die Schreibweise, die in der BFS-Liste steht.
-    assert name_near_email("Kontakt", "steven.mueller@firma.ch") == "Herr Mueller"
-    assert name_near_email("Kontakt", "annina.sulser@firma.ch") == "Frau Sulser"
+    # Die Adresse nennt Vor- und Nachnamen; «Mueller» ist die Schreibweise
+    # aus der BFS-Liste.
+    assert (
+        name_near_email("Kontakt", "steven.mueller@firma.ch")
+        == "Herr Steven Mueller"
+    )
+    assert (
+        name_near_email("Kontakt", "annina.sulser@firma.ch")
+        == "Frau Annina Sulser"
+    )
+    # Auch ein Nachname ausserhalb der Liste zaehlt: die Adresse nennt ihn.
+    assert (
+        name_near_email("Kontakt", "romina.kwandt@hexagon.com")
+        == "Frau Romina Kwandt"
+    )
 
 
 def test_name_near_email_ignores_generic_addresses() -> None:
     assert name_near_email("Kontakt", "info@firma.ch") == ""
     assert name_near_email("Kontakt", "hr@firma.ch") == ""
     assert name_near_email("Kontakt", "") == ""
+    # Unklarer Vorname: keine geratene Anrede.
     assert name_near_email("Kontakt", "andrea.meier@firma.ch") == ""
+    assert name_near_email("Kontakt", "bewerbung.personal@firma.ch") == ""
+
+
+def test_person_from_email_reads_name_and_gender() -> None:
+    from autoapplication.core.text import person_from_email
+
+    assert person_from_email("romina.kwandt@hexagon.com") == "Frau Romina Kwandt"
+    assert person_from_email("max.muster@firma.ch") == "Herr Max Muster"
+    # Kürzel statt Vorname: nur der Nachname, ohne Anrede.
+    assert person_from_email("r.kwandt@firma.ch") == "Kwandt"
+    assert person_from_email("info@firma.ch") == ""
 
 
 def test_name_near_email_rejects_names_from_another_sentence() -> None:

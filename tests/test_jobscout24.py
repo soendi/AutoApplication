@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import json
 import urllib.error
+import urllib.parse
 from datetime import date, datetime
 
 import pytest
@@ -367,3 +369,186 @@ def test_client_builds_allowed_urls() -> None:
         assert "employment_grade" not in url
         assert "page_size" not in url
         assert "publication_date" not in url
+
+
+# ----------------------------------------------------------------------
+# Reichweite, PLZ und Ort
+# ----------------------------------------------------------------------
+def geo_fetch(places: dict[str, str], coordinates: dict[str, tuple[float, float]]):
+    """Ersetzt den Abruf beim Geoportal."""
+
+    def fetch(url: str, timeout: float = 10.0) -> bytes:
+        query = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        text = query.get("searchText", [""])[0]
+        origins = query.get("origins", [""])[0]
+        results = []
+        if origins == "address":
+            results = [
+                {
+                    "weight": 100,
+                    "attrs": {"label": "Bahnhofstrasse 1 8887 Mels"},
+                }
+            ]
+        elif text.isdigit() and len(text) == 4:
+            place = places.get(text, "")
+            if place:
+                results = [
+                    {"weight": 100, "attrs": {"label": f"{text} - {place}"}}
+                ]
+        else:
+            for code, place in places.items():
+                if text.startswith(code) and place in coordinates:
+                    latitude, longitude = coordinates[place]
+                    results = [
+                        {
+                            "weight": 100,
+                            "attrs": {
+                                "label": f"{code} {place}",
+                                "lat": latitude,
+                                "lon": longitude,
+                            },
+                        }
+                    ]
+                    break
+        return json.dumps({"results": results}).encode("utf-8")
+
+    return fetch
+
+
+class FakePlaces:
+    """Ortsauskunft ohne Netz - wie PlaceLookup, nur mit festen Werten."""
+
+    def __init__(
+        self,
+        places: dict[str, str] | None = None,
+        coordinates: dict[str, tuple[float, float]] | None = None,
+    ) -> None:
+        self.places = places or {}
+        self.coordinates_by_city = coordinates or {}
+
+    def place(self, zip_code: str) -> str:
+        return self.places.get(zip_code, "")
+
+    def coordinates(self, zip_code: str, city: str):
+        return self.coordinates_by_city.get(city)
+
+    def align(self, zip_code, city, street="", verify=False):
+        code = zip_code.strip()
+        place = city.strip()
+        if not code:
+            return "", place
+        if not place:
+            return code, self.places.get(code, "")
+        return code, place
+
+
+def test_lookup_fills_the_place_from_the_postal_code() -> None:
+    lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"3123": "Belp"}, {}))
+    assert lookup.align("3123", "") == ("3123", "Belp")
+
+
+def test_lookup_drops_a_postal_code_of_another_place() -> None:
+    # 3123 gehört zu Belp, nicht zu Mels: «3123 Mels» entsteht nicht.
+    lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"3123": "Belp"}, {}))
+    assert lookup.align("3123", "Mels") == ("", "Mels")
+
+
+def test_lookup_uses_the_postal_code_of_the_advertised_place() -> None:
+    lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"3123": "Belp"}, {}))
+    assert lookup.align("3123", "Mels", "Bahnhofstrasse 1") == ("8887", "Mels")
+
+
+def test_lookup_keeps_matching_zip_and_place() -> None:
+    lookup = jobscout24.PlaceLookup(fetch=geo_fetch({"9500": "Wil"}, {}))
+    assert lookup.align("9500", "Wil") == ("9500", "Wil")
+
+
+def test_lookup_reads_coordinates_of_a_postal_code() -> None:
+    lookup = jobscout24.PlaceLookup(
+        fetch=geo_fetch({"9436": "Balgach"}, {"Balgach": (47.4, 9.58)})
+    )
+    assert lookup.coordinates("9436", "Balgach") == (47.4, 9.58)
+
+
+def test_search_drops_jobs_outside_the_commute(tmp_path) -> None:
+    fake = FakeClient()
+    places = FakePlaces(
+        coordinates={"Wangen": (47.18, 8.81), "St. Gallen": (47.42, 9.37)}
+    )
+    config = settings(
+        tmp_path, **{"search.jobscout24_details": 0, "search.max_commute_km": 30}
+    )
+    jobs = search_jobs(
+        config,
+        client=fake,
+        now=datetime(2026, 12, 8, 9, 0),
+        home=(47.4, 9.58),
+        lookup=places,
+    )
+    # Wangen SZ liegt rund 60 km entfernt, St. Gallen rund 16 km.
+    assert [job.city for job in jobs] == ["St. Gallen"]
+    assert jobs[0].distance_km is not None
+
+
+def test_search_keeps_jobs_without_a_distance(tmp_path) -> None:
+    fake = FakeClient()
+    config = settings(
+        tmp_path, **{"search.jobscout24_details": 0, "search.max_commute_km": 30}
+    )
+    jobs = search_jobs(
+        config,
+        client=fake,
+        now=datetime(2026, 12, 8, 9, 0),
+        home=(47.4, 9.58),
+        lookup=FakePlaces(),
+    )
+    # Ohne ermittelbare Entfernung wird nichts stillschweigend verworfen.
+    assert len(jobs) == 2
+    assert all(job.distance_km is None for job in jobs)
+
+
+def test_search_takes_the_city_from_the_postal_code_not_from_the_card(tmp_path) -> None:
+    detail = DETAIL.replace(
+        '"postalCode": "9500",\n                 "addressLocality": "Wil"',
+        '"postalCode": "9500"',
+    )
+    fake = FakeClient(detail=detail)
+    places = FakePlaces(places={"9500": "Wil"})
+    jobs = search_jobs(
+        settings(tmp_path),
+        client=fake,
+        now=datetime(2026, 12, 8, 9, 0),
+        lookup=places,
+    )
+    # Die Karte nennt «Wangen» bzw. «St. Gallen»; die Detailseite hat nur die
+    # PLZ. Der Ort kommt aus der PLZ, nicht aus der anderen Quelle.
+    assert [job.city for job in jobs] == ["Wil", "Wil"]
+    assert [job.zip for job in jobs] == ["9500", "9500"]
+
+
+def test_card_place_with_sites_is_cleaned() -> None:
+    page = card(
+        FIRST,
+        "Lagermitarbeiter",
+        "Muster AG",
+        "Vilters-Wang + 2 Standorte",
+        "Für unser Lager.",
+        "100%",
+        "Heute",
+    )
+    jobs = parse_results(page, date(2026, 12, 8))
+    assert jobs[0].city == "Vilters-Wang"
+
+
+def test_card_place_that_is_only_a_region_stays_empty() -> None:
+    page = card(
+        FIRST,
+        "Lagermitarbeiter",
+        "Muster AG",
+        "Region St. Gallen",
+        "Für unser Lager.",
+        "100%",
+        "Heute",
+    )
+    jobs = parse_results(page, date(2026, 12, 8))
+    assert jobs[0].city == ""

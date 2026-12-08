@@ -12,6 +12,9 @@ from autoapplication.core.ostjob import (
     PlaceOption,
     SearchQuery,
     build_url,
+    clean_place,
+    clean_zip,
+    distance_limit_km,
     job_matches,
     parse_vacancy,
     search_jobs,
@@ -315,3 +318,48 @@ def test_client_reports_a_vacancy_that_is_gone() -> None:
         assert "nicht mehr vorhanden" in str(exc)
     else:  # pragma: no cover - Fehler waere ein Fehlschlag
         raise AssertionError("OstjobError erwartet")
+
+
+# ----------------------------------------------------------------------
+# Ortsangaben
+# ----------------------------------------------------------------------
+def test_clean_place_removes_site_count_and_region() -> None:
+    assert clean_place("Vilters-Wang + 2 Standorte") == "Vilters-Wang"
+    assert clean_place("Region St. Gallen") == ""
+    assert clean_place("Kanton Bern") == ""
+    # Der Ort darf heissen wie der Kanton, und der Kantonszusatz bleibt:
+    # «Buchs SG» und «Buchs ZH» sind verschiedene Orte.
+    assert clean_place("St. Gallen") == "St. Gallen"
+    assert clean_place("Bern") == "Bern"
+    assert clean_place("Buchs SG") == "Buchs SG"
+    assert clean_place("   ") == ""
+
+
+def test_clean_zip_reads_four_digits() -> None:
+    assert clean_zip("9436") == "9436"
+    assert clean_zip("CH-9436") == "9436"
+    assert clean_zip(" 9500 ") == "9500"
+    assert clean_zip("") == ""
+
+
+def test_distance_limit_prefers_the_commute(tmp_path) -> None:
+    config = Settings(tmp_path / "einstellungen.json")
+    config.set("search.max_commute_km", 45)
+    config.set("search.radius_km", 25)
+    assert distance_limit_km(config) == 45
+    config.set("search.max_commute_km", 0)
+    assert distance_limit_km(config) == 25
+
+
+def test_vacancy_city_is_cleaned() -> None:
+    item = dict(ITEM)
+    item["workplaceCity"] = "Vilters-Wang + 2 Standorte"
+    job = parse_vacancy(item)
+    assert job.city == "Vilters-Wang"
+
+
+def test_vacancy_in_a_region_has_no_city() -> None:
+    item = dict(ITEM)
+    item["workplaceCity"] = "Region St. Gallen"
+    job = parse_vacancy(item)
+    assert job.city == ""

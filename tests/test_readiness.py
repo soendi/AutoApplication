@@ -316,6 +316,49 @@ def test_higher_licence_includes_the_lower_one() -> None:
     assert "CE" in finding.reason
 
 
+def test_adr_schein_is_recognised_and_needs_the_capability() -> None:
+    job = {"title": "Chauffeur", "description": "ADR-Schein erforderlich."}
+    assert any(item.kind == "adr" for item in requirements(job))
+    ohne = check_readiness(job, _profile(ausweise=""), capabilities={})
+    assert ohne.findings[0].status == UNKLAR
+    mit = check_readiness(
+        job, _profile(ausweise=""), capabilities={"adr": True}
+    )
+    assert mit.findings[0].status == ERFUELLT
+
+
+def test_pikett_duty_is_recognised_as_its_own_capability() -> None:
+    job = {
+        "title": "Techniker",
+        "description": "Bereitschaft zum Pikettdienst wird vorausgesetzt.",
+    }
+    assert any(item.kind == "pikett" for item in requirements(job))
+    ohne = check_readiness(job, _profile(), capabilities={})
+    assert ohne.findings[0].status == UNKLAR
+    mit = check_readiness(
+        job, _profile(), capabilities={"pikettdienst": True}
+    )
+    assert mit.findings[0].status == ERFUELLT
+
+
+def test_a_werdegang_task_is_a_proof_for_experience() -> None:
+    """Die Kernaufgaben der früheren Stellen belegen die Erfahrung."""
+    job = {
+        "title": "Disponent",
+        "description": "Erfahrung mit Disposition erforderlich.",
+    }
+    readiness = check_readiness(
+        job,
+        _profile(
+            werdegang=(
+                "2014–2026: Speditionssachbearbeiter, Escatec – "
+                "Zoll und Disposition"
+            )
+        ),
+    )
+    assert readiness.findings[0].status == ERFUELLT
+
+
 def test_no_requirements_is_reif() -> None:
     job = {"title": "Sachbearbeiter", "description": "Wir suchen Verstärkung."}
     readiness = check_readiness(job, _profile())

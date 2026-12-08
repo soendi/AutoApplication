@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import embed, jobscout24, ocr, pdf, register
+from .brokers import looks_like_broker
 from .appointments import extract_next_steps
 from .ai import (
     ABSAGE,
@@ -158,6 +159,86 @@ _STREET_RE = re.compile(
     r"\b([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40}?"
     r"(?:strasse|str\.|weg|platz|gasse|allee|ring|hof|rain)\s*\d+\s*[a-zA-Z]?)\b"
 )
+# Geschlechtsangaben in Klammern: «(m/w/d)», «(w/m/d)», «(gn)».
+_TITLE_GENDER = re.compile(
+    r"\s*[(\[]\s*(?:m|w|f|d|gn\*?|div|m\s*/\s*w|w\s*/\s*m|m/w/d|w/m/d)"
+    r"[^)\]]*[)\]]",
+    re.IGNORECASE,
+)
+# Pensum am Ende des Titels: «Exportleiter/in Seefracht 100%».
+_TITLE_WORKLOAD = re.compile(
+    r"[\s,(–\-]*\b(?:\d{1,3}\s*[-–]\s*)?\d{1,3}\s*%(?!\d)\s*\)?"
+)
+# Weibliche Form zuerst: «Verkäuferin/Verkäufer».
+_TITLE_FEMALE_PAIR = re.compile(
+    r"\b([A-ZÄÖÜ][\wäöüß-]*?in)/([A-ZÄÖÜ][\wäöüß-]+)\b"
+)
+# Männliche Form zuerst: «Exportleiter/in», «Projektleiter/innen».
+_TITLE_PAIR = re.compile(
+    r"\b([A-ZÄÖÜ][\wäöüß-]*?)/(in|innen|m|w|f)\b"
+)
+_TITLE_COLON = re.compile(r"\b([A-ZÄÖÜ][\wäöüß-]*?)(?::in|\*in|\(in\))")
+
+
+def _gender_key(value: str) -> str:
+    """Einstellung «Geschlecht» als «m» oder «f»; leer, wenn unklar."""
+    text = (value or "").strip().lower()
+    if text in {"f", "frau", "weiblich", "female"}:
+        return "f"
+    if text in {"m", "herr", "männlich", "maennlich", "male"}:
+        return "m"
+    return ""
+
+
+def _male_form(word: str) -> str:
+    return word[:-2] if word.lower().endswith("in") else word
+
+
+def _female_form(word: str) -> str:
+    return _male_form(word) + "in"
+
+
+def salutation_title(title: str, gender: str = "") -> str:
+    """Jobtitel kurz und in der gewählten Anredeform für Mail und Brief.
+
+    «Exportleiter/in Seefracht 100%» wird zu «Exportleiter Seefracht» oder
+    «Exportleiterin Seefracht», je nach Einstellung unter Persönliches →
+    Geschlecht. Pensum, «(m/w/d)» und die Schreibweise beider Geschlechter
+    fallen weg; der volle Titel bleibt in der Stellenliste gespeichert.
+    """
+    value = " ".join(str(title or "").split())
+    if not value:
+        return ""
+    key = _gender_key(gender)
+    value = _TITLE_GENDER.sub(" ", value)
+    value = _TITLE_WORKLOAD.sub(" ", value)
+    value = _TITLE_FEMALE_PAIR.sub(
+        lambda match: (
+            match.group(1) if key == "f"
+            else match.group(2) if key == "m"
+            else match.group(0)
+        ),
+        value,
+    )
+    value = _TITLE_PAIR.sub(
+        lambda match: (
+            _female_form(match.group(1)) if key == "f"
+            else _male_form(match.group(1)) if key == "m"
+            else match.group(0)
+        ),
+        value,
+    )
+    value = _TITLE_COLON.sub(
+        lambda match: (
+            match.group(1) + ("in" if key == "f" else "")
+            if key
+            else match.group(0)
+        ),
+        value,
+    )
+    return re.sub(r"\s+", " ", value).strip(" ,;:-–/")
+
+
 def _ss(value: str) -> str:
     """Immer «ss» statt «ß» - auch in Texten, die eine KI liefert."""
     return str(value).replace("ß", "ss").replace("ẞ", "SS")
@@ -1728,6 +1809,15 @@ class Pipeline:
         # Was die Firma macht, von ihrer Website - fuer das Anschreiben; die
         # kurze Mail nennt die Firma nicht.
         company_info = self._company_research(job)
+        # Für Mail und Anschreiben zählt der kurze Titel in der gewählten
+        # Anredeform; die Stellenliste behält den vollen Titel.
+        short_title = salutation_title(
+            digest.title or job.title,
+            self.settings.text("profile.geschlecht"),
+        )
+        if short_title:
+            digest = replace(digest, title=short_title)
+            job = replace(job, title=short_title)
         template_subject, template_body = render_mail(
             template,
             profile,
@@ -1906,10 +1996,31 @@ class Pipeline:
         legal = str(data.get("company") or "").strip()
         if legal and normalize(legal) != normalize(job.company):
             changes["company"] = legal
-        for field in ("city", "zip", "street", "canton"):
+        for field in ("street", "canton"):
             value = str(data.get(field) or "").strip()
             if value and not getattr(job, field):
                 changes[field] = value
+        # Ort und PLZ gehören zusammen, und der Registereintrag nennt den
+        # Hauptsitz – nicht den Arbeitsort der Anzeige. Deshalb wird das Paar
+        # nur ergänzt, wenn die Anzeige beides nicht nennt; sonst bliebe etwa
+        # «3123» (Belp) mit «Mels» stehen. Ein einzelner Wert wird nur dann
+        # aus dem Register geholt, wenn er zur vorhandenen Angabe passt.
+        city = str(data.get("city") or "").strip()
+        zip_code = str(data.get("zip") or "").strip()
+        if city and zip_code and not job.city and not job.zip:
+            changes["city"] = city
+            changes["zip"] = zip_code
+        elif city and not job.city and job.zip and zip_code == job.zip:
+            # Dieselbe PLZ: der Ort gehört zweifelsfrei dazu.
+            changes["city"] = city
+        elif (
+            zip_code
+            and not job.zip
+            and job.city
+            and normalize(job.city) == normalize(city)
+        ):
+            # Derselbe Ort: die PLZ des Registers passt dazu.
+            changes["zip"] = zip_code
         info = {
             "uid": data.get("uid") or "",
             "legal_seat": data.get("city") or "",
@@ -2024,6 +2135,37 @@ class Pipeline:
         return any(
             normalize(broker) == name for broker in self.settings.job_brokers()
         )
+
+    def new_broker_candidates(self, since_iso: str = "") -> list[str]:
+        """Firmen des Laufs, die wie Jobvermittler aussehen.
+
+        Aufgelistet werden nur Firmen, die noch nicht in der Liste
+        «Jobvermittler» stehen; die Oberfläche lässt sie nach dem Lauf
+        anhaken und in einem Zug eintragen. Reine Lesemethode.
+        """
+        known = [normalize(name) for name in self.settings.job_brokers()]
+
+        def already_known(company: str) -> bool:
+            """Auch «Randstad» deckt «Randstad Schweiz AG» ab."""
+            return any(
+                name and (name == company or name in company or company in name)
+                for name in known
+            )
+
+        found: list[str] = []
+        seen: set[str] = set()
+        for row in self.store.list_jobs(limit=100_000):
+            if since_iso and str(row.get("first_seen") or "") < since_iso:
+                continue
+            company = " ".join(str(row.get("company") or "").split())
+            key = normalize(company)
+            if not company or key in seen or already_known(key):
+                continue
+            if not looks_like_broker(company):
+                continue
+            seen.add(key)
+            found.append(company)
+        return sorted(found, key=str.casefold)
 
     def _company_research(self, job: Job) -> str:
         """Firmenwebsite lesen und als Auszug fuer die KI liefern.
@@ -3634,7 +3776,9 @@ __all__ = [
     "follow_up_due",
     "follow_up_in_days",
     "hourly_due",
+    "looks_like_broker",
     "next_hour_at",
     "next_run_at",
     "reply_summary",
+    "salutation_title",
 ]

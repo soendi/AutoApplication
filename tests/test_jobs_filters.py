@@ -9,9 +9,13 @@ try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
 
     from autoapplication.ui.jobs import (
         COLUMNS,
+        FILTER_DELAY_MS,
+        MIN_FILTER_CHARS,
         STATUS_LABELS,
         JobsPage,
+        _sort_value,
         passende_jobs,
+        source_label,
     )
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
@@ -307,3 +311,126 @@ def test_context_menu_offers_undo_only_for_ignored_jobs(app, tmp_path) -> None:
     menu, _fetch, undo = page.context_menu(jobs[1])
     assert "Nicht mehr ignorieren" not in [action.text() for action in menu.actions()]
     assert undo is None
+
+
+# --------------------------------------------------------------------------
+# Quelle, Filter-Pause und neue Jobvermittler
+
+def test_source_column_names_the_portal(app, tmp_path) -> None:
+    jobs = [_job("ostjob", "passend"), _job("jsc", "passend")]
+    jobs[0]["source"] = "ostjob"
+    jobs[1]["source"] = "jobscout24"
+    page = JobsPage(_Window(jobs, tmp_path / "vorlagen.json"))
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+
+    column = COLUMNS.index("Quelle")
+    shown = {
+        page.table.item(row, column).text()
+        for row in range(page.table.rowCount())
+    }
+    assert shown == {"ostjob.ch", "JobScout24"}
+    # Sortierwert folgt dem sichtbaren Text.
+    item = (jobs[1], [], [], None)
+    assert _sort_value(item, column, {}) == "jobscout24"
+    assert source_label({"source": ""}) == ""
+    assert source_label({"source": "jobscout24"}) == "JobScout24"
+
+
+def test_search_waits_for_three_characters(app, tmp_path) -> None:
+    page = JobsPage(_Window([_job("a", "passend")], tmp_path / "vorlagen.json"))
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+    assert MIN_FILTER_CHARS == 3
+    assert FILTER_DELAY_MS == 500
+
+    page.search.setText("e")
+    # Unter drei Zeichen wird weder gefiltert noch eine Abfrage gestartet.
+    assert page._filter_text == ""
+    assert not page._filter_timer.isActive()
+    page.search.setText("es")
+    assert page._filter_text == ""
+    assert not page._filter_timer.isActive()
+
+    page.search.setText("esc")
+    assert page._filter_timer.isActive()
+    page._apply_filter()
+    assert page._filter_text == "esc"
+
+
+def test_search_clears_when_text_gets_short_again(app, tmp_path) -> None:
+    window = _Window(
+        [_job("a", "passend", text="Escatec Zoll")], tmp_path / "vorlagen.json"
+    )
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.search.setText("escatec")
+    page._apply_filter()
+    assert page._filter_text == "escatec"
+    page.search.setText("es")
+    assert page._filter_text == ""
+
+
+class _RecordingSettings(_Settings):
+    def __init__(self) -> None:
+        self.values: dict[str, object] = {}
+
+    def job_brokers(self) -> list[str]:
+        return list(self.values.get("search.job_brokers", []) or [])
+
+    def set(self, key, value) -> None:
+        self.values[key] = value
+
+
+def test_offer_new_brokers_adds_only_chosen_unknown(app, tmp_path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog
+
+    from autoapplication.ui import jobs as jobs_module
+
+    window = _Window([_job("a", "passend")], tmp_path / "vorlagen.json")
+    window.settings = _RecordingSettings()
+    window.settings.values["search.job_brokers"] = ["Adecco AG"]
+    offered: list[list[str]] = []
+
+    class FakeDialog:
+        def __init__(self, parent, candidates) -> None:
+            offered.append(list(candidates))
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def selected(self):
+            return ["Randstad AG"]
+
+    monkeypatch.setattr(jobs_module, "BrokerCandidatesDialog", FakeDialog)
+    page = JobsPage(window)
+    added = page.offer_new_brokers(["Adecco AG", "Randstad AG", "randstad ag"])
+
+    assert added == 1
+    # Nur der unbekannte Vermittler wird angeboten, doppelt Geschriebenes nicht.
+    assert offered == [["Randstad AG"]]
+    assert window.settings.values["search.job_brokers"] == ["Adecco AG", "Randstad AG"]
+
+
+def test_offer_new_brokers_without_candidates_shows_nothing(app, tmp_path) -> None:
+    page = JobsPage(_Window([_job("a", "passend")], tmp_path / "vorlagen.json"))
+    assert page.offer_new_brokers([]) == 0
+    assert page.offer_new_brokers(None) == 0
+
+
+def test_broker_heuristic_recognises_agencies() -> None:
+    from autoapplication.core.brokers import broker_candidates, looks_like_broker
+
+    assert looks_like_broker("Randstad AG")
+    assert looks_like_broker("Bühler Personal AG")
+    assert looks_like_broker("Personalverleih Sonnenschein")
+    assert looks_like_broker("Jobvermittlung Zürich")
+    assert not looks_like_broker("Hexagon Manufacturing Intelligence")
+    assert not looks_like_broker("Personalrestaurant Krone")
+    assert not looks_like_broker("")
+
+    found = broker_candidates(
+        ["Randstad AG", "Hexagon", "randstad ag", "Adecco", "ManpowerGroup"],
+        known=["Adecco"],
+    )
+    assert found == ["Randstad AG", "ManpowerGroup"]

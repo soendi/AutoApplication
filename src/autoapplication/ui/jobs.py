@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
     QComboBox,
+    QDialog,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -37,6 +38,7 @@ from ..core.readiness import check_readiness, readiness_badge
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import choose_template, load_templates, score_template
 from ..core.text import format_date, normalize
+from .dialogs import BrokerCandidatesDialog
 
 STATUS_LABELS = {
     "neu": "Neu",
@@ -122,6 +124,11 @@ def passende_jobs(
             found.append(job)
     return found
 
+# Ab dieser Laenge filtert das Suchfeld; darunter waere fast jede Zeile ein
+# Treffer und die Liste wuerde bei jedem Tastendruck neu aufgebaut.
+MIN_FILTER_CHARS = 3
+FILTER_DELAY_MS = 500
+
 COLUMNS = (
     "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
@@ -141,6 +148,7 @@ COLUMNS = (
     "Reife",
     "Register",
     "Briefvorlage",
+    "Quelle",  # ostjob.ch oder JobScout24
 )
 
 CHECK_COLUMN = 0
@@ -176,6 +184,7 @@ DEFAULT_WIDTHS = {
     "Titel": 210,
     "Pensum": 70,
     "Firma": 160,
+    "Quelle": 95,
     "Adresse": 160,
     "PLZ": 55,
     "Ort": 100,
@@ -189,6 +198,19 @@ DEFAULT_WIDTHS = {
     "Register": 85,
     "Briefvorlage": 170,
 }
+
+
+SOURCE_LABELS = {"ostjob": "ostjob.ch", "jobscout24": "JobScout24"}
+
+
+def source_label(job: dict[str, Any] | Job) -> str:
+    """Die Stellequelle in der Schreibweise der Oberfläche."""
+    key = str(
+        job.get("source") if isinstance(job, dict) else getattr(job, "source", "")
+    ).strip().lower()
+    if not key:
+        return ""
+    return SOURCE_LABELS.get(key, key.title())
 
 
 def briefvorlage_detail(
@@ -304,6 +326,8 @@ def _sort_value(
         return str(job.get("workload") or "").casefold()
     if header == "Firma":
         return str(job.get("company") or "").casefold()
+    if header == "Quelle":
+        return source_label(job).casefold()
     if header == "Adresse":
         return str(job.get("street") or "").casefold()
     if header == "PLZ":
@@ -363,9 +387,22 @@ class JobsPage(QWidget):
         filters.setSpacing(8)
         self.search = QLineEdit()
         self.search.setPlaceholderText(
-            "In Titel, Firma, Ort, Adresse, PLZ oder Stichworten suchen …"
+            "Ab 3 Zeichen in Titel, Firma, Ort, Adresse, PLZ oder Stichworten "
+            "suchen …"
         )
-        self.search.textChanged.connect(self.refresh)
+        self.search.setToolTip(
+            "Gesucht wird ab drei Zeichen, eine halbe Sekunde nach der letzten "
+            "Eingabe – so wird beim Tippen nicht für jeden Buchstaben neu "
+            "gefiltert."
+        )
+        # Erst nach der Pause filtern; die angewandte Suche steht in
+        # _filter_text, damit ein Tastendruck ohne Wirkung nichts nachlädt.
+        self._filter_text = ""
+        self._filter_timer = QTimer(self)
+        self._filter_timer.setSingleShot(True)
+        self._filter_timer.setInterval(FILTER_DELAY_MS)
+        self._filter_timer.timeout.connect(self._apply_filter)
+        self.search.textChanged.connect(self._filter_changed)
         self.status = QComboBox()
         self.status.addItem("Alle", "")
         for key, label in STATUS_LABELS.items():
@@ -454,6 +491,9 @@ class JobsPage(QWidget):
         self.table.horizontalHeaderItem(HIT_COLUMN).setToolTip(
             "Treffer in Prozent. Grün ist der höchste Wert der Liste, "
             "rot der tiefste."
+        )
+        self.table.horizontalHeaderItem(COLUMNS.index("Quelle")).setToolTip(
+            "Woher die Anzeige stammt: ostjob.ch oder JobScout24."
         )
         self.table.horizontalHeaderItem(COLUMNS.index("Register")).setToolTip(
             "Handelsregister: Quelle des Abgleichs (LINDAS oder Zefix).\n"
@@ -639,7 +679,31 @@ class JobsPage(QWidget):
         if index >= 0:
             self.status.setItemText(index, f"Passend ({threshold}%+)")
 
+    def _filter_changed(self, text: str) -> None:
+        """Beim Tippen warten; unter drei Zeichen gar nicht filtern."""
+        if len((text or "").strip()) < MIN_FILTER_CHARS:
+            self._filter_timer.stop()
+            if self._filter_text:
+                # Aus dem gefilterten Zustand zurück zur vollen Liste.
+                self._filter_text = ""
+                self.refresh()
+            return
+        self._filter_timer.start()
+
+    def _apply_filter(self) -> None:
+        """Den Suchtext nach der Pause anwenden - einmal, nicht je Zeichen."""
+        text = self.search.text().strip()
+        if len(text) < MIN_FILTER_CHARS or text == self._filter_text:
+            return
+        self._filter_text = text
+        self.refresh()
+
     def refresh(self) -> None:
+        # Ein ausdrücklicher Neuaufbau (Statuswechsel, Knopf) übernimmt den
+        # stehenden Suchtext sofort; das Tippen allein wartet auf die Pause.
+        typed = self.search.text().strip()
+        if len(typed) >= MIN_FILTER_CHARS:
+            self._filter_text = typed
         self._show_fit_threshold()
         status = self.status.currentData() or None
         # «Neu» meint die zuletzt hinzugekommenen, noch offenen Anzeigen: alles,
@@ -653,7 +717,7 @@ class JobsPage(QWidget):
                 and status not in {"passend", "nicht_passend", "neu", "pruefliste"}
                 else None
             ),
-            search=self.search.text(),
+            search=self._filter_text,
             first_seen=newest or None,
         )
         if status == "neu" and not newest:
@@ -805,6 +869,7 @@ class JobsPage(QWidget):
                 "Titel": job.get("title") or "",
                 "Pensum": job.get("workload") or "",
                 "Firma": job.get("company") or "",
+                "Quelle": source_label(job),
                 "Adresse": job.get("street") or "–",
                 "PLZ": job.get("zip") or "–",
                 "Ort": job.get("city") or "",
@@ -899,6 +964,14 @@ class JobsPage(QWidget):
                         item.setForeground(QBrush(QColor("#b9770e")))
                     else:
                         item.setForeground(QBrush(QColor("#1e8449")))
+                elif header == "Quelle":
+                    item.setToolTip(
+                        f"Stelle von {value}" if value else "Quelle unbekannt"
+                    )
+                    item.setData(
+                        Qt.ItemDataRole.AccessibleTextRole,
+                        f"Quelle: {value}" if value else "Quelle unbekannt",
+                    )
                 elif header == "Register":
                     item.setToolTip(register_tip)
                 elif header == "Briefvorlage":
@@ -1064,12 +1137,21 @@ class JobsPage(QWidget):
             if job is None:
                 return
             jobs = [job]
+        self._add_brokers([str(job.get("company") or "") for job in jobs])
+
+    def _add_brokers(self, new_names: list[str]) -> tuple[list[str], int]:
+        """Firmennamen zur Liste «Jobvermittler» hinzufügen.
+
+        Rueckgabe: die wirklich ergaenzten Namen und die Zahl der bereits
+        eingetragenen. Doppelte (auch in anderer Schreibweise) bleiben weg;
+        die Einstellungen werden sofort gespeichert.
+        """
         names = self.window.settings.job_brokers()
         known = {normalize(name) for name in names}
         added: list[str] = []
         skipped = 0
-        for job in jobs:
-            company = " ".join(str(job.get("company") or "").split())
+        for raw in new_names:
+            company = " ".join(str(raw or "").split())
             if not company:
                 continue
             key = normalize(company)
@@ -1083,7 +1165,7 @@ class JobsPage(QWidget):
             self.window.statusBar().showMessage(
                 "Bereits als Jobvermittler eingetragen – nichts geändert.", 6000
             )
-            return
+            return [], skipped
         self.window.settings.set("search.job_brokers", names)
         try:
             self.window.settings.save()
@@ -1091,7 +1173,7 @@ class JobsPage(QWidget):
             QMessageBox.warning(
                 self, "Jobvermittler", f"Einstellungen nicht schreibbar: {exc}"
             )
-            return
+            return [], skipped
         page = getattr(self.window, "settings_page", None)
         if page is not None:
             page.reload_brokers()
@@ -1100,6 +1182,34 @@ class JobsPage(QWidget):
         if skipped:
             message += f" ({skipped} bereits vorhanden)"
         self.window.statusBar().showMessage(message, 8000)
+        return added, skipped
+
+    def offer_new_brokers(self, candidates: list[str] | None) -> int:
+        """Nach dem Suchlauf neue Jobvermittler zum Anhaken anbieten.
+
+        Nur die Firmen, die noch nicht in der Liste stehen. Ohne Kandidaten
+        erscheint kein Fenster. Rueckgabe: Zahl der uebernommenen Firmen.
+        """
+        known = self.window.settings.job_brokers()
+        blocked = {normalize(name) for name in known}
+        fresh: list[str] = []
+        for raw in candidates or []:
+            company = " ".join(str(raw or "").split())
+            key = normalize(company)
+            if not company or not key or key in blocked:
+                continue
+            blocked.add(key)
+            fresh.append(company)
+        if not fresh:
+            return 0
+        dialog = BrokerCandidatesDialog(self, fresh)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return 0
+        chosen = dialog.selected()
+        if not chosen:
+            return 0
+        added, _skipped = self._add_brokers(chosen)
+        return len(added)
 
     def toggle_ignore(self) -> None:
         """Ignorieren - oder die Ignoranz einer markierten Stelle zuruecknehmen."""

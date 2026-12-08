@@ -85,3 +85,95 @@ def test_capabilities_round_trip(app, tmp_path) -> None:
     again = _page(path, app)
     checked = {key for key, box in again.merkmale_boxes.items() if box.isChecked()}
     assert checked == {"kat_c", "arbeitsbewilligung"}
+
+
+def test_gender_is_saved_and_loaded(app, tmp_path) -> None:
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+    assert page.gender.currentData() == ""
+    page.gender.setCurrentIndex(page.gender.findData("f"))
+    page.save()
+
+    assert Settings(path).load().text("profile.geschlecht") == "f"
+    again = _page(path, app)
+    assert again.gender.currentData() == "f"
+
+
+def test_capability_grid_is_built_column_by_column(app, tmp_path) -> None:
+    page = _page(tmp_path / "einstellungen.json", app)
+    assert "pikettdienst" in page.merkmale_boxes
+    assert "adr" in page.merkmale_boxes
+    grid = page.merkmale_boxes["arbeitsbewilligung"].parentWidget().layout()
+    # Spalte 1, Zeilen 0 bis 3: Bewilligung und Bereitschaft untereinander.
+    order = ["arbeitsbewilligung", "schicht", "wochenende", "pikettdienst"]
+    for row, key in enumerate(order):
+        position = grid.getItemPosition(grid.indexOf(page.merkmale_boxes[key]))
+        assert position[:2] == (row, 0)
+    # Spalte 2: Auto, alle Kategorien, Staplerschein, ADR-Schein.
+    position = grid.getItemPosition(grid.indexOf(page.all_categories))
+    assert position[:2] == (1, 1)
+    assert grid.getItemPosition(grid.indexOf(page.merkmale_boxes["adr"]))[:2] == (
+        3,
+        1,
+    )
+
+
+def test_all_categories_ticks_every_licence(app, tmp_path) -> None:
+    page = _page(tmp_path / "einstellungen.json", app)
+    categories = [
+        box for key, box in page.merkmale_boxes.items() if key.startswith("kat_")
+    ]
+    page.all_categories.click()
+    assert categories and all(box.isChecked() for box in categories)
+    # Einzelne Kategorie abwählen: das Sammel-Häkchen geht mit aus.
+    page.merkmale_boxes["kat_c"].setChecked(False)
+    assert page.all_categories.isChecked() is False
+    # Ein Klick ergänzt wieder alle, der nächste nimmt alle zurück.
+    page.all_categories.click()
+    assert all(box.isChecked() for box in categories)
+    page.all_categories.click()
+    assert not any(box.isChecked() for box in categories)
+
+
+def test_database_tab_counts_and_deletes_after_confirmation(
+    app, tmp_path, monkeypatch
+) -> None:
+    from PySide6.QtWidgets import QMessageBox
+
+    from autoapplication.core.models import Job
+    from autoapplication.core.store import Store
+
+    window = _Window(Settings(tmp_path / "e.json").load())
+    window.store = Store(tmp_path / "daten.db")
+    job = Job(
+        id="jobscout24:1",
+        source="jobscout24",
+        source_id="1",
+        title="Lagerist",
+        company="Muster AG",
+        city="Balgach",
+        description="Lager",
+    )
+    window.store.upsert_job(job, now="2026-11-01T10:00:00+00:00")
+    page = SettingsPage(window)
+
+    page.delete_source.setCurrentIndex(page.delete_source.findData("jobscout24"))
+    assert "1 Stelle betroffen" in page.delete_count.text()
+
+    asked: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.No
+    )
+    page.delete_filtered_jobs()
+    assert window.store.count_jobs() == 1
+
+    monkeypatch.setattr(
+        QMessageBox, "question", lambda *args, **kwargs: QMessageBox.StandardButton.Yes
+    )
+    monkeypatch.setattr(
+        QMessageBox, "information", lambda *args, **kwargs: asked.append(args[2])
+    )
+    page.delete_filtered_jobs()
+    assert window.store.count_jobs() == 0
+    assert "Keine Stelle betroffen" in page.delete_count.text()
+    assert asked and "gelöscht" in asked[0]

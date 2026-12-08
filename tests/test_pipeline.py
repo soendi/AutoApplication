@@ -18,7 +18,9 @@ from autoapplication.core.pipeline import (
     due_label,
     follow_up_due,
     hourly_due,
+    looks_like_broker,
     next_hour_at,
+    salutation_title,
 )
 from autoapplication.core.store import Store
 
@@ -2092,6 +2094,171 @@ def test_register_identity_fills_address_and_canton(tmp_path) -> None:
     # Nur was wirklich gefehlt hat, gilt als ergänzt - die Stellenliste
     # zeigt genau diese Felder.
     assert info["added"] == ["city", "zip", "street", "canton"]
+
+
+def test_register_identity_keeps_the_zip_without_the_seat(tmp_path) -> None:
+    """Die PLZ des Inserats bleibt; der Registersitz kommt nicht dazu.
+
+    «3123» (Belp) mit «Mels» (Hauptsitz der Firma) läge 200 km daneben.
+    """
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    job = _job("12", "Chauffeur", "Transport und Zoll", ["Transport"])
+    job.city = ""
+    job.zip = "3123"
+    job.street = ""
+    job.canton = ""
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+    pipeline._lindas = FakeLindas(
+        {
+            "company": "Muster Logistik AG",
+            "uid": "CHE123456789",
+            "city": "Mels",
+            "zip": "8887",
+            "street": "Hauptstrasse 1",
+            "canton": "St. Gallen",
+            "status": "",
+            "source": "lindas",
+        }
+    )
+
+    pipeline._register_identity(job)
+
+    row = store.get_job("ostjob:12")
+    assert row["zip"] == "3123"
+    assert row["city"] == ""
+    assert row["street"] == "Hauptstrasse 1"
+    info = json.loads(row["raw"])["register"]
+    assert info["added"] == ["street", "canton"]
+
+
+def test_register_identity_keeps_the_advertised_place(tmp_path) -> None:
+    """Steht der Ort im Inserat, kommt die Register-PLZ nicht dazu."""
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    job = _job("13", "Logistiker", "Disposition", ["Logistik"])
+    job.city = "Vilters-Wang"
+    job.zip = ""
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+    pipeline._lindas = FakeLindas(
+        {
+            "company": "Muster Logistik AG",
+            "uid": "CHE123456789",
+            "city": "St. Gallen",
+            "zip": "9000",
+            "street": "",
+            "canton": "St. Gallen",
+            "status": "",
+            "source": "lindas",
+        }
+    )
+
+    pipeline._register_identity(job)
+
+    row = store.get_job("ostjob:13")
+    assert row["city"] == "Vilters-Wang"
+    assert row["zip"] == ""
+
+
+def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
+    """Passen PLZ und Sitz zusammen, wird der fehlende Ort ergänzt."""
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    job = _job("14", "Kommissionierer", "Lager", ["Lager"])
+    job.city = ""
+    job.zip = "9436"
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+    pipeline._lindas = FakeLindas(
+        {
+            "company": "Muster Logistik AG",
+            "uid": "CHE123456789",
+            "city": "Balgach",
+            "zip": "9436",
+            "street": "",
+            "canton": "",
+            "status": "",
+            "source": "lindas",
+        }
+    )
+
+    pipeline._register_identity(job)
+
+    row = store.get_job("ostjob:14")
+    assert row["city"] == "Balgach"
+    assert row["zip"] == "9436"
+    assert json.loads(row["raw"])["register"]["added"] == ["city"]
+
+
+@pytest.mark.parametrize(
+    ("title", "gender", "expected"),
+    [
+        ("Exportleiter/in Seefracht 100%", "m", "Exportleiter Seefracht"),
+        ("Exportleiter/in Seefracht 100%", "f", "Exportleiterin Seefracht"),
+        ("Exportleiter/in Seefracht 100%", "", "Exportleiter/in Seefracht"),
+        ("Verkäuferin/Verkäufer 80-100%", "f", "Verkäuferin"),
+        ("Verkäuferin/Verkäufer 80-100%", "m", "Verkäufer"),
+        ("Projektleiter:in (m/w/d)", "f", "Projektleiterin"),
+        ("Projektleiter:in (m/w/d)", "m", "Projektleiter"),
+    ],
+)
+def test_salutation_title_shortens_for_mail_and_letter(
+    title: str, gender: str, expected: str
+) -> None:
+    assert salutation_title(title, gender) == expected
+
+
+def test_mail_uses_the_short_title_in_the_chosen_gender(tmp_path) -> None:
+    from autoapplication.core.templates import load_defaults
+
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("profile.geschlecht", "f")
+    job = _job(
+        "31",
+        "Exportleiter/in Seefracht 100%",
+        "Export, Zoll und Seefracht",
+        ["Spedition"],
+    )
+    digest = JobDigest(
+        title=job.title, description=job.description, contact_name="Herr Muster"
+    )
+
+    _subject, body, letter = pipeline._write_mail(
+        load_defaults()[0], job, digest, attachments=[], day=date(2026, 12, 8)
+    )
+
+    assert "Exportleiterin Seefracht" in body
+    assert "Exportleiterin Seefracht" in letter
+    assert "100%" not in body
+
+
+def test_looks_like_broker_recognises_placement_firms() -> None:
+    assert looks_like_broker("Adecco Switzerland AG")
+    assert looks_like_broker("Muster Personalverleih AG")
+    assert looks_like_broker("Rockstar Recruiting AG")
+    assert not looks_like_broker("Muster Logistik AG")
+    assert not looks_like_broker("Personal Restaurants AG")
+
+
+def test_new_broker_candidates_lists_unknown_brokers_only(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    pipeline.settings.set("search.job_brokers", ["Randstad"])
+    for identifier, company, stamp in (
+        ("21", "Adecco Personal AG", "2026-12-08T07:00:00+00:00"),
+        ("22", "Randstad Schweiz AG", "2026-12-08T07:00:00+00:00"),
+        ("23", "Muster Logistik AG", "2026-12-08T07:00:00+00:00"),
+        ("24", "Rockstar Recruiting AG", "2026-11-01T07:00:00+00:00"),
+    ):
+        job = _job(identifier, "Disponent", "Disposition", ["Spedition"])
+        job.company = company
+        store.upsert_job(job, now=stamp)
+
+    found = pipeline.new_broker_candidates("2026-12-01T00:00:00+00:00")
+
+    # Nur die neue, unbekannte Vermittlerfirma aus dem letzten Lauf.
+    assert found == ["Adecco Personal AG"]
 
 
 def test_refresh_job_keeps_the_register_result(tmp_path) -> None:

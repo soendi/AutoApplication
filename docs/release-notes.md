@@ -1,3 +1,71 @@
+## AutoApplication 1.2.4
+
+### Neu
+
+- **Reiter «Datenbank» in den Einstellungen.** Dort lässt sich die Ablage
+  aufräumen: nach Aufnahmedatum von–bis, nach Herkunft (ostjob.ch oder
+  JobScout24) und nach Filter (etwa nur ignorierte oder nur archivierte
+  Stellen). Vor dem Löschen zeigt das Programm, wie viele Datensätze der
+  Filter trifft, und verlangt eine ausdrückliche Bestätigung. Gelöscht wird
+  endgültig, samt den zugehörigen Bewerbungen, Antworten und Terminen – eine
+  Bewerbung ohne Stelle wäre im Programm nicht mehr bedienbar. Das Protokoll
+  bleibt als Nachweis erhalten.
+- **Spalte «Quelle» in der Stellenliste.** Jede Zeile zeigt, ob die Anzeige
+  von ostjob.ch oder von JobScout24 stammt. Die Spalte lässt sich sortieren
+  und verschieben wie die übrigen.
+- **Neue Jobvermittler nach dem Suchlauf.** Haben sich im Lauf Firmen
+  gezeigt, die nach Vermittlung aussehen und noch nicht in der Liste stehen,
+  öffnet sich am Ende ein Fenster mit diesen Namen. Anhaken, was wirklich
+  ein Jobvermittler ist, und alle auf einmal übernehmen – die übrigen bleiben
+  unverändert, und die Einstellungen werden sofort gespeichert.
+- **Einstellung «Geschlecht» unter E-Mail.** Unter **Einstellungen →
+  Persönlich** steht neu das Geschlecht (männlich/weiblich). Es bestimmt die
+  Anredeform in Mail und Anschreiben, und der Jobtitel wird dafür gekürzt:
+  «Exportleiter/in Seefracht 100%» heisst im Schreiben «Exportleiter
+  Seefracht» oder «Exportleiterin Seefracht». Pensum, «(m/w/d)» und die
+  Doppelform fallen weg; in der Stellenliste bleibt der volle Titel stehen.
+- **Häkchen für Pikettdienst und ADR-Schein.** Die Merkmale unter
+  **Einstellungen → Persönlich** stehen spaltenweise von oben nach unten:
+  Arbeitsbewilligung CH, Schicht, Wochenende, Pikettdienst – eigenes Auto,
+  alle Kategorien, Staplerschein, ADR-Schein. «Alle Kategorien» hakt die
+  Kategorienliste in einem Zug an oder ab.
+
+### Verbessert
+
+- **JobScout24 sucht mit denselben Filtern wie ostjob.ch.** Bisher galten
+  dort nur Suchbegriff und Ort. Jetzt prüft das Programm Pensum, Kantone,
+  Ausschluss-Stichworte, Höchstalter und vor allem den **maximalen
+  Arbeitsweg** aus den Einstellungen. JobScout24 kennt keinen Radius in der
+  Abfrage; deshalb filtert AutoApplication im Programm. Die Entfernung stammt
+  aus den Koordinaten der Anzeige oder, wenn diese fehlen, aus dem Geoportal.
+  Lässt sich keine Entfernung ermitteln, bleibt die Stelle stehen und wird im
+  Protokoll gezählt – verworfen wird nur, was sicher zu weit weg ist.
+- **LINDAS ergänzt nur noch Lücken.** Der Registereintrag nennt den
+  Firmensitz, nicht den Arbeitsort der Anzeige. Ort und PLZ werden deshalb
+  nur als Paar übernommen, und nur wenn die Anzeige beides nicht nennt; ein
+  einzelner Wert nur dann, wenn er zur vorhandenen Angabe passt. Die Adresse
+  im Inserat wird nie durch den Firmensitz ersetzt.
+- **Ort und PLZ gehören zusammen.** Die Ortsspalte zeigt einen Ort statt
+  «Vilters-Wang + 2 Standorte» oder «Region St. Gallen», und eine PLZ, die zu
+  einer anderen Ortschaft gehört, wird nicht mehr stehen gelassen (kein
+  «3123 Mels»). Steht im Inserat eine genaue Adresse, gilt sie.
+- **Kontaktperson aus der E-Mail.** Steht neben der Bewerbungsadresse ein
+  anderer Name als der, der zur Adresse gehört, gewinnt jetzt die Adresse:
+  `romina.kwandt@…` ergibt «Frau Romina Kwandt». Strassennamen werden nicht
+  mehr als Person gelesen – «Heinrich Wild Strasse» ergibt keinen «Herrn
+  Wild».
+- **Suchfeld filtert erst ab drei Zeichen und einer halben Sekunde nach der
+  letzten Eingabe.** Beim Tippen wird die Liste nicht mehr für jeden
+  Buchstaben neu aufgebaut. Unter drei Zeichen bleibt die volle Liste stehen.
+- **Fenster und Reiter bleiben, wie man sie verlässt.** Grösse, Position und
+  «maximiert» werden gespeichert und beim nächsten Start wiederhergestellt –
+  auch nach einem Update, weil sie in den Einstellungen liegen. Liegt das
+  Fenster ausserhalb des Bildschirms, öffnet es sich mittig. Der zuletzt
+  gewählte Reiter kommt ebenfalls zurück; die übrigen Reiter laden erst beim
+  Öffnen, was den Start und den Wechsel beschleunigt.
+- **Jobreife prüft mehr.** Pikettdienst, ADR-Schein und der Werdegang aus dem
+  Profil zählen jetzt mit, ebenso die Sprachen und Ausweise aus der Anzeige.
+
 ## AutoApplication 1.2.3
 
 ### Verbessert

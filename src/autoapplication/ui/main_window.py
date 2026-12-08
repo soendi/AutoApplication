@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, QUrl
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -48,6 +48,15 @@ log = logging.getLogger(__name__)
 
 # Abstand der stillen Postfach-Prüfung im Hintergrund.
 MAIL_CHECK_MINUTES = 5
+
+# Grösse, Position und Zustand des Fensters sowie der zuletzt gewählte
+# Reiter. Beim Start werden sie wiederhergestellt - auch nach einem Update,
+# weil sie in den Einstellungen und nicht im Fenstersystem liegen.
+WINDOW_STATE_KEY = "ansicht.fenster"
+TAB_STATE_KEY = "ansicht.reiter"
+# Kleinste sinnvolle Fenstergrösse beim Wiederherstellen.
+MIN_WINDOW_WIDTH = 800
+MIN_WINDOW_HEIGHT = 520
 
 
 def mail_countdown_text(upcoming: datetime, now: datetime | None = None) -> str:
@@ -87,6 +96,7 @@ class MainWindow(QMainWindow):
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(app_icon())
         self.resize(1180, 760)
+        self._restore_window_state()
         self._build_header()
         self._build_tabs()
         self._build_menu()
@@ -100,6 +110,99 @@ class MainWindow(QMainWindow):
         QTimer.singleShot(0, self._probe_ocr)
 
     # ------------------------------------------------------------------
+    # ------------------------------------------------------------------
+    # Fensterzustand: Grösse, Position und Reiter über die Starts hinweg.
+    def _restore_window_state(self) -> None:
+        """Gespeicherte Grösse, Position und «maximiert» wieder einsetzen.
+
+        Werte ausserhalb des Bildschirms werden nicht übernommen; das Fenster
+        erscheint dann mittig. Ohne gespeicherten Zustand bleibt es bei der
+        Standardgrösse.
+        """
+        state = self.settings.get(WINDOW_STATE_KEY, {})
+        if not isinstance(state, dict) or not state:
+            return
+        screen = QApplication.primaryScreen()
+        area = screen.availableGeometry() if screen is not None else None
+        width = self._window_number(state.get("width"))
+        height = self._window_number(state.get("height"))
+        if area is not None and width and height:
+            self.resize(
+                min(max(width, MIN_WINDOW_WIDTH), area.width()),
+                min(max(height, MIN_WINDOW_HEIGHT), area.height()),
+            )
+        elif width and height:
+            self.resize(max(width, MIN_WINDOW_WIDTH), max(height, MIN_WINDOW_HEIGHT))
+        x = self._window_number(state.get("x"), allow_zero=True)
+        y = self._window_number(state.get("y"), allow_zero=True)
+        if x is not None and y is not None:
+            target = QRect(x, y, self.width(), self.height())
+            if area is None or area.intersects(target):
+                self.move(x, y)
+            elif area is not None:
+                # Ausserhalb des Bildschirms (etwa nach einem Monitorwechsel):
+                # mittig platzieren statt unerreichbar zu öffnen.
+                self.move(
+                    area.x() + max(0, (area.width() - self.width()) // 2),
+                    area.y() + max(0, (area.height() - self.height()) // 2),
+                )
+        if bool(state.get("maximized")):
+            self.setWindowState(Qt.WindowState.WindowMaximized)
+
+    @staticmethod
+    def _window_number(value: Any, allow_zero: bool = False) -> int | None:
+        """Ganze Zahl aus den Einstellungen; negative oder kaputte Werte: None."""
+        try:
+            number = int(value)
+        except (TypeError, ValueError):
+            return None
+        if number < 0 or (number == 0 and not allow_zero):
+            return None
+        return number
+
+    def _save_window_state(self) -> None:
+        """Grösse, Position und Reiter beim Schliessen merken.
+
+        Ein minimiertes Fenster hat keine brauchbare Geometrie; dann bleibt
+        der zuletzt gespeicherte Zustand stehen.
+        """
+        if self.isMinimized():
+            return
+        maximized = self.isMaximized() or self.isFullScreen()
+        geometry = self.normalGeometry() if maximized else self.geometry()
+        self.settings.set(
+            WINDOW_STATE_KEY,
+            {
+                "width": int(geometry.width()),
+                "height": int(geometry.height()),
+                "x": int(geometry.x()),
+                "y": int(geometry.y()),
+                "maximized": maximized,
+            },
+        )
+        index = self.tabs.currentIndex()
+        if index >= 0:
+            self.settings.set(TAB_STATE_KEY, self.tabs.tabText(index))
+        try:
+            self.settings.save()
+        except OSError:
+            # Eine nicht schreibbare Einstellungsdatei darf das Schliessen
+            # nicht aufhalten; beim nächsten Start gilt der alte Stand.
+            pass
+
+    def _restore_tab(self) -> None:
+        """Zuletzt gewählten Reiter wieder öffnen (ohne doppeltes Laden)."""
+        name = str(self.settings.get(TAB_STATE_KEY, "") or "").strip()
+        if not name:
+            return
+        for index in range(self.tabs.count()):
+            if self.tabs.tabText(index) == name:
+                if index:
+                    self.tabs.blockSignals(True)
+                    self.tabs.setCurrentIndex(index)
+                    self.tabs.blockSignals(False)
+                return
+
     def wait_for_tasks(self, timeout_ms: int = 3000) -> None:
         """Beim Schliessen kurz auf laufende Hintergrundabfragen warten."""
         tasks: list[Task] = list(getattr(self, "_tasks", ()))
@@ -108,6 +211,7 @@ class MainWindow(QMainWindow):
         wait_for_tasks(tasks, timeout_ms)
 
     def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
+        self._save_window_state()
         self.wait_for_tasks()
         super().closeEvent(event)
 
@@ -184,6 +288,10 @@ class MainWindow(QMainWindow):
             ),
         ):
             self.tabs.addTab(page, name)
+        # Jede Seite gilt zuerst als veraltet und wird beim ersten Anzeigen
+        # gefüllt; danach nur noch, wenn sich etwas geändert hat.
+        self._stale_pages: set[int] = {id(page) for page in self.pages}
+        self._restore_tab()
 
     def _build_menu(self) -> None:
         datei = self.menuBar().addMenu("Datei")
@@ -329,16 +437,35 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def refresh_all(self) -> None:
-        for page in getattr(self, "pages", []):
-            try:
-                page.refresh()
-            except Exception as exc:  # noqa: BLE001 - eine Seite darf nicht alles stoppen
-                log.warning("Seite konnte nicht aktualisiert werden: %s", exc)
+        """Alle Seiten als veraltet markieren, die sichtbare sofort füllen.
+
+        Die übrigen Seiten werden erst beim Wechsel aktualisiert. Das hält
+        den Start und den Reiterwechsel flott: die Tabellen, das Protokoll
+        und die Statistik entstehen erst, wenn sie wirklich sichtbar sind.
+        """
+        pages = getattr(self, "pages", [])
+        if not hasattr(self, "_stale_pages"):
+            self._stale_pages = {id(page) for page in pages}
+        else:
+            self._stale_pages.update(id(page) for page in pages)
+        self._refresh_page(self.tabs.currentWidget())
+
+    def _refresh_page(self, page: Any) -> None:
+        """Eine Seite aktualisieren, wenn sie veraltet ist."""
+        if page is None or not hasattr(page, "refresh"):
+            return
+        stale = getattr(self, "_stale_pages", set())
+        if id(page) not in stale:
+            return
+        try:
+            page.refresh()
+        except Exception as exc:  # noqa: BLE001 - eine Seite darf nicht alles stoppen
+            log.warning("Seite konnte nicht aktualisiert werden: %s", exc)
+            return
+        stale.discard(id(page))
 
     def _tab_changed(self, _index: int) -> None:
-        page = self.tabs.currentWidget()
-        if hasattr(page, "refresh"):
-            page.refresh()
+        self._refresh_page(self.tabs.currentWidget())
 
     def show_page(self, name: str) -> None:
         """Direkt zu einer Ansicht wechseln (z. B. aus der Übersicht)."""
@@ -463,17 +590,43 @@ class MainWindow(QMainWindow):
             )
             self.show_page("settings")
             return
+        started = now_iso()
+
+        def done(summary: Any) -> None:
+            self.statusBar().showMessage(summary.as_text(), 20_000)
+            # Nach dem Lauf die neu gefundenen Jobvermittler anbieten. Fehlt
+            # eine der beiden Seiten (ältere Fassung), bleibt es still.
+            self._offer_new_brokers(started)
+
         self.run_task(
             (lambda: self.pipeline.run_search(full=True))
             if full
             else self.pipeline.run_search,
-            done=lambda summary: self.statusBar().showMessage(summary.as_text(), 20_000),
+            done=done,
             busy=(
                 "Alle gespeicherten Stellen werden geprüft …"
                 if full
                 else "Stellen werden gesucht …"
             ),
         )
+
+    def _offer_new_brokers(self, since: str) -> None:
+        """Neu gefundene Jobvermittler nach dem Lauf zur Auswahl anbieten."""
+        finder = getattr(self.pipeline, "new_broker_candidates", None)
+        offer = getattr(self.jobs, "offer_new_brokers", None)
+        if not callable(finder) or not callable(offer):
+            return
+        try:
+            candidates = list(finder(since) or [])
+        except Exception as exc:  # noqa: BLE001 - der Lauf ist durch
+            log.warning("Jobvermittler konnten nicht ermittelt werden: %s", exc)
+            return
+        if not candidates:
+            return
+        try:
+            offer(candidates)
+        except Exception as exc:  # noqa: BLE001 - die Liste bleibt nutzbar
+            log.warning("Jobvermittler-Auswahl nicht geöffnet: %s", exc)
 
     def check_mail(self) -> None:
         if not self.pipeline.mail_ready():

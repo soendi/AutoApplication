@@ -478,6 +478,58 @@ class ContactChoiceDialog(QDialog):
         return self._selected(self._emails), self._selected(self._names)
 
 
+class BrokerCandidatesDialog(QDialog):
+    """Neue Jobvermittler aus dem letzten Lauf zum Anhaken anbieten."""
+
+    def __init__(self, parent: Any, candidates: list[str]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Neue Jobvermittler")
+        self.resize(520, 420)
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        heading = QLabel("Neue Jobvermittler im letzten Lauf")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+        info = QLabel(
+            "Diese Firmen sehen nach Vermittlung aus und stehen noch nicht in "
+            "der Liste. Anhaken, was wirklich ein Jobvermittler ist – die "
+            "übrigen bleiben unverändert."
+        )
+        info.setWordWrap(True)
+        info.setObjectName("Hint")
+        layout.addWidget(info)
+
+        self.list = QListWidget()
+        self.list.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        for name in candidates:
+            item = QListWidgetItem(name)
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Unchecked)
+            self.list.addItem(item)
+        layout.addWidget(self.list, 1)
+
+        buttons = QDialogButtonBox()
+        buttons.addButton(
+            "Ausgewählte übernehmen", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        buttons.addButton("Später", QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def selected(self) -> list[str]:
+        """Die angehakten Firmennamen in der Reihenfolge der Liste."""
+        chosen: list[str] = []
+        for row in range(self.list.count()):
+            item = self.list.item(row)
+            if item is not None and item.checkState() == Qt.CheckState.Checked:
+                chosen.append(item.text())
+        return chosen
+
+
 class NextStepsDialog(QDialog):
     """Termin, Ort und Unterlagen einer Einladung bestätigen.
 

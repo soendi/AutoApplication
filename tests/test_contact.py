@@ -107,10 +107,41 @@ def test_name_in_a_street_is_no_contact_person() -> None:
         "CH-9435 Heerbrugg\n"
         "daniel.kung@leica-geosystems.com"
     )
-    assert text.name_near_email(text_block, "daniel.kung@leica-geosystems.com") == ""
+    # Die Strasse selbst ist keine Person; die Adresse daneben nennt aber
+    # die richtige Ansprechperson.
+    person = text.name_near_email(
+        text_block, "daniel.kung@leica-geosystems.com"
+    )
+    assert "Wild" not in person
+    assert person == "Herr Daniel Kung"
     assert text.follows_street("Heinrich Wild Strasse 12", "Heinrich Wild")
     assert text.follows_street("Heinrich Wild Str. 12", "Heinrich Wild")
+    assert text.follows_street("Heinrich Wild Bahnhofstrasse", "Heinrich Wild")
     assert not text.follows_street("Kontakt: Steven Müller, HR", "Steven Müller")
+
+
+def test_street_words_are_never_contact_names() -> None:
+    # «Herr Wild» steckte in «Heinrich Wild Strasse» - das ist eine Adresse.
+    assert text.contact_person("Herr Heinrich Wild Strasse 12") == ""
+    assert text.contact_name("Kontakt: Heinrich Wild Strasse 12") == ""
+    assert text.contact_name("Ansprechpartner: Heinrich Wild, Heinrich Wild Strasse 12") == ""
+    assert text.titled_name("Heinrich Wild Strasse") == ""
+    assert text.person_name("Heinrich Wild Strasse") == ""
+    # Ein echter Name mit Adresse daneben bleibt eine Person.
+    assert text.contact_person("Herr Müller, Bahnhofstrasse 4, 9000 St. Gallen") == "Herr Müller"
+    assert text.contact_name("Kontakt: Hans Meier, Tel. 071 123 45 67") == "Hans Meier"
+
+
+def test_address_wins_over_a_name_in_the_ad_text() -> None:
+    block = (
+        "Kontakt: Herr Wild\nHeinrich Wild Strasse 12\n9000 St. Gallen\n"
+        "romina.kwandt@hexagon.com"
+    )
+    assert (
+        text.name_near_email(block, "romina.kwandt@hexagon.com")
+        == "Frau Romina Kwandt"
+    )
+    assert text.contact_person(block) == ""
 
 
 def test_ai_name_from_a_street_is_rejected(tmp_path) -> None:
@@ -128,7 +159,8 @@ def test_ai_name_from_a_street_is_rejected(tmp_path) -> None:
     pipeline._ai = StreetAI()
     address, person = pipeline._find_contact(job)
     assert address == "daniel.kung@leica-geosystems.com"
-    assert person == ""
+    # Der geratene Strassenname faellt weg; die Adresse nennt Daniel Kung.
+    assert "Wild" not in person
 
 
 def test_stored_name_from_a_street_is_dropped(tmp_path) -> None:
@@ -300,8 +332,8 @@ def test_address_from_the_linked_ad_page_is_used(tmp_path) -> None:
     assert pipeline.contact_check("ostjob:77") == []
     row = store.get_job("ostjob:77")
     assert row["contact_email"] == "marina.peter@progresspersonal.ch"
-    # Der Name steckt in der Adresse und wird an den Listen geprueft.
-    assert row["contact_name"] == "Frau Peter"
+    # Der Name steckt in der Adresse: Vor- und Nachname, Anrede aus der Liste.
+    assert row["contact_name"] == "Frau Marina Peter"
 
 
 def test_technical_and_portal_addresses_are_ignored_in_page_text(tmp_path) -> None:

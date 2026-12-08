@@ -27,6 +27,9 @@ DEFAULTS: dict[str, Any] = {
         "wohnort": "",
         "telefon": "",
         "email": "",
+        # Anrede in Brief und Mail: "m" (männlich) oder "f" (weiblich); leer
+        # lässt die Formulierung offen.
+        "geschlecht": "",
         "erfahrung_jahre": "über zwanzig",
         "werdegang": (
             "seit 07/2026: Techniker, Keller & Dürr Kassensysteme AG – Installation, "
@@ -70,9 +73,11 @@ DEFAULTS: dict[str, Any] = {
             "kat_m": False,
             "auto": False,
             "staplerschein": False,
+            "adr": False,
             "arbeitsbewilligung": False,
             "schicht": False,
             "wochenende": False,
+            "pikettdienst": False,
         },
         "interessen": [],
         "faehigkeiten": [],

@@ -8,6 +8,7 @@ try:  # Qt braucht je nach Rechner zusaetzliche Systembibliotheken
     from autoapplication.core.pipeline import ContactCandidate, ContactChoice
     from autoapplication.core.ostjob import PlaceOption
     from autoapplication.ui.dialogs import (
+        BrokerCandidatesDialog,
         ContactChoiceDialog,
         PlaceChoiceDialog,
         PostalCodeChoiceDialog,
@@ -116,3 +117,17 @@ def test_draft_preview_shows_the_company_page(app) -> None:
     texts = [label.text() for label in dialog.findChildren(QLabel)]
     assert any("Firmen-Website gelesen:" in text for text in texts)
     assert any("arbeitslos-arbeit-finden/rav.html" in text for text in texts)
+
+
+def test_broker_candidates_dialog_lists_and_returns_checked(app) -> None:
+    from PySide6.QtCore import Qt
+
+    dialog = BrokerCandidatesDialog(None, ["Randstad AG", "Adecco AG"])
+    assert dialog.selected() == []
+    assert dialog.list.item(0).text() == "Randstad AG"
+    # Standardmässig ist nichts angehakt - die Firma muss bewusst gewählt sein.
+    assert (
+        dialog.list.item(0).checkState() == Qt.CheckState.Unchecked
+    )
+    dialog.list.item(1).setCheckState(Qt.CheckState.Checked)
+    assert dialog.selected() == ["Adecco AG"]

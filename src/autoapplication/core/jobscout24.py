@@ -31,9 +31,16 @@ from dataclasses import replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
+from . import geocode
 from .config import Settings
 from .models import Job
-from .ostjob import home_coordinates, job_matches
+from .ostjob import (
+    clean_place,
+    clean_zip,
+    distance_limit_km,
+    home_coordinates,
+    job_matches,
+)
 from .text import (
     canton_name,
     contact_name,
@@ -41,6 +48,7 @@ from .text import (
     emails,
     format_workload,
     haversine_km,
+    normalize,
     parse_date,
 )
 
@@ -151,10 +159,10 @@ def split_city(value: str) -> tuple[str, str]:
         code = match.group(2)
         canton = canton_name(code)
         if canton != code:
-            city = match.group(1).strip(" ,-–")
+            city = clean_place(match.group(1).strip(" ,-–"))
             if city:
                 return city, canton
-    return text, ""
+    return clean_place(text), ""
 
 
 def _card_job(block: str, reference: date) -> Job | None:
@@ -297,7 +305,7 @@ def parse_detail(
         title=title,
         company=_clean(str(organization.get("name") or "")),
         city=city,
-        zip=str(address.get("postalCode") or "").strip(),
+        zip=clean_zip(address.get("postalCode")),
         street=str(address.get("streetAddress") or "").strip(),
         canton=canton,
         workload=format_workload(low, high),
@@ -345,6 +353,164 @@ def detail_job(
     except (TypeError, ValueError):
         return job
     return replace(job, distance_km=haversine_km(home[0], home[1], lat, lng))
+
+
+GEO_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer"
+GEO_HEADERS = {
+    "Accept": "application/json",
+    "User-Agent": "AutoApplication (https://github.com/soendi/AutoApplication)",
+}
+
+
+def _fold_place(value: str | None) -> str:
+    """Vergleichsform einer Ortschaft («St. Gallen» und «Sankt Gallen»)."""
+    text = normalize(value).replace("sankt", "st").replace("saint", "st")
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def _same_place(left: str | None, right: str | None) -> bool:
+    """Meinen zwei Ortsangaben dieselbe Ortschaft?"""
+    a, b = _fold_place(left), _fold_place(right)
+    if not a or not b:
+        return False
+    return a == b or a.startswith(b) or b.startswith(a)
+
+
+class PlaceLookup:
+    """PLZ, Ort und Koordinaten einer Anzeige ueber das Geoportal.
+
+    Die Adresse im Inserat bleibt massgeblich. Die Abfrage dient nur dazu,
+    einen fehlenden Ort zur PLZ zu setzen, eine PLZ zu prüfen, die zu einem
+    anderen Ort gehört, und den Arbeitsweg zu errechnen, wenn die Anzeige
+    keine Koordinaten mitgibt. Ohne Treffer bleibt alles, wie es im Inserat
+    steht – geraten wird nichts.
+    """
+
+    def __init__(
+        self,
+        fetch: Callable[[str, float], bytes] | None = None,
+        timeout: float = 10.0,
+    ) -> None:
+        self.fetch = fetch or self._fetch_bytes
+        self.timeout = timeout
+        self._places: dict[str, str] = {}
+        self._postal_codes: dict[tuple[str, str], list[str]] = {}
+        self._coordinates: dict[tuple[str, str], tuple[float, float] | None] = {}
+
+    @staticmethod
+    def _fetch_bytes(url: str, timeout: float) -> bytes:
+        request = urllib.request.Request(url, headers=GEO_HEADERS)
+        with urllib.request.urlopen(request, timeout=timeout) as response:
+            return response.read()
+
+    # ------------------------------------------------------------------
+    def place(self, zip_code: str) -> str:
+        """Ortschaft zu einer PLZ; leer ohne Treffer."""
+        code = clean_zip(zip_code)
+        if not code:
+            return ""
+        if code not in self._places:
+            try:
+                found = geocode.place_for_postal_code(
+                    code, fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = None
+            self._places[code] = clean_place(found or "")
+        return self._places[code]
+
+    def postal_codes(self, street: str, city: str) -> list[str]:
+        """PLZ, die zu Strasse und Ort passen - die erste gewinnt."""
+        key = (" ".join(street.split()), clean_place(city))
+        if not key[0] or not key[1]:
+            return []
+        if key not in self._postal_codes:
+            try:
+                found = geocode.postal_codes_for_street(
+                    key[0], key[1], fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = []
+            self._postal_codes[key] = [clean_zip(code) for code in found if clean_zip(code)]
+        return self._postal_codes[key]
+
+    def coordinates(
+        self, zip_code: str, city: str
+    ) -> tuple[float, float] | None:
+        """Koordinaten einer Ortschaft oder einer PLZ mit Ort."""
+        code = clean_zip(zip_code)
+        place = clean_place(city)
+        key = (code, _fold_place(place))
+        if key in self._coordinates:
+            return self._coordinates[key]
+        text = " ".join(part for part in (code, place) if part)
+        if not text:
+            self._coordinates[key] = None
+            return None
+        origins = "zipcode" if code else "gazetteer"
+        params = urllib.parse.urlencode(
+            {
+                "searchText": text,
+                "type": "locations",
+                "origins": origins,
+                "limit": 5,
+            }
+        )
+        result: tuple[float, float] | None = None
+        try:
+            raw = self.fetch(f"{GEO_URL}?{params}", self.timeout)
+            payload = json.loads(raw.decode("utf-8", errors="replace"))
+        except (OSError, ValueError, urllib.error.URLError):
+            payload = {}
+        entries = payload.get("results") if isinstance(payload, dict) else None
+        for entry in entries if isinstance(entries, list) else []:
+            attrs = entry.get("attrs") if isinstance(entry, dict) else None
+            if not isinstance(attrs, dict):
+                continue
+            try:
+                if float(entry.get("weight")) > 1000:
+                    continue
+                latitude = float(attrs.get("lat"))
+                longitude = float(attrs.get("lon"))
+            except (TypeError, ValueError):
+                continue
+            label = re.sub(r"<[^>]+>", "", str(attrs.get("label") or ""))
+            if code and code not in label:
+                continue
+            if place and _fold_place(place) not in _fold_place(label):
+                # Die Beschriftung enthaelt «PLZ Ortschaft»; der Ort muss
+                # darin vorkommen, sonst ist es eine andere Gemeinde.
+                continue
+            result = (latitude, longitude)
+            break
+        self._coordinates[key] = result
+        return result
+
+    def align(
+        self, zip_code: str, city: str, street: str = "", verify: bool = True
+    ) -> tuple[str, str]:
+        """PLZ und Ort, die zusammengehoeren.
+
+        Fehlt der Ort, wird er zur PLZ gesetzt. Ist ``verify`` gesetzt und
+        gehoert die PLZ zu einer anderen Ortschaft, gilt der Ort aus der
+        Anzeige mit seiner eigenen PLZ; laesst sich keine finden, bleibt die
+        PLZ weg. So entsteht nie «3123 Mels».
+        """
+        code = clean_zip(zip_code)
+        place = clean_place(city)
+        if not code:
+            return "", place
+        if not place:
+            return code, self.place(code)
+        if not verify:
+            return code, place
+        expected = self.place(code)
+        if not expected or _same_place(expected, place):
+            return code, place
+        codes = self.postal_codes(street, place)
+        if codes:
+            return codes[0], place
+        return "", place
 
 
 class Jobscout24Client:
@@ -410,8 +576,20 @@ def search_jobs(
     client: Jobscout24Client | None = None,
     now: datetime | None = None,
     home: tuple[float, float] | None = None,
+    lookup: PlaceLookup | None = None,
 ) -> list[Job]:
-    """Alle Suchbegriffe abarbeiten und die Anzeigen vollstaendig nachladen."""
+    """Alle Suchbegriffe abarbeiten und die Anzeigen vollstaendig nachladen.
+
+    JobScout24 kennt – anders als ostjob.ch – keinen Suchradius in der
+    Adresse (``robots.txt`` erlaubt nur ``term``, ``location`` und ``page``).
+    Deshalb gelten hier dieselben Einstellungen wie bei ostjob.ch, aber im
+    Programm: Pensum, Kantone, Ausschluss-Stichworte, Hoechstalter und der
+    maximale Arbeitsweg. Die Entfernung stammt aus den Koordinaten der
+    Anzeige oder aus dem Geoportal (``lookup``); Stellen ausserhalb der
+    Reichweite werden verworfen. Ohne ermittelbare Entfernung bleibt die
+    Stelle stehen und wird im Protokoll gezaehlt – verworfen wird nur, was
+    sicher zu weit weg ist.
+    """
     client = client or Jobscout24Client()
     moment = now or datetime.now(timezone.utc)
     reference = moment.date()
@@ -421,6 +599,34 @@ def search_jobs(
     terms = settings.search_terms() or [""]
     max_pages = max(1, int(settings.number("search.max_pages", 1) or 1))
     budget = max(0, int(settings.number("search.jobscout24_details", 40) or 0))
+    limit = distance_limit_km(settings)
+
+    def distance_of(job: Job) -> float | None:
+        """Entfernung ab der eigenen Adresse – Koordinaten oder Geoportal."""
+        if job.distance_km is not None:
+            return job.distance_km
+        if lookup is None or home is None:
+            return None
+        coordinates = lookup.coordinates(job.zip, job.city)
+        if coordinates is None:
+            return None
+        return haversine_km(home[0], home[1], coordinates[0], coordinates[1])
+
+    def ready(job: Job) -> Job:
+        """PLZ und Ort glätten und die Entfernung ergänzen."""
+        if lookup is not None:
+            zip_code, city = lookup.align(
+                job.zip,
+                job.city,
+                job.street,
+                verify=job.distance_km is None,
+            )
+            if (zip_code, city) != (job.zip, job.city):
+                job = replace(job, zip=zip_code, city=city)
+        distance = distance_of(job)
+        if distance is not None and distance != job.distance_km:
+            job = replace(job, distance_km=distance)
+        return job
 
     seen: set[str] = set()
     candidates: list[Job] = []
@@ -444,37 +650,61 @@ def search_jobs(
 
     result: list[Job] = []
     skipped = 0
+    too_far = 0
+    unknown = 0
     for card in candidates:
-        if budget <= 0:
+        job = card
+        if budget > 0:
+            try:
+                html = client.detail_page(card.source_id)
+            except Jobscout24Error as exc:
+                log.warning("jobscout24: %s (%s)", exc, card.source_id)
+                skipped += 1
+            else:
+                budget -= 1
+                fresh = detail_job(html, card.source_id, home, reference)
+                if fresh is None:
+                    skipped += 1
+                else:
+                    job = replace(
+                        fresh,
+                        title=fresh.title or card.title,
+                        company=fresh.company or card.company,
+                        canton=fresh.canton or card.canton,
+                    )
+                    # PLZ und Ort stammen aus derselben Anzeige. Fehlt beides
+                    # auf der Detailseite, gilt die Karte; fehlt nur der Ort,
+                    # wird er zur PLZ gesucht und nicht von der Karte
+                    # danebengesetzt.
+                    if not fresh.city and not fresh.zip:
+                        job = replace(job, city=card.city)
+        else:
             # Ohne Detailseite bleibt nur der Auszug der Karte - die Stelle
             # geht nicht verloren und laesst sich spaeter neu abrufen.
-            result.append(card)
             skipped += 1
+        job = ready(job)
+        distance = job.distance_km
+        if limit > 0 and distance is not None and distance > limit:
+            too_far += 1
             continue
-        try:
-            html = client.detail_page(card.source_id)
-        except Jobscout24Error as exc:
-            log.warning("jobscout24: %s (%s)", exc, card.source_id)
-            result.append(card)
-            skipped += 1
-            continue
-        budget -= 1
-        job = detail_job(html, card.source_id, home, reference)
-        if job is None:
-            result.append(card)
-            skipped += 1
-            continue
-        job = replace(
-            job,
-            title=job.title or card.title,
-            company=job.company or card.company,
-            city=job.city or card.city,
-            canton=job.canton or card.canton,
-        )
+        if limit > 0 and distance is None:
+            unknown += 1
         if job_matches(job, settings, reference):
             result.append(job)
     if skipped:
         log.info("jobscout24: %d Anzeige(n) ohne vollstaendigen Text", skipped)
+    if too_far:
+        log.info(
+            "jobscout24: %d Anzeige(n) ausserhalb von %.0f km verworfen",
+            too_far,
+            limit,
+        )
+    if unknown:
+        log.info(
+            "jobscout24: %d Anzeige(n) ohne ermittelbare Entfernung "
+            "übernommen",
+            unknown,
+        )
     result.sort(key=lambda item: item.published or "", reverse=True)
     log.info("jobscout24: %d Stellen nach dem Filtern", len(result))
     return result
@@ -485,6 +715,7 @@ __all__ = [
     "DETAIL_PATH",
     "Jobscout24Client",
     "Jobscout24Error",
+    "PlaceLookup",
     "SEARCH_PATH",
     "detail_job",
     "jobposting",

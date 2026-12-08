@@ -519,3 +519,49 @@ def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
 
     store.update_job("ostjob:2", status="ignoriert")
     assert store.newest_job_count() == 1
+
+
+def test_delete_jobs_filters_by_source_and_date(tmp_path) -> None:
+    """Einstellungen > Datenbank: Stellen nach Herkunft und Aufnahmedatum."""
+    store = Store(tmp_path / "daten.db")
+    first = _job("1")
+    store.upsert_job(first, now="2026-11-01T10:00:00+00:00")
+    second = _job("2")
+    second.id = "jobscout24:2"
+    second.source = "jobscout24"
+    second.source_id = "2"
+    store.upsert_job(second, now="2026-12-01T10:00:00+00:00")
+
+    assert store.count_jobs(source="jobscout24") == 1
+    assert store.count_jobs(source="ostjob") == 1
+    assert store.count_jobs(start="2026-11-15", end="2026-12-31") == 1
+    assert store.count_jobs(start="2026-12-02") == 0
+    # Beide Grenzen zusammen: nur der Dezember-Datensatz.
+    assert store.delete_jobs(start="2026-11-15", end="2026-12-31") == 1
+    assert store.get_job(second.id) is None
+    assert store.get_job(first.id) is not None
+
+
+def test_delete_jobs_by_status_and_removes_linked_application(tmp_path) -> None:
+    """Ignorierte Stellen löschen - ohne verwaiste Bewerbung."""
+    store = Store(tmp_path / "daten.db")
+    job = _job("1")
+    store.upsert_job(job, now="2026-11-01T10:00:00+00:00")
+    store.update_job(job.id, status="ignoriert")
+    app_id = store.add_application(job.id, "", "Bewerbung", "Text")
+    assert app_id > 0
+    assert store.count_jobs(status="ignoriert") == 1
+    assert store.count_jobs(status="passend") == 0
+
+    assert store.delete_jobs(status="ignoriert") == 1
+    assert store.get_job(job.id) is None
+    assert store.application_by_job(job.id) is None
+    # Das Protokoll bleibt als Nachweis bestehen.
+    assert store.count_jobs() == 0
+
+
+def test_delete_jobs_without_matches_deletes_nothing(tmp_path) -> None:
+    store = Store(tmp_path / "daten.db")
+    store.upsert_job(_job("1"), now="2026-11-01T10:00:00+00:00")
+    assert store.delete_jobs(source="jobscout24") == 0
+    assert store.count_jobs() == 1

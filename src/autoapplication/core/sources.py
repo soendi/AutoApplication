@@ -99,8 +99,13 @@ class Jobscout24Source:
     key = "jobscout24"
     label = "JobScout24"
 
-    def __init__(self, client: jobscout24.Jobscout24Client | None = None) -> None:
+    def __init__(
+        self,
+        client: jobscout24.Jobscout24Client | None = None,
+        lookup: jobscout24.PlaceLookup | None = None,
+    ) -> None:
         self.client = client
+        self.lookup = lookup
 
     def enabled(self, settings: Settings) -> bool:
         return settings.flag("search.jobscout24_enabled", False)
@@ -108,8 +113,15 @@ class Jobscout24Source:
     def search(
         self, settings: Settings, now: datetime, home: tuple[float, float] | None
     ) -> list[Job]:
+        # Der Abgleich über das Geoportal liefert fehlende Orte, die passende
+        # PLZ und die Entfernung; ohne ihn bliebe jede Anzeige ohne
+        # Koordinaten ungeprüft in der Liste.
         return jobscout24.search_jobs(
-            settings, client=self.client, now=now, home=home
+            settings,
+            client=self.client,
+            now=now,
+            home=home,
+            lookup=self.lookup or jobscout24.PlaceLookup(),
         )
 
 
@@ -118,11 +130,12 @@ def active_sources(
     *,
     ostjob_client: OstjobClient | None = None,
     jobscout24_client: jobscout24.Jobscout24Client | None = None,
+    place_lookup: jobscout24.PlaceLookup | None = None,
 ) -> list[JobSource]:
     """Alle eingeschalteten Quellen."""
     sources: list[JobSource] = [
         OstjobSource(ostjob_client),
-        Jobscout24Source(jobscout24_client),
+        Jobscout24Source(jobscout24_client, place_lookup),
     ]
     return [source for source in sources if source.enabled(settings)]
 
@@ -132,6 +145,7 @@ def search_all(
     *,
     ostjob_client: OstjobClient | None = None,
     jobscout24_client: jobscout24.Jobscout24Client | None = None,
+    place_lookup: jobscout24.PlaceLookup | None = None,
     now: datetime | None = None,
     home: tuple[float, float] | None = None,
 ) -> tuple[list[Job], list[str], list[str]]:
@@ -146,6 +160,7 @@ def search_all(
         settings,
         ostjob_client=ostjob_client,
         jobscout24_client=jobscout24_client,
+        place_lookup=place_lookup,
     )
     jobs: list[Job] = []
     errors: list[str] = []

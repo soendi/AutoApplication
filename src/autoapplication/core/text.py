@@ -24,9 +24,11 @@ _OBFUSCATED_DOT = re.compile(
     r"\s*[\[\(\{]\s*(?:dot|punkt)\s*[\]\)\}]\s*", re.IGNORECASE
 )
 _CONTACT_RE = re.compile(
-    r"\b(Herr|Herrn|Frau)\s+("
-    r"(?:[A-ZÄÖÜ][a-zäöüß]{1,4}\.\s+)*"  # Titel wie "Dr. "
-    r"[A-ZÄÖÜ][a-zäöüß\-]+(?:\s+[A-ZÄÖÜ][a-zäöüß\-]+)?"
+    # Nur innerhalb einer Zeile: «Herr Wild» und der Anfang der nächsten
+    # Zeile («Heinrich») sind keine zwei Namen.
+    r"\b(Herr|Herrn|Frau)[ \t]+("
+    r"(?:[A-ZÄÖÜ][a-zäöüß]{1,4}\.[ \t]+)*"  # Titel wie "Dr. "
+    r"[A-ZÄÖÜ][a-zäöüß\-]+(?:[ \t]+[A-ZÄÖÜ][a-zäöüß\-]+)?"
     r")"
 )
 _CONTACT_TITLES = {
@@ -507,6 +509,9 @@ def contact_person(value: str | None) -> str:
         if name.lower().rstrip(".") in _CONTACT_NAME_PLACEHOLDER:
             # "Frau Divers" stammt aus einer Anrede-Auswahl, ist kein Name.
             continue
+        # «Herr Heinrich Wild Strasse» ist eine Adresse, keine Person.
+        if street_in_name(match.group(2)) or follows_street(text, match.group(2)):
+            continue
         title = "Herr" if match.group(1).lower() == "herrn" else match.group(1)
         return f"{title} {name}"
     return ""
@@ -529,6 +534,10 @@ def contact_name(value: str | None) -> str:
             token in _CONTACT_NAME_STOP or token in _CONTACT_NAME_PLACEHOLDER
             for token in lowered
         ):
+            continue
+        # Steht hinter dem Namen ein Strassenwort, ist er Teil einer Adresse:
+        # «Kontakt: Heinrich Wild Strasse 12» nennt keine Person.
+        if street_in_name(match.group(1)) or follows_street(text, match.group(1)):
             continue
         return " ".join(tokens)
     return ""
@@ -596,12 +605,14 @@ def contact_person_by_name(value: str | None, portal: str = "") -> str:
 
 
 # Strassenwoerter: Stand hinter einem Namen eines davon, ist es eine
-# Adresse («Heinrich Wild Strasse») und keine Ansprechperson.
+# Adresse («Heinrich Wild Strasse») und keine Ansprechperson. Zusammengesetzte
+# Namen wie «Bahnhofstrasse» oder «Dorfweg» enden auf eines dieser Woerter.
 _STREET_WORDS = {
     "strasse",
     "straße",
     "strassen",
     "str",
+    "str.",
     "weg",
     "wege",
     "platz",
@@ -609,33 +620,75 @@ _STREET_WORDS = {
     "allee",
     "ring",
     "quai",
+    "kai",
     "ufer",
     "steig",
     "damm",
     "rain",
+    "promenade",
+    "wiese",
+    "halde",
+    "hof",
 }
+_STREET_SUFFIXES = (
+    "strasse",
+    "straße",
+    "gasse",
+    "weg",
+    "platz",
+    "allee",
+    "ring",
+    "quai",
+    "promenade",
+    "halde",
+)
+
+
+def is_street_word(word: str | None) -> bool:
+    """Ist das Wort ein Strassenwort - auch als Teil von «Bahnhofstrasse»?"""
+    value = str(word or "").strip().lower().rstrip(".,;:")
+    if not value:
+        return False
+    if value in _STREET_WORDS:
+        return True
+    return any(value.endswith(suffix) for suffix in _STREET_SUFFIXES)
+
+
+def _next_word(text: str, start: int) -> str:
+    """Das erste Wort nach einer Stelle - ohne Satzzeichen dazwischen."""
+    rest = text[start:].lstrip(" \t\n,;–-:")
+    match = re.match(r"[A-Za-zÄÖÜäöüß.][A-Za-zÄÖÜäöüß0-9.\-]*", rest)
+    return match.group(0) if match else ""
 
 
 def follows_street(text: str | None, name: str | None) -> bool:
     """Steht direkt hinter dem Namen ein Strassenwort?
 
     «Heinrich Wild Strasse» ist der Strassenname einer Adresse; ein Name, der
-    so in einer Adresse steckt, taugt nicht als Ansprechperson.
+    so in einer Adresse steckt, taugt nicht als Ansprechperson. Auch ein
+    Name, der selbst auf ein Strassenwort endet, wird abgewiesen.
     """
     haystack = strip_html(text)
     needle = (name or "").strip()
     if not haystack or not needle:
         return False
-    words = [word.lower().rstrip(".") for word in needle.split()]
-    if words and words[-1] in _STREET_WORDS:
+    words = [word for word in needle.split() if word]
+    if words and is_street_word(words[-1]):
         return True
     pattern = re.compile(
-        re.escape(needle) + r"\s+([A-Za-zÄÖÜäöüß.]+)", re.IGNORECASE
+        re.escape(needle) + r"\s+([A-Za-zÄÖÜäöüß.][A-Za-zÄÖÜäöüß.\-]*)",
+        re.IGNORECASE,
     )
     for match in pattern.finditer(haystack):
-        if match.group(1).lower().rstrip(".") in _STREET_WORDS:
+        if is_street_word(match.group(1)):
             return True
     return False
+
+
+def street_in_name(value: str | None) -> bool:
+    """Endet der Ausdruck auf ein Strassenwort («Heinrich Wild Strasse")?"""
+    words = [word for word in str(value or "").split() if word]
+    return bool(words) and is_street_word(words[-1])
 
 
 _NAME_ONLY_RE = re.compile(
@@ -653,6 +706,8 @@ def person_name(value: str | None) -> str:
     """
     text = re.sub(r"\s+", " ", str(value or "")).strip(" .,;:–-")
     if not text:
+        return ""
+    if street_in_name(text) or follows_street(text, text):
         return ""
     with_title = contact_person(text)
     if with_title:
@@ -1045,6 +1100,9 @@ def titled_name(value: str | None) -> str:
     ist - eine falsche Anrede wäre schlimmer als keine.
     """
     text = (value or "").strip()
+    if not text or street_in_name(text):
+        # «Heinrich Wild Strasse» ist eine Adresse, keine Ansprechperson.
+        return ""
     person = split_person_name(text)
     if person.gender and person.first and person.last:
         title = "Herr" if person.gender == "m" else "Frau"
@@ -1085,22 +1143,99 @@ def _sentence_around(text: str, index: int) -> str:
     return sentence
 
 
+# Was im Adressteil keine Person ist: «info@», «hr@», «bewerbung@».
+_GENERIC_MAILBOXES = {
+    "info",
+    "hr",
+    "jobs",
+    "job",
+    "bewerbung",
+    "bewerbungen",
+    "application",
+    "apply",
+    "kontakt",
+    "contact",
+    "office",
+    "admin",
+    "mail",
+    "team",
+    "personal",
+    "karriere",
+    "career",
+    "sales",
+    "support",
+    "service",
+    "noreply",
+    "no-reply",
+}
+
+
+def person_from_email(email: str | None) -> str:
+    """Ansprechperson aus dem Adressteil: „romina.kwandt“ → „Frau Romina Kwandt“.
+
+    Erkannt wird «vorname.nachname» (auch mit «-», «_» oder «+»); der
+    Vorname muss in der amtlichen Liste stehen und ein eindeutiges Geschlecht
+    haben. Den Nachnamen bestätigt die Adresse selbst: Steht er nicht in der
+    Nachnamenliste, gilt die Schreibweise aus der Adresse (gross geschrieben).
+    Ist der Vorname nur ein Kürzel («r.kwandt»), bleibt die Anrede weg.
+    """
+    address = (email or "").strip().lower()
+    if "@" not in address:
+        return ""
+    local = address.split("@", 1)[0]
+    parts = [part for part in re.split(r"[._+\-]+", local) if part]
+    if len(parts) < 2:
+        return ""
+    if any(part in _GENERIC_MAILBOXES for part in parts):
+        return ""
+    letters = [part for part in parts if part.isalpha()]
+    if len(letters) < 2 or len(letters) > 3:
+        return ""
+    first_index = next(
+        (index for index, part in enumerate(letters) if gender_of(part)), None
+    )
+    others = [
+        part
+        for index, part in enumerate(letters)
+        if index != first_index
+        and part.casefold() not in _TITLE_WORDS
+        and len(part) >= 2
+    ]
+    if not others:
+        return ""
+    family = others[0] if first_index == 0 else others[-1]
+    family = last_name(family) or family.capitalize()
+    if first_index is None:
+        # «r.kwandt»: nur der Nachname, ohne geratene Anrede. Steht dagegen ein
+        # ganzer, nur unklarer Vorname davor («andrea.meier»), ist das keine
+        # Ansprechperson - die Anrede bliebe geraten.
+        if len(letters[0]) != 1:
+            return ""
+        return family
+    title = "Herr" if gender_of(letters[first_index]) == "m" else "Frau"
+    first = letters[first_index].capitalize()
+    return f"{title} {first} {family}"
+
+
 def name_near_email(value: str | None, email: str | None) -> str:
-    """Anrede und Nachname aus der Umgebung einer Bewerbungsadresse.
+    """Ansprechperson aus der Adresse selbst oder ihrer Umgebung.
 
     Viele Anzeigen nennen den Namen nur neben der Adresse ("Steven Müller ...
     hr@firma.ch") oder stecken ihn in die Adresse selbst
-    ("steven.mueller@..."). Gesucht wird nur im selben Satz wie die Adresse
-    (oder im Adressteil selbst), damit kein Name aus einem Nachbarsatz als
-    Ansprechperson im Brief landet. Kandidaten werden an den mitgelieferten
-    Namenslisten geprüft: Nur ein bekannter Vorname mit eindeutigem Geschlecht
-    und ein bekannter Nachname ergeben "Herr Müller" bzw. "Frau Müller".
-    Sonst bleibt das Ergebnis leer.
+    ("romina.kwandt@..."). Die Adresse hat Vorrang: Sie nennt die Person,
+    die die Mail liest - nicht der Name in der Adresse daneben. Gesucht wird
+    nur im selben Satz wie die Adresse, damit kein Name aus einem Nachbarsatz
+    als Ansprechperson im Brief landet; Strassen- und Firmennamen zaehlen
+    nicht. Kandidaten aus dem Text müssen in den Namenslisten stehen, sonst
+    bleibt das Ergebnis leer.
     """
     text = strip_html(value)
     address = (email or "").strip().lower()
     if not text or "@" not in address:
         return ""
+    from_address = person_from_email(address)
+    if from_address:
+        return from_address
     index = text.lower().find(address)
     candidates: list[tuple[int, str]] = [(0, address.split("@", 1)[0])]
     if index >= 0:
