@@ -171,18 +171,33 @@ def effect_rows(
 ) -> list[dict[str, Any]]:
     """Bewerbungen mit Vorlagenname, Trefferquote und Quelle anreichern."""
     from .matching import personal_fit_detail
+    from .readiness import check_readiness
 
     names = template_names or {}
     interests = settings.interests()
     skills = settings.skills()
     languages = settings.languages()
+    profile = settings.profile()
+    capabilities = settings.capabilities()
+    max_commute = settings.number("search.max_commute_km", 0)
     rows: list[dict[str, Any]] = []
     for application in applications:
         job_id = str(application.get("job_id") or "")
         job = jobs_by_id.get(job_id) or {}
         percent = None
         if job:
-            percent = personal_fit_detail(job, interests, skills, languages)[0]
+            percent = personal_fit_detail(
+                job,
+                interests,
+                skills,
+                languages,
+                check_readiness(
+                    job,
+                    profile,
+                    max_commute_km=max_commute,
+                    capabilities=capabilities,
+                ),
+            )[0]
         template_id = str(application.get("template_id") or "")
         rows.append(
             {

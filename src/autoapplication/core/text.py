@@ -946,6 +946,14 @@ def experience_years(werdegang: str, today: date | None = None) -> int | None:
         if months is not None:
             spans.append(months)
     if not spans:
+        # Wer die Jahre als Text nennt («10 Jahre Zoll»), hat trotzdem
+        # Berufserfahrung - ohne Zeitraum waere sie sonst unbekannt.
+        match = re.search(
+            r"\b(\d{1,2})\s*\+?\s*jahre?\b",
+            str(werdegang or "").lower(),
+        )
+        if match:
+            return max(1, min(60, int(match.group(1))))
         return None
     spans.sort()
     total = 0

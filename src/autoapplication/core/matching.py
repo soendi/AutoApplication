@@ -624,12 +624,31 @@ def job_text(job: dict[str, Any]) -> str:
     )
 
 
+# Marken, die als Teil eines anderen Wortes falsche Treffer geben
+# («Infor» steckt in «Informatik»): sie zaehlen nur als ganzes Wort.
+_WHOLE_WORD_ONLY = frozenset({"infor"})
+
+
+def _variant_in_text(variant: str, haystack: str) -> bool:
+    if variant in _WHOLE_WORD_ONLY:
+        return (
+            re.search(
+                rf"(?<![a-z0-9]){re.escape(variant)}(?![a-z0-9])", haystack
+            )
+            is not None
+        )
+    return variant in haystack
+
+
 def matching_terms(text: str, terms: Iterable[str]) -> list[str]:
     """Welche der Stichworte kommen im Text vor - auch als Verwandte?"""
     haystack = _fold(text)
     found: list[str] = []
     for term in terms:
-        if any(variant in haystack for variant in term_variants(term)):
+        if any(
+            _variant_in_text(variant, haystack)
+            for variant in term_variants(term)
+        ):
             found.append(term)
     return found
 
@@ -876,6 +895,33 @@ MATCH_FIELDS: tuple[str, ...] = (
 )
 
 
+# Gewichte der einen Trefferquote. Pflichtanforderungen (Ausbildung,
+# Erfahrung, Sprachen, Ausweise) wiegen am schwersten; Faehigkeiten und
+# Interessen ergaenzen sie. Fehlt eine Grundlage, verteilt sich ihr Anteil
+# auf die uebrigen - eine Anzeige ohne erkennbare Anforderung wird also
+# weiterhin nach den Stichworten beurteilt.
+FIT_WEIGHTS = {"pflicht": 50, "faehigkeiten": 30, "interessen": 20}
+# Erfuellte Anforderung zaehlt voll, unklare halb, fehlende nicht.
+_REQUIREMENT_CREDIT = {"erfuellt": 1.0, "unklar": 0.5}
+
+
+def requirement_breakdown(readiness: Any) -> tuple[float, int, int, int]:
+    """Guthaben, erfuellte, unklare und alle Pflichtanforderungen."""
+    findings = tuple(getattr(readiness, "findings", ()) or ())
+    met = sum(1 for item in findings if item.status == "erfuellt")
+    unclear = sum(1 for item in findings if item.status == "unklar")
+    credit = sum(_REQUIREMENT_CREDIT.get(item.status, 0.0) for item in findings)
+    return credit, met, unclear, len(findings)
+
+
+def _readiness_key(readiness: Any) -> tuple[Any, ...]:
+    findings = tuple(getattr(readiness, "findings", ()) or ())
+    return tuple(
+        (item.requirement.kind, item.requirement.detail, item.status)
+        for item in findings
+    )
+
+
 # Trefferquote je Stelle und Regel einmal berechnen: die Stellenliste rechnet
 # bei jedem Tastendruck, die Uebersicht parallel. Der Schluessel enthaelt den
 # Anzeigentext und die Stichworte, damit eine geaenderte Anzeige oder ein
@@ -889,6 +935,7 @@ def _fit_cache_key(
     interests: list[str],
     skills: list[str],
     languages: list[dict[str, str]],
+    readiness: Any = None,
 ) -> tuple[Any, ...]:
     # Jedes Feld einzeln, damit eine geaenderte Anzeige nicht mit einem
     # alten Zwischenspeicher-Wert verwechselt wird.
@@ -901,6 +948,7 @@ def _fit_cache_key(
             (normalize(str(entry.get("sprache") or "")), normalize(str(entry.get("niveau") or "")))
             for entry in languages
         ),
+        _readiness_key(readiness),
     )
 
 
@@ -920,20 +968,25 @@ def personal_fit_detail(
     interests: Iterable[str],
     skills: Iterable[str],
     languages: Iterable[dict[str, str]] | None = None,
+    readiness: Any = None,
 ) -> tuple[int | None, int, int, int, int]:
-    """Trefferquote mit den Zahlen fuer «x von y».
+    """Eine Trefferquote aus Pflichtanforderungen, Faehigkeiten, Interessen.
 
-    Gezaehlt werden alle Stichworte beider Listen und jede von der Anzeige
-    geforderte Sprache; jedes passende Stichwort zaehlt einzeln, auch wenn
-    mehrere zur selben Synonymgruppe gehoeren. Eine Sprache zaehlt mit ihrem
-    Niveau-Gewicht. Die Quote ist der Anteil der gewichteten Treffer an allen
-    Stichworten und geforderten Sprachen zusammen. Zurueck kommen Quote, getroffene und totale Interessen
-    sowie getroffene und totale Faehigkeiten.
+    Mit ``readiness`` zaehlen die Pflichtanforderungen der Anzeige - Ausbildung,
+    Erfahrung, Sprachen, Ausweise - mit 50 %, die Faehigkeiten mit 30 % und die
+    Interessen mit 20 %. Eine erfuellte Anforderung zaehlt voll, eine unklare
+    halb. Fehlt eine der drei Grundlagen, verteilt sich ihr Anteil auf die
+    uebrigen. Gibt es keine erkannte Anforderung, bleibt es bei der bisherigen
+    Quote aus Stichworten und geforderten Sprachen; ohne jede Grundlage ist der
+    Wert ``None``.
+
+    Zurueck kommen Quote, getroffene und totale Interessen sowie getroffene und
+    totale Faehigkeiten.
     """
     interests = list(interests)
     skills = list(skills)
     languages = list(languages or [])
-    key = _fit_cache_key(job, interests, skills, languages)
+    key = _fit_cache_key(job, interests, skills, languages, readiness)
     cached = _FIT_CACHE.get(key)
     if cached is not None:
         return cached
@@ -941,17 +994,47 @@ def personal_fit_detail(
     interest_hits = len(matching_terms(text, interests))
     skill_hits = len(matching_terms(text, skills))
     language_score, language_total = language_fit_detail(job, languages)
-    total = len(interests) + len(skills) + language_total
-    if total:
+    credit, _met, _unclear, required = requirement_breakdown(readiness)
+    if required:
+        parts: list[tuple[float, float]] = [
+            (FIT_WEIGHTS["pflicht"], credit / required)
+        ]
+        if skills:
+            parts.append(
+                (FIT_WEIGHTS["faehigkeiten"], skill_hits / len(skills))
+            )
+        if interests:
+            parts.append(
+                (FIT_WEIGHTS["interessen"], interest_hits / len(interests))
+            )
+        weight = sum(item_weight for item_weight, _share in parts)
         result: tuple[int | None, int, int, int, int] = (
-            round(100 * (interest_hits + skill_hits + language_score) / total),
+            round(
+                100
+                * sum(item_weight * share for item_weight, share in parts)
+                / weight
+            ),
             interest_hits,
             len(interests),
             skill_hits,
             len(skills),
         )
     else:
-        result = (None, 0, 0, 0, 0)
+        total = len(interests) + len(skills) + language_total
+        if total:
+            result = (
+                round(
+                    100
+                    * (interest_hits + skill_hits + language_score)
+                    / total
+                ),
+                interest_hits,
+                len(interests),
+                skill_hits,
+                len(skills),
+            )
+        else:
+            result = (None, 0, 0, 0, 0)
     if len(_FIT_CACHE) >= _FIT_CACHE_LIMIT:
         _FIT_CACHE.clear()
     _FIT_CACHE[key] = result
@@ -963,16 +1046,16 @@ def personal_fit(
     interests: Iterable[str],
     skills: Iterable[str],
     languages: Iterable[dict[str, str]] | None = None,
+    readiness: Any = None,
 ) -> int | None:
-    """Anteil der passenden Stichworte und Sprachen, in Prozent.
+    """Die eine Trefferquote einer Anzeige, in Prozent.
 
-    Jedes passende Stichwort zaehlt einzeln; eine von der Anzeige geforderte
-    Sprache zaehlt mit ihrem Niveau-Gewicht. Interessen und Faehigkeiten
-    bilden den Grundnenner, geforderte Sprachen kommen hinzu. Mehr passende
-    Woerter ergeben deshalb immer eine hoehere Quote. Ohne Eintraege im Profil
-    gibt es keinen Wert (``None``) - 0 % waere dort eine falsche Aussage.
+    Sie verbindet Pflichtanforderungen (Ausbildung, Erfahrung, Sprachen,
+    Ausweise), Faehigkeiten und Interessen zu einer Zahl; je hoeher, desto
+    besser passt die Anzeige zum Profil. Ohne jede Grundlage gibt es keinen
+    Wert (``None``) - 0 % waere dort eine falsche Aussage.
     """
-    return personal_fit_detail(job, interests, skills, languages)[0]
+    return personal_fit_detail(job, interests, skills, languages, readiness)[0]
 
 
 def priority_key(

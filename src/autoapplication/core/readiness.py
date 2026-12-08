@@ -202,11 +202,60 @@ class Readiness:
 # Anforderungen aus der Anzeige lesen
 # ----------------------------------------------------------------------
 _EDUCATION = re.compile(
-    r"\b(?:abgeschlossene?|erfolgreich abgeschlossene?|solide|fundierte|"
-    r"gute)\s+(?:(kaufm(?:a|ae|ä)nnische?|technische?|handwerkliche?|"
-    r"berufliche?|einschl(?:ae|ä)gige?)\s+)?"
-    r"(?:ausbildung|berufslehre|lehre|grundausbildung|studium|"
-    r"weiterbildung)\b"
+    r"\b(?:abgeschlossene[srn]?|erfolgreich abgeschlossene[srn]?|solide[srn]?|"
+    r"fundierte[srn]?|gute[srn]?)\s+"
+    r"(?:(kaufm(?:a|ae|ä)nnische[srn]?|technische[srn]?|handwerkliche[srn]?|"
+    r"berufliche[srn]?|einschl(?:ae|ä)gige[srn]?)\s+)?"
+    r"(ausbildung|berufsausbildung|berufslehre|lehre|grundausbildung|studium|"
+    r"weiterbildung|hochschulabschluss)\b"
+)
+# Die Fachrichtung nach dem Abschluss: «Studium in Informatik»,
+# «Berufsausbildung als Informatiker:in EFZ».
+_EDUCATION_FIELD = re.compile(
+    r"\b(?:in|als|f(?:u|ü)r)\s+"
+    r"([a-zäöüß0-9][a-zäöüß0-9&/.,:+\- ]{2,60}?)"
+    r"(?=[,.;\n(]|\s+(?:oder|mit|und|sowie|von)\b|$)",
+    re.IGNORECASE,
+)
+_EDUCATION_MARKERS = (
+    "ausbildung",
+    "lehre",
+    "lehrabschluss",
+    "berufsschule",
+    "berufslehre",
+    "berufsausbildung",
+    "efz",
+    "faehigkeitszeugnis",
+    "fähigkeitszeugnis",
+    "studium",
+    "diplom",
+    "bachelor",
+    "master",
+    "fachhochschule",
+    "berufsmatura",
+    "matura",
+)
+_STUDY_MARKERS = (
+    "studium",
+    "bachelor",
+    "master",
+    "fachhochschule",
+    "hochschule",
+    "universit",
+    "bsc",
+    "msc",
+)
+# «Kenntnisse in Java und Linux» - ohne «von Vorteil» ist das eine Forderung.
+_KNOWLEDGE = re.compile(
+    r"\bkenntnisse\s+(?:in|mit|von)\s+"
+    r"([a-z0-9äöü&/.,:+\- ]{2,70}?)"
+    r"(?=[,.;\n]|\s+(?:sind|ist|erforderlich|zwingend|vorausgesetzt)\b|$)",
+    re.IGNORECASE,
+)
+# «von Vorteil», «wünschenswert» und Ähnliches sind keine Pflicht.
+_OPTIONAL_CUE = re.compile(
+    r"\b(?:von vorteil|vorteilhaft|w(?:u|ü)nschenswert|idealerweise|"
+    r"optional|nice to have|pluspunkt|nicht zwingend)\b"
 )
 _LICENCE = re.compile(
     r"\b(?:f(?:u|ue|ü)hrerausweis|fahrausweis|f(?:u|ue|ü)hrerschein)"
@@ -264,8 +313,10 @@ _YEARS = re.compile(
     r"([a-z0-9äöü&/.,\- ]{2,45}?))?(?=[,.;:\n]|\s+(?:in|mit|von|bei)\s|$)"
 )
 _EXPERIENCE = re.compile(
-    r"\berfahrung(?:en)?\s+(?:in|mit)\s+([a-z0-9äöü&/.,\- ]{2,45}?)"
-    r"(?=[,.;:\n]|\s+(?:in|mit|von|bei|und)\s|$)"
+    r"\berfahrung(?:en)?\s+(?:in|im|mit)\s+"
+    r"(?:(?:bereich|gebiet)\s+|der\s+|dem\s+|den\s+)?"
+    r"([a-z0-9äöü&/.,\- ]{2,45}?)"
+    r"(?=[,.;:\n]|\s+(?:in|mit|von|bei)\s|$)"
 )
 _PERMIT = re.compile(
     r"\b(?:arbeitsbewilligung|aufenthaltsbewilligung|"
@@ -329,7 +380,11 @@ def _topic(detail: str) -> str:
         for word in re.split(r"[\s,;/]+", detail.strip(" .,;:-"))
         if word and _fold(word) not in _STOPWORDS
     ]
-    return " ".join(words[:4])
+    # «Netzwerk- und Kommunikationstechnologien» ohne das Bindewort lesen.
+    kept = words[:4]
+    if not kept:
+        return ""
+    return re.sub(r"-\s+", "-", " ".join(kept))
 
 
 def _clauses(text: str) -> list[str]:
@@ -399,6 +454,21 @@ def _licence_categories(folded: str) -> list[str]:
     return ["C"] if _LKW_TAIL.search(tail) else ["B"]
 
 
+def _education_label(kind: str, adjective: str, field: str) -> str:
+    """Lesbare Beschriftung des geforderten Abschlusses."""
+    base = (
+        "Abgeschlossenes Studium"
+        if kind == "studium"
+        else "Abgeschlossene Ausbildung"
+    )
+    if kind == "ausbildung" and adjective:
+        readable = _ADJECTIVE_LABELS.get(adjective, adjective)
+        base = f"Abgeschlossene {readable.capitalize()} Ausbildung"
+    if field:
+        base += " (" + " ".join(field.split()[:4]) + ")"
+    return base
+
+
 def requirements(job: dict[str, Any]) -> list[Requirement]:
     """Alle zwingenden Anforderungen einer Anzeige.
 
@@ -417,14 +487,42 @@ def requirements(job: dict[str, Any]) -> list[Requirement]:
 
     for clause in _clauses(text):
         folded = _fold(clause)
+        # «von Vorteil» und «wünschenswert» sind keine Pflicht.
+        if _OPTIONAL_CUE.search(folded):
+            continue
         education = _EDUCATION.search(folded)
         if education:
+            word = (education.group(2) or "").lower()
+            kind = (
+                "studium"
+                if word in {"studium", "hochschulabschluss"}
+                else "ausbildung"
+            )
             adjective = (education.group(1) or "").strip()
-            label = "Abgeschlossene Ausbildung"
-            if adjective:
-                readable = _ADJECTIVE_LABELS.get(adjective, adjective)
-                label = f"Abgeschlossene {readable.capitalize()} Ausbildung"
-            add(Requirement(kind="ausbildung", label=label, detail=adjective))
+            field = ""
+            field_match = _EDUCATION_FIELD.search(clause)
+            if field_match:
+                field = field_match.group(1).strip(" .,;:-")
+            detail = _fold(field) if field else adjective
+            add(
+                Requirement(
+                    kind=kind,
+                    label=_education_label(kind, adjective, field),
+                    detail=detail,
+                )
+            )
+        knowledge = _KNOWLEDGE.search(clause)
+        if knowledge:
+            topic = knowledge.group(1).strip(" .,;:-")
+            short = " ".join(topic.split()[:4])
+            if short:
+                add(
+                    Requirement(
+                        kind="kenntnis",
+                        label=f"Kenntnisse in {short}",
+                        detail=_fold(topic),
+                    )
+                )
         for category in _licence_categories(folded):
             add(
                 Requirement(
@@ -505,36 +603,74 @@ def requirements(job: dict[str, Any]) -> list[Requirement]:
 # ----------------------------------------------------------------------
 # Anforderungen gegen das Profil pruefen
 # ----------------------------------------------------------------------
-def _education_status(adjective: str, evidence: str) -> tuple[str, str]:
-    markers = (
-        "ausbildung",
-        "lehre",
-        "lehrabschluss",
-        "berufslehre",
-        "efz",
-        "faehigkeitszeugnis",
-        "fähigkeitszeugnis",
-        "studium",
-        "diplom",
-        "bachelor",
-        "master",
-        "fachhochschule",
-        "berufsmatura",
-        "matura",
+def _education_status(
+    requirement: Requirement, evidence: str
+) -> tuple[str, str]:
+    """Abschluss der Anzeige gegen Werdegang und Ausbildung prüfen."""
+    detail = requirement.detail
+    field_words = [
+        word
+        for word in re.split(r"[^a-z0-9äöü]+", detail)
+        if len(word) >= 4 and word not in _STOPWORDS
+    ]
+    field_present = bool(field_words) and any(
+        word in evidence for word in field_words
     )
-    has_education = any(marker in evidence for marker in markers)
-    if not adjective:
+    has_education = any(
+        marker in evidence for marker in _EDUCATION_MARKERS
+    )
+    if requirement.kind == "studium":
+        has_study = any(marker in evidence for marker in _STUDY_MARKERS)
+        # Eine Lehre als «Informatiker» ist kein Studium «Informatik»: die
+        # Fachrichtung zaehlt nur zusammen mit einem Studienbeleg.
+        if has_study and field_present:
+            return ERFUELLT, f"«{requirement.label}» steht im Werdegang"
+        if has_study:
+            return (
+                UNKLAR,
+                "Studium vorhanden, die Fachrichtung ist nicht wörtlich genannt",
+            )
+        if has_education:
+            return (
+                NICHT_ERFUELLT,
+                f"{requirement.label} gefordert, im Profil steht eine andere "
+                "Ausbildung",
+            )
+        return UNKLAR, "Im Profil ist kein Studium genannt"
+    if field_present:
+        return ERFUELLT, f"«{requirement.label}» steht im Werdegang"
+    if field_words:
+        if has_education:
+            return (
+                UNKLAR,
+                f"Ausbildung vorhanden, «{detail}» aber nicht wörtlich genannt",
+            )
+        return NICHT_ERFUELLT, f"Keine «{detail}» Ausbildung im Werdegang"
+    # Ohne Fachrichtung zaehlt die Ausbildungsart wie bisher.
+    if not detail:
         if has_education:
             return ERFUELLT, "Ausbildung im Werdegang genannt"
         return UNKLAR, "Im Werdegang ist keine abgeschlossene Ausbildung genannt"
-    if adjective and adjective in evidence:
-        return ERFUELLT, f"«{adjective}» steht im Werdegang"
+    if detail in evidence:
+        return ERFUELLT, f"«{detail}» steht im Werdegang"
     if has_education:
         return (
             UNKLAR,
-            f"Ausbildung vorhanden, «{adjective}» aber nicht wörtlich genannt",
+            f"Ausbildung vorhanden, «{detail}» aber nicht wörtlich genannt",
         )
-    return NICHT_ERFUELLT, f"Keine «{adjective}» Ausbildung im Werdegang"
+    return NICHT_ERFUELLT, f"Keine «{detail}» Ausbildung im Werdegang"
+
+
+def _knowledge_status(
+    requirement: Requirement, evidence: str
+) -> tuple[str, str]:
+    """Geforderte Kenntnisse im Profil suchen."""
+    words = [
+        word for word in requirement.detail.split() if len(word) >= 3
+    ]
+    if words and any(word in evidence for word in words):
+        return ERFUELLT, f"«{requirement.label}» steht im Profil"
+    return UNKLAR, "Im Profil steht dazu nichts"
 
 
 def _licence_key(category: str) -> str:
@@ -746,10 +882,12 @@ def check_readiness(
 
     findings: list[Finding] = []
     for requirement in found:
-        if requirement.kind == "ausbildung":
+        if requirement.kind in {"ausbildung", "studium"}:
             status, reason = _education_status(
-                requirement.detail, _fold(evidence)
+                requirement, _fold(evidence)
             )
+        elif requirement.kind == "kenntnis":
+            status, reason = _knowledge_status(requirement, _fold(evidence))
         elif requirement.kind == "ausweis":
             status, reason = _licence_status(
                 requirement.detail or "B", evidence, licences, caps

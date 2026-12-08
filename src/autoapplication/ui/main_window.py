@@ -577,6 +577,18 @@ class MainWindow(QMainWindow):
         """Doppelklick: alle gespeicherten Stellen ohne Begrenzung prüfen."""
         self._start_search(full=True)
 
+    def complete_all_addresses(self) -> None:
+        """Rechtsklick: alle Adressen prüfen, Wege rechnen, Ferne ignorieren."""
+
+        def done(message: Any) -> None:
+            self.statusBar().showMessage(str(message), 20_000)
+
+        self.run_task(
+            self.pipeline.complete_all_addresses,
+            done=done,
+            busy="Adressen und Kontakte werden vervollständigt …",
+        )
+
     def _start_search(self, *, full: bool) -> None:
         if not (
             self.settings.flag("search.api_enabled", False)

@@ -5,8 +5,16 @@ from __future__ import annotations
 import re
 from typing import Any
 
-from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QBrush, QColor
+from PySide6.QtCore import (
+    QEvent,
+    QPoint,
+    QPointF,
+    QRect,
+    Qt,
+    QTimer,
+    Signal,
+)
+from PySide6.QtGui import QActionGroup, QBrush, QColor, QPainter, QPolygonF
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -15,6 +23,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QHeaderView,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMenu,
@@ -22,8 +31,10 @@ from PySide6.QtWidgets import (
     QPushButton,
     QTableWidget,
     QTableWidgetItem,
+    QToolTip,
     QVBoxLayout,
     QWidget,
+    QWidgetAction,
 )
 
 from ..core.matching import (
@@ -32,11 +43,17 @@ from ..core.matching import (
     personal_fit_detail,
     personal_match,
     priority_key,
+    requirement_breakdown,
 )
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
-from ..core.templates import choose_template, load_templates, score_template
+from ..core.templates import (
+    choose_template,
+    fallback_template,
+    load_templates,
+    score_template,
+)
 from ..core.text import format_date, normalize
 from .dialogs import BrokerCandidatesDialog
 
@@ -109,6 +126,13 @@ def passende_jobs(
     interests = settings.interests()
     skills = settings.skills()
     languages = settings.languages()
+    # Ein schlankes Einstellungsobjekt (etwa in der Übersicht) muss kein
+    # Profil liefern; dann zählt die Reife nur, was die Anzeige sagt.
+    profile = settings.profile() if hasattr(settings, "profile") else {}
+    capabilities = (
+        settings.capabilities() if hasattr(settings, "capabilities") else {}
+    )
+    max_commute = settings.number("search.max_commute_km", 0)
     found: list[dict[str, Any]] = []
     for job in jobs:
         if (
@@ -117,7 +141,15 @@ def passende_jobs(
             or is_archived(job.get("status"))
         ):
             continue
-        percent = personal_fit_detail(job, interests, skills, languages)[0]
+        readiness_state = check_readiness(
+            job,
+            profile,
+            max_commute_km=max_commute,
+            capabilities=capabilities,
+        )
+        percent = personal_fit_detail(
+            job, interests, skills, languages, readiness_state
+        )[0]
         if fit_matches(percent, "passend", min_percent) or job_status_fits(
             job.get("status"), "passend"
         ):
@@ -167,6 +199,78 @@ CENTERED = {
     "Register",
 }
 
+# Spalten mit Filter im Kopf. Das Haekchen und «Datum» bleiben aussen vor.
+FILTER_COLUMNS = (
+    "F",
+    "Titel",
+    "Pensum",
+    "Firma",
+    "Adresse",
+    "PLZ",
+    "Ort",
+    "Weg",
+    "Ansprechperson",
+    "E-Mail",
+    "Interessen",
+    "Fähigkeiten",
+    "Treffer",
+    "Reife",
+    "Register",
+    "Briefvorlage",
+    "Quelle",
+)
+
+# Spalten mit Textfeld im Filtermenue.
+TEXT_FILTER_FIELDS = {"Titel": "title", "Firma": "company"}
+
+TEXT_FILTER_MODES = (
+    ("starts", "Beginnt mit"),
+    ("contains", "Enthält"),
+    ("not_contains", "Enthält nicht"),
+)
+
+# «Nur mit …» und «Nur ohne …» - der Text nennt, was da ist oder fehlt.
+FLAG_FILTER_LABELS = {
+    "F": ("Nur mit Formular", "Nur ohne Formular"),
+    "Adresse": ("Nur mit Adresse", "Nur ohne Adresse"),
+    "PLZ": ("Nur mit PLZ", "Nur ohne PLZ"),
+    "Ort": ("Nur mit Ort", "Nur ohne Ort"),
+    "Ansprechperson": ("Nur mit Person", "Nur ohne Person"),
+    "E-Mail": ("Nur mit E-Mail", "Nur ohne E-Mail"),
+    "Reife": ("Nur mit Reife", "Nur ohne Reife"),
+    "Register": ("Nur mit Register", "Nur ohne Register"),
+}
+
+# Feld in der Ablage fuer die Spalten «mit/ohne Angabe».
+FLAG_FILTER_FIELDS = {
+    "Adresse": "street",
+    "PLZ": "zip",
+    "Ort": "city",
+    "Ansprechperson": "contact_name",
+    "E-Mail": "contact_email",
+}
+
+
+def workload_range(value: Any) -> tuple[int, int] | None:
+    """Pensum als Bereich lesen: «80-100 %» wird zu (80, 100)."""
+    numbers = [int(item) for item in re.findall(r"\d{1,3}", str(value or ""))]
+    if not numbers:
+        return None
+    return min(numbers), max(numbers)
+
+
+def text_matches(value: Any, mode: str, needle: str) -> bool:
+    """Textfilter: beginnt, enthält oder enthält nicht (ohne Gross/klein)."""
+    haystack = normalize(str(value or ""))
+    search = normalize(str(needle or ""))
+    if not search:
+        return True
+    if mode == "starts":
+        return haystack.startswith(search)
+    if mode == "not_contains":
+        return search not in haystack
+    return search in haystack
+
 
 def hit_color(percent: int, lowest: int, highest: int) -> QColor:
     """Farbe fuer den Treffer: hoechster Wert gruen, tiefster rot."""
@@ -179,16 +283,16 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
 DEFAULT_WIDTHS = {
     "": 34,
-    "F": 26,
+    "F": 40,
     "Datum": 85,
     "Titel": 210,
-    "Pensum": 70,
+    "Pensum": 80,
     "Firma": 160,
     "Quelle": 95,
     "Adresse": 160,
     "PLZ": 55,
     "Ort": 100,
-    "Weg": 55,
+    "Weg": 66,
     "Ansprechperson": 120,
     "E-Mail": 175,
     "Interessen": 80,
@@ -364,13 +468,122 @@ def _sort_value(
     return ""
 
 
+class FilterHeader(QHeaderView):
+    """Spaltenkoepfe mit Trichter: Klick auf den Trichter filtert die Spalte."""
+
+    filter_clicked = Signal(int)
+
+    ICON_SIZE = 9
+    ICON_MARGIN = 4
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self._columns: set[int] = set()
+        self._active: set[int] = set()
+        self._tips: dict[int, str] = {}
+
+    def set_filter_columns(self, columns: Any) -> None:
+        """Nur diese Spalten tragen einen Trichter."""
+        self._columns = set(columns)
+        self.viewport().update()
+
+    def set_filter_active(self, column: int, active: bool, tip: str = "") -> None:
+        """Filter einer Spalte ein- oder ausschalten (Farbe und Mauszeiger)."""
+        if active:
+            self._active.add(column)
+        else:
+            self._active.discard(column)
+        if tip:
+            self._tips[column] = tip
+        else:
+            self._tips.pop(column, None)
+        self.viewport().update()
+
+    def icon_left(self, column: int) -> int:
+        """Linke Kante des Trichters in Bildschirmkoordinaten des Kopfes."""
+        left = self.sectionViewportPosition(column) + self.sectionSize(column)
+        left -= self.ICON_SIZE + self.ICON_MARGIN
+        # Neben dem Sortierpfeil nicht ueberlappen.
+        if self.isSortIndicatorShown() and self.sortIndicatorSection() == column:
+            left -= 11
+        return left
+
+    def filter_rect(self, column: int) -> QRect:
+        """Anklickbare Flaeche des Trichters."""
+        size = self.ICON_SIZE + 6
+        return QRect(self.icon_left(column) - 3, 0, size, self.height())
+
+    def paintSection(self, painter: QPainter, rect: QRect, index: int) -> None:
+        super().paintSection(painter, rect, index)
+        if index not in self._columns:
+            return
+        size = self.ICON_SIZE
+        x = float(self.icon_left(index))
+        y = rect.top() + (rect.height() - size) / 2
+        color = QColor("#4d8dff" if index in self._active else "#5a6373")
+        painter.save()
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(color))
+        painter.drawPolygon(
+            QPolygonF(
+                [
+                    QPointF(x, y),
+                    QPointF(x + size, y),
+                    QPointF(x + size * 0.63, y + size * 0.55),
+                    QPointF(x + size * 0.63, y + size),
+                    QPointF(x + size * 0.37, y + size),
+                    QPointF(x + size * 0.37, y + size * 0.55),
+                ]
+            )
+        )
+        painter.restore()
+
+    def mousePressEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Name
+        position = event.position().toPoint()
+        column = self.logicalIndexAt(position)
+        if (
+            column >= 0
+            and column in self._columns
+            and self.filter_rect(column).contains(position)
+        ):
+            # Der Trichter oeffnet den Filter; die Spalte wird nicht sortiert.
+            self.filter_clicked.emit(column)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def viewportEvent(self, event: Any) -> bool:
+        if event.type() == QEvent.Type.ToolTip:
+            position = event.pos()
+            column = self.logicalIndexAt(position)
+            if (
+                column >= 0
+                and column in self._columns
+                and self.filter_rect(column).contains(position)
+            ):
+                QToolTip.showText(
+                    event.globalPos(),
+                    self._tips.get(column) or "Spalte filtern",
+                    self,
+                )
+                return True
+        return super().viewportEvent(event)
+
+
 class SearchButton(QPushButton):
     """Knopf der Stellensuche; ein Doppelklick prueft alle Datensaetze."""
 
     double_clicked = Signal()
+    context_menu_requested = Signal(QPoint)
 
     def mouseDoubleClickEvent(self, event) -> None:  # noqa: N802 - Qt-Name
         self.double_clicked.emit()
+        event.accept()
+
+    def contextMenuEvent(self, event) -> None:  # noqa: N802 - Qt-Name
+        """Rechtsklick: eigenes Menue statt des Standardmenues."""
+        self.context_menu_requested.emit(event.globalPos())
         event.accept()
 
 
@@ -483,14 +696,32 @@ class JobsPage(QWidget):
         self._search_timer.timeout.connect(self.window.run_search)
         self.search_button.clicked.connect(self._search_timer.start)
         self.search_button.double_clicked.connect(self._full_search)
+        self.search_button.context_menu_requested.connect(self._search_menu)
         filters.addWidget(self.search_button)
         layout.addLayout(filters)
 
         self.table = QTableWidget(0, len(COLUMNS))
+        self._filter_header = FilterHeader(self.table)
+        self.table.setHorizontalHeader(self._filter_header)
+        self._filter_header.set_filter_columns(
+            COLUMNS.index(name) for name in FILTER_COLUMNS
+        )
+        self._filter_header.filter_clicked.connect(self._show_filter_menu)
+        self._column_filters: dict[str, dict[str, Any]] = {}
+        # Zeilen ohne den Filter der eigenen Spalte: daraus entstehen die
+        # Auswahlwerte (Pensum, Quelle), damit sie zur Tabelle passen.
+        self._filter_source: list[tuple[Any, ...]] = []
+        self._pending_text_filter: tuple[str, str, str] | None = None
+        self._text_filter_guard = False
+        self._column_filter_timer = QTimer(self)
+        self._column_filter_timer.setSingleShot(True)
+        self._column_filter_timer.setInterval(250)
+        self._column_filter_timer.timeout.connect(self._apply_pending_text_filter)
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
         self.table.horizontalHeaderItem(HIT_COLUMN).setToolTip(
-            "Treffer in Prozent. Grün ist der höchste Wert der Liste, "
-            "rot der tiefste."
+            "Treffer in Prozent: Pflichtanforderungen (Ausbildung, Erfahrung, "
+            "Sprachen, Ausweise) 50 %, Fähigkeiten 30 %, Interessen 20 %. "
+            "Grün ist der höchste Wert der Liste, rot der tiefste."
         )
         self.table.horizontalHeaderItem(COLUMNS.index("Quelle")).setToolTip(
             "Woher die Anzeige stammt: ostjob.ch oder JobScout24."
@@ -513,7 +744,10 @@ class JobsPage(QWidget):
         header = self.table.horizontalHeader()
         header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
         header.setSortIndicatorShown(True)
-        header.setToolTip("Spaltenbreite ziehen · Klick auf den Kopf sortiert")
+        header.setToolTip(
+            "Spaltenbreite ziehen · Trichter im Kopf filtert · Klick auf den "
+            "Kopf sortiert"
+        )
         header.sectionClicked.connect(self._sort_by_column)
         header.sectionResized.connect(self._queue_view_save)
         self._view_timer = QTimer(self)
@@ -646,6 +880,415 @@ class JobsPage(QWidget):
         self.refresh()
 
     # ------------------------------------------------------------------
+    # Spaltenfilter: ein Trichter im Spaltenkopf
+    # ------------------------------------------------------------------
+    def apply_column_filter(
+        self, header: str, spec: dict[str, Any] | None
+    ) -> None:
+        """Filter einer Spalte setzen oder mit ``None`` entfernen."""
+        if header not in FILTER_COLUMNS:
+            return
+        if spec:
+            self._column_filters[header] = spec
+        else:
+            self._column_filters.pop(header, None)
+        self._filter_header.set_filter_active(
+            COLUMNS.index(header),
+            header in self._column_filters,
+            self._filter_description(header),
+        )
+        self.refresh()
+
+    def _clear_all_column_filters(self) -> None:
+        """Alle Spaltenfilter entfernen, ohne die Tabelle neu zu bauen."""
+        self._column_filter_timer.stop()
+        self._pending_text_filter = None
+        if not self._column_filters:
+            return
+        self._column_filters.clear()
+        for name in FILTER_COLUMNS:
+            self._filter_header.set_filter_active(COLUMNS.index(name), False)
+
+    def _filter_description(self, header: str) -> str:
+        """Mauszeigertext des Trichters - mit dem gesetzten Filter."""
+        spec = self._column_filters.get(header)
+        if not spec:
+            return f"Spalte «{header}» filtern"
+        mode = str(spec.get("mode") or "")
+        value = spec.get("value")
+        if mode in {"starts", "contains", "not_contains"}:
+            prefix = {
+                "starts": "Beginnt mit",
+                "contains": "Enthält",
+                "not_contains": "Enthält nicht",
+            }[mode]
+            return f"{header}: {prefix} «{value}»"
+        if mode == "percent":
+            return f"Pensum umfasst {value} %"
+        if mode == "source":
+            return f"Quelle: {value}"
+        if mode == "general":
+            return "Nur allgemeine Bewerbungen"
+        if mode == "other":
+            return "Nur nicht allgemeine Bewerbungen"
+        if mode in {"with", "without"} and header in FLAG_FILTER_LABELS:
+            return FLAG_FILTER_LABELS[header][0 if mode == "with" else 1]
+        unit = {"Weg": " km", "Treffer": " %"}.get(header, "")
+        if mode == "with":
+            return "Nur Stellen mit km" if header == "Weg" else f"Nur mit {header}"
+        if mode == "without":
+            return "Nur Stellen ohne km" if header == "Weg" else f"Nur ohne {header}"
+        if mode == "min":
+            return f"Mindestens {value}{unit}"
+        if mode == "max":
+            return f"Höchstens {value}{unit}"
+        return f"Spalte «{header}» filtern"
+
+    def _matches_column_filters(
+        self,
+        item: tuple[Any, ...],
+        templates: list[Any],
+        names: dict[str, str],
+        min_score: int,
+    ) -> bool:
+        """Erfuellt die Zeile alle gesetzten Spaltenfilter?"""
+        return all(
+            self._matches_column(item, header, spec, templates, names, min_score)
+            for header, spec in self._column_filters.items()
+        )
+
+    def _matches_column(
+        self,
+        item: tuple[Any, ...],
+        header: str,
+        spec: dict[str, Any],
+        templates: list[Any],
+        names: dict[str, str],
+        min_score: int,
+    ) -> bool:
+        """Eine Zeile gegen den Filter einer Spalte pruefen."""
+        job = item[0]
+        mode = str(spec.get("mode") or "")
+        value = spec.get("value")
+        if header in TEXT_FILTER_FIELDS:
+            return text_matches(
+                job.get(TEXT_FILTER_FIELDS[header]), mode, str(value or "")
+            )
+        if header == "F":
+            present = bool(job.get("has_form"))
+            return present if mode == "with" else not present
+        if header == "Pensum":
+            span = workload_range(job.get("workload"))
+            if span is None:
+                return False
+            return span[0] <= int(value or 0) <= span[1]
+        if header in FLAG_FILTER_FIELDS:
+            present = bool(
+                str(job.get(FLAG_FILTER_FIELDS[header]) or "").strip()
+            )
+            return present if mode == "with" else not present
+        if header == "Weg":
+            distance = job.get("distance_km")
+            if mode == "with":
+                return distance is not None
+            if mode == "without":
+                return distance is None
+            if distance is None:
+                return False
+            limit = float(value or 0)
+            if mode == "min":
+                return float(distance) >= limit
+            return float(distance) <= limit
+        if header in {"Interessen", "Fähigkeiten"}:
+            count = len(item[1] if header == "Interessen" else item[2])
+            if mode == "with":
+                return count > 0
+            if mode == "without":
+                return count == 0
+            limit = int(value or 0)
+            if mode == "min":
+                return count >= limit
+            return count <= limit
+        if header == "Treffer":
+            percent = item[3]
+            if percent is None:
+                return False
+            limit = int(value or 0)
+            if mode == "min":
+                return int(percent) >= limit
+            return int(percent) <= limit
+        if header == "Reife":
+            # «mit Reife» heisst: der Haken steht in der Spalte.
+            has_mark = readiness_badge(item[8])[0].startswith("✓")
+            return has_mark if mode == "with" else not has_mark
+        if header == "Register":
+            present = bool(register_detail(job)[0])
+            return present if mode == "with" else not present
+        if header == "Briefvorlage":
+            name = briefvorlage_name(job, templates, names, min_score)
+            general = fallback_template(templates)
+            is_general = bool(general) and bool(name) and name == general.name
+            return is_general if mode == "general" else not is_general
+        if header == "Quelle":
+            return source_label(job) == str(value or "")
+        return True
+
+    def _show_filter_menu(self, column: int) -> None:
+        """Klick auf den Trichter: das Filtermenue der Spalte zeigen."""
+        if not 0 <= column < len(COLUMNS):
+            return
+        header = COLUMNS[column]
+        menu = QMenu(self)
+        if header in TEXT_FILTER_FIELDS:
+            self._text_filter_menu(menu, header)
+        elif header == "Pensum":
+            self._percent_filter_menu(menu, header)
+        elif header in {"Weg", "Interessen", "Fähigkeiten", "Treffer"}:
+            self._count_filter_menu(menu, header)
+        elif header == "Briefvorlage":
+            self._choice_filter_menu(
+                menu,
+                header,
+                (
+                    ("general", "Nur Allgemeine Bewerbungen"),
+                    ("other", "Nur nicht allgemeine Bewerbungen"),
+                ),
+            )
+        elif header == "Quelle":
+            self._source_filter_menu(menu, header)
+        elif header in FLAG_FILTER_LABELS:
+            self._choice_filter_menu(
+                menu,
+                header,
+                (
+                    ("with", FLAG_FILTER_LABELS[header][0]),
+                    ("without", FLAG_FILTER_LABELS[header][1]),
+                ),
+            )
+        else:
+            return
+        menu.addSeparator()
+        clear = menu.addAction("Filter entfernen")
+        clear.setEnabled(header in self._column_filters)
+        chosen = menu.exec(self._filter_menu_position(column))
+        if chosen is clear:
+            self.apply_column_filter(header, None)
+        elif chosen is not None:
+            self._apply_chosen_filter(header, chosen.data())
+
+    def _filter_menu_position(self, column: int) -> QPoint:
+        """Menue direkt unter dem Trichter der Spalte oeffnen."""
+        header = self._filter_header
+        width = header.sectionSize(column)
+        x = header.sectionViewportPosition(column) + max(0, width - 16)
+        return header.mapToGlobal(QPoint(x, header.height()))
+
+    def _apply_chosen_filter(self, header: str, data: Any) -> None:
+        """Auswahl aus dem Menue in einen Filter uebersetzen."""
+        if not isinstance(data, dict):
+            return
+        mode = str(data.get("mode") or "")
+        if mode == "all":
+            self.apply_column_filter(header, None)
+            return
+        if mode in {"percent", "source"}:
+            self.apply_column_filter(
+                header, {"mode": mode, "value": data.get("value")}
+            )
+            return
+        if mode in {"min", "max"} and header in {
+            "Weg",
+            "Interessen",
+            "Fähigkeiten",
+            "Treffer",
+        }:
+            self._ask_limit(header, mode)
+            return
+        self.apply_column_filter(header, {"mode": mode})
+
+    def _ask_limit(self, header: str, mode: str) -> None:
+        """«Mind. n» und «Max. n» als Zahl abfragen."""
+        unit = {"Weg": "km", "Treffer": "%"}.get(header, "")
+        maximum = 999 if header == "Weg" else 99
+        current = 10
+        spec = self._column_filters.get(header) or {}
+        if spec.get("mode") == mode:
+            current = int(spec.get("value") or current)
+        label = ("Mindestwert" if mode == "min" else "Höchstwert") + " für «"
+        label += header + "»" + (f" ({unit})" if unit else "") + ":"
+        value, accepted = QInputDialog.getInt(
+            self, "Spalte filtern", label, current, 0, maximum, 1
+        )
+        if accepted:
+            self.apply_column_filter(header, {"mode": mode, "value": int(value)})
+
+    def _choice_filter_menu(
+        self,
+        menu: QMenu,
+        header: str,
+        options: tuple[tuple[str, str], ...],
+    ) -> None:
+        """Menue mit sich ausschliessenden Punkten und «Alle»."""
+        menu.addSection(f"{header} filtern")
+        spec = self._column_filters.get(header) or {}
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        for mode, label in (*options, ("all", "Alle")):
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setActionGroup(group)
+            action.setChecked(
+                spec.get("mode") == mode if spec else mode == "all"
+            )
+            action.setData({"mode": mode})
+
+    def _count_filter_menu(self, menu: QMenu, header: str) -> None:
+        """Menue mit «mit/ohne» und Mindest-/Hoechstzahl."""
+        if header == "Weg":
+            options: tuple[tuple[str, str], ...] = (
+                ("with", "Nur mit km"),
+                ("without", "Nur ohne km"),
+                ("min", "Mind. … km"),
+                ("max", "Max. … km"),
+            )
+        elif header == "Treffer":
+            options = (("min", "Mind. … %"), ("max", "Max. … %"))
+        else:
+            options = (
+                ("with", f"Nur mit {header}"),
+                ("without", f"Nur ohne {header}"),
+                ("min", "Mind. …"),
+                ("max", "Max. …"),
+            )
+        self._choice_filter_menu(menu, header, options)
+
+    def _percent_filter_menu(self, menu: QMenu, header: str) -> None:
+        """Pensum: Prozente zwischen kleinstem und groesstem Wert der Tabelle."""
+        menu.addSection("Pensum umfasst …")
+        spec = self._column_filters.get(header) or {}
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        for value in self._workload_percentages():
+            action = menu.addAction(f"{value} %")
+            action.setCheckable(True)
+            action.setActionGroup(group)
+            action.setChecked(
+                spec.get("mode") == "percent"
+                and int(spec.get("value") or 0) == value
+            )
+            action.setData({"mode": "percent", "value": value})
+        action = menu.addAction("Alle")
+        action.setCheckable(True)
+        action.setActionGroup(group)
+        action.setChecked(not spec)
+        action.setData({"mode": "all"})
+
+    def _workload_percentages(self) -> list[int]:
+        """Prozentwerte zwischen dem kleinsten und groesstem Pensum."""
+        spans: list[tuple[int, int]] = []
+        for item in self._filter_source:
+            span = workload_range(item[0].get("workload"))
+            if span is not None:
+                spans.append(span)
+        if not spans:
+            return list(range(10, 101, 10))
+        lowest = max(1, min(span[0] for span in spans))
+        highest = min(100, max(span[1] for span in spans))
+        values = set(
+            range(lowest - lowest % 10, highest + 1, 10)
+        ) if highest >= lowest else set()
+        values.update({lowest, highest})
+        return sorted(value for value in values if 1 <= value <= 100)
+
+    def _source_filter_menu(self, menu: QMenu, header: str) -> None:
+        """Quelle: die in der Tabelle vorkommenden Portale anbieten."""
+        menu.addSection("Quelle filtern")
+        spec = self._column_filters.get(header) or {}
+        group = QActionGroup(menu)
+        group.setExclusive(True)
+        labels = sorted(
+            {source_label(item[0]) for item in self._filter_source} - {""}
+        )
+        for label in labels:
+            action = menu.addAction(label)
+            action.setCheckable(True)
+            action.setActionGroup(group)
+            action.setChecked(
+                spec.get("mode") == "source" and spec.get("value") == label
+            )
+            action.setData({"mode": "source", "value": label})
+        if not labels:
+            empty = menu.addAction("Keine Quelle in der Tabelle")
+            empty.setEnabled(False)
+        action = menu.addAction("Alle")
+        action.setCheckable(True)
+        action.setActionGroup(group)
+        action.setChecked(not spec)
+        action.setData({"mode": "all"})
+
+    def _text_filter_menu(self, menu: QMenu, header: str) -> None:
+        """Textfilter: ein Feld je Vergleich, eines davon gilt."""
+        menu.addSection(f"{header}: Textfilter")
+        spec = self._column_filters.get(header) or {}
+        widget = QWidget(menu)
+        layout = QVBoxLayout(widget)
+        layout.setContentsMargins(10, 6, 10, 6)
+        layout.setSpacing(6)
+        edits: dict[str, QLineEdit] = {}
+        for mode, label in TEXT_FILTER_MODES:
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            text = QLabel(label)
+            text.setMinimumWidth(88)
+            edit = QLineEdit()
+            edit.setPlaceholderText("Text …")
+            edit.setClearButtonEnabled(True)
+            if spec.get("mode") == mode:
+                edit.setText(str(spec.get("value") or ""))
+            row.addWidget(text)
+            row.addWidget(edit, 1)
+            layout.addLayout(row)
+            edits[mode] = edit
+            edit.textChanged.connect(
+                lambda value, chosen=mode: self._text_filter_typed(
+                    header, chosen, value, edits
+                )
+            )
+        action = QWidgetAction(menu)
+        action.setDefaultWidget(widget)
+        menu.addAction(action)
+
+    def _text_filter_typed(
+        self,
+        header: str,
+        mode: str,
+        value: str,
+        edits: dict[str, QLineEdit],
+    ) -> None:
+        """Ein Textfeld gilt: die anderen leeren, dann kurz warten."""
+        if self._text_filter_guard:
+            return
+        self._text_filter_guard = True
+        for other, edit in edits.items():
+            if other != mode and edit.text():
+                edit.clear()
+        self._text_filter_guard = False
+        self._pending_text_filter = (header, mode, value)
+        self._column_filter_timer.start()
+
+    def _apply_pending_text_filter(self) -> None:
+        """Den getippten Text nach der Pause anwenden."""
+        pending = self._pending_text_filter
+        if pending is None:
+            return
+        header, mode, value = pending
+        self._pending_text_filter = None
+        text = value.strip()
+        self.apply_column_filter(
+            header, {"mode": mode, "value": text} if text else None
+        )
+
+    # ------------------------------------------------------------------
     def _hide_forms_changed(self, checked: bool) -> None:
         """Haekchen sofort merken - auch ohne «Speichern» in den Einstellungen."""
         self.window.settings.set("search.hide_forms", checked)
@@ -773,10 +1416,14 @@ class JobsPage(QWidget):
         # Namen der Vorlagen fuer die Spalte «Briefvorlage».
         templates = load_templates(self.window.pipeline.templates_file)
         names = {template.id: template.name for template in templates}
+        min_score = int(self.window.settings.number("matching.min_score", 2) or 2)
         decorated = []
         for job in jobs:
             hits = personal_match(job, interests, skills)
-            detail = personal_fit_detail(job, interests, skills, languages)
+            readiness_state = readiness[str(job.get("id") or "")]
+            detail = personal_fit_detail(
+                job, interests, skills, languages, readiness_state
+            )
             decorated.append(
                 (
                     job,
@@ -787,7 +1434,7 @@ class JobsPage(QWidget):
                     detail[2],
                     detail[3],
                     detail[4],
-                    readiness[str(job.get("id") or "")],
+                    readiness_state,
                 )
             )
         if status in {"passend", "nicht_passend"}:
@@ -805,6 +1452,17 @@ class JobsPage(QWidget):
                 for item in decorated
                 if fit_matches(item[3], status, min_percent)
                 or job_status_fits(item[0].get("status"), status)
+            ]
+        # Auswahlwerte der Spaltenfilter (Pensum, Quelle) richten sich nach der
+        # Tabelle, die ohne den Filter der eigenen Spalte entsteht.
+        self._filter_source = list(decorated)
+        if self._column_filters:
+            decorated = [
+                item
+                for item in decorated
+                if self._matches_column_filters(
+                    item, templates, names, min_score
+                )
             ]
         # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
         decorated.sort(
@@ -827,7 +1485,6 @@ class JobsPage(QWidget):
                 reverse=not self._sort_ascending,
             )
         self._rows = [item[0] for item in decorated]
-        min_score = int(self.window.settings.number("matching.min_score", 2) or 2)
         # Waehrend des Fuellens keine Rueckmeldung je Zelle auswerten.
         self._filling = True
         self.table.setRowCount(len(decorated))
@@ -939,8 +1596,19 @@ class JobsPage(QWidget):
                             "eingetragene Sprache."
                         )
                     else:
-                        tooltip = (
-                            f"{percent} % Treffer\n"
+                        _credit, met, unclear, required = requirement_breakdown(
+                            readiness_state
+                        )
+                        tooltip = f"{percent} % Treffer\n"
+                        if required:
+                            tooltip += (
+                                f"Pflichtanforderungen: {met} von {required} "
+                                "erfüllt"
+                            )
+                            if unclear:
+                                tooltip += f", {unclear} unklar"
+                            tooltip += "\n"
+                        tooltip += (
                             f"Interessen: {interest_hits} von {interest_total} "
                             "(Stichworte)\n"
                             f"Fähigkeiten: {skill_hits} von {skill_total} "
@@ -1096,9 +1764,11 @@ class JobsPage(QWidget):
 
     def show_new_jobs(self) -> None:
         """Die zuletzt gefundenen Stellen zeigen (aus der Übersicht)."""
-        # Beide Ausblendungen aus, damit der jüngste Zugang vollständig ist.
+        # Beide Ausblendungen und alle Spaltenfilter aus, damit der jüngste
+        # Zugang vollständig ist.
         self.hide_forms.setChecked(False)
         self.hide_brokers.setChecked(False)
+        self._clear_all_column_filters()
         index = self.status.findData("neu")
         if index >= 0:
             self.status.setCurrentIndex(index)
@@ -1109,6 +1779,7 @@ class JobsPage(QWidget):
         self.search.clear()
         self.hide_forms.setChecked(False)
         self.hide_brokers.setChecked(False)
+        self._clear_all_column_filters()
         index = self.status.findData("")
         if index >= 0:
             self.status.setCurrentIndex(index)
@@ -1119,6 +1790,7 @@ class JobsPage(QWidget):
         # Beide Ausblendungen aus, damit die Zahl der Übersicht aufgeht.
         self.hide_forms.setChecked(False)
         self.hide_brokers.setChecked(False)
+        self._clear_all_column_filters()
         index = self.status.findData("passend")
         if index >= 0:
             self.status.setCurrentIndex(index)
@@ -1128,6 +1800,23 @@ class JobsPage(QWidget):
         """Doppelklick: alle gespeicherten Stellen ohne Begrenzung pruefen."""
         self._search_timer.stop()
         self.window.run_full_search()
+
+    def _search_menu(self, position: QPoint) -> None:
+        """Rechtsklick auf «Jetzt Stellen suchen»: alle Adressen nachziehen."""
+        self._address_menu().exec(position)
+
+    def _address_menu(self) -> QMenu:
+        """Menü des Rechtsklicks; getrennt, damit es prüfbar bleibt."""
+        menu = QMenu(self)
+        action = menu.addAction("Alle Adressen vervollständigen")
+        action.setStatusTip(
+            "Prüft Adressen und Ansprechpersonen aller gespeicherten Stellen "
+            "(Anrede oder Vorname ist Pflicht), gleicht PLZ und Ort ab, holt "
+            "fehlende Strassen aus dem Telefonbuch, rechnet den Arbeitsweg "
+            "und ignoriert Stellen jenseits des eingestellten Arbeitswegs."
+        )
+        action.triggered.connect(self.window.complete_all_addresses)
+        return menu
 
     def mark_broker(self) -> None:
         """Firmen der markierten oder angehakten Stellen als Vermittler merken."""

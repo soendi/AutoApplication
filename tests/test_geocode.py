@@ -12,6 +12,7 @@ from autoapplication.core.geocode import (
     geocode_address,
     place_for_postal_code,
     postal_codes_for_street,
+    town_coordinates,
 )
 
 
@@ -207,3 +208,52 @@ def test_geocode_reports_a_failed_request() -> None:
 
     with pytest.raises(GeocodeError, match="503"):
         geocode_address("Neugasse 1", "9436", "Balgach", fetch=fetch)
+
+
+def test_town_coordinates_use_the_centre_of_the_postal_code() -> None:
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        return json.dumps(
+            {
+                "results": [
+                    {
+                        "weight": 100,
+                        "attrs": {
+                            "label": "<b>9436 - Balgach</b>",
+                            "lat": 47.405067443847656,
+                            "lon": 9.60626220703125,
+                        },
+                    }
+                ]
+            }
+        ).encode("utf-8")
+
+    result = town_coordinates("9436", "Balgach", fetch=fetch)
+
+    assert result is not None
+    assert float(result.latitude) == pytest.approx(47.405067443847656)
+    assert "searchText=9436" in calls[0]
+    assert "origins=zipcode" in calls[0]
+
+
+def test_town_coordinates_without_postal_code_use_the_place() -> None:
+    def fetch(url: str, timeout: float) -> bytes:
+        return json.dumps(
+            {
+                "results": [
+                    {
+                        "weight": 100,
+                        "attrs": {
+                            "label": "<i>Ort</i> <b>Balgach (SG)</b> - Balgach",
+                            "lat": 47.405,
+                            "lon": 9.606,
+                        },
+                    }
+                ]
+            }
+        ).encode("utf-8")
+
+    assert town_coordinates("", "Balgach", fetch=fetch) is not None
+    assert town_coordinates("", "", fetch=fetch) is None

@@ -115,6 +115,8 @@ def test_experience_years_come_from_the_werdegang() -> None:
     assert experience_years("2010–2014: A\n2018–2020: B", today) == 8
     # «seit 2024» sind bis Ende 2026 drei Jahre.
     assert experience_years("seit 2024: A", today) == 3
+    # Wer die Jahre als Text nennt, hat sie trotzdem.
+    assert experience_years("10 Jahre Zoll und Disposition", today) == 10
     # Ohne lesbaren Zeitraum gibt es keinen Wert.
     assert experience_years("Techniker, Muster AG", today) is None
     assert experience_years("", today) is None

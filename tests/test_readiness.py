@@ -366,3 +366,84 @@ def test_no_requirements_is_reif() -> None:
     badge, tip = readiness_badge(readiness)
     assert badge == "–"
     assert "Keine" in tip
+
+
+# --------------------------------------------------------------------------
+# Abschluss, Fachrichtung und geforderte Kenntnisse
+
+def test_studium_with_field_is_recognised() -> None:
+    job = {
+        "title": "Softwareentwickler",
+        "description": "Abgeschlossenes Studium (FH/Uni) in Informatik.",
+    }
+    found = [item for item in requirements(job) if item.kind == "studium"]
+    assert found and "Informatik" in found[0].label
+
+    # Eine andere Ausbildung ist eine Luecke ...
+    ohne = check_readiness(
+        job,
+        _profile(
+            werdegang="Kaufmännische Lehre", ausbildung="Kaufmann EFZ"
+        ),
+    )
+    assert ohne.findings[0].status == NICHT_ERFUELLT
+
+    # ... ein Studium der geforderten Fachrichtung erfuellt sie.
+    mit = check_readiness(
+        job,
+        _profile(
+            werdegang="Studium Informatik, Bachelor",
+            ausbildung="BSc Informatik",
+        ),
+    )
+    assert mit.findings[0].status == ERFUELLT
+
+
+def test_berufsausbildung_and_mandatory_knowledge_are_recognised() -> None:
+    job = {
+        "title": "Informatiker",
+        "description": (
+            "Abgeschlossene Berufsausbildung als Informatiker:in EFZ\n"
+            "Kenntnisse in Java und SQL\n"
+            "Kenntnisse in Linux von Vorteil\n"
+        ),
+    }
+    found = requirements(job)
+    assert any(item.kind == "ausbildung" for item in found)
+    labels = [item.label for item in found if item.kind == "kenntnis"]
+    # «von Vorteil» ist keine Pflicht.
+    assert labels == ["Kenntnisse in Java und SQL"]
+
+
+def test_optional_requirements_are_ignored() -> None:
+    job = {
+        "title": "Entwickler",
+        "description": (
+            "Kenntnisse in Linux von Vorteil. Interesse an Security ist "
+            "von Vorteil."
+        ),
+    }
+    assert requirements(job) == []
+
+
+def test_experience_in_a_field_is_recognised() -> None:
+    job = {
+        "title": "Netzwerktechniker",
+        "description": (
+            "Praxisnahe Erfahrung im Bereich Netzwerk- und "
+            "Kommunikationstechnologien."
+        ),
+    }
+    found = [item for item in requirements(job) if item.kind == "erfahrung"]
+    assert found and "netzwerk" in found[0].detail
+
+
+def test_knowledge_without_profile_evidence_stays_unclear() -> None:
+    job = {
+        "title": "Entwickler",
+        "description": "Kenntnisse in Java erforderlich.",
+    }
+    readiness = check_readiness(
+        job, _profile(werdegang="", ausbildung="", faehigkeiten="SAP, Lager")
+    )
+    assert readiness.findings[0].status == UNKLAR

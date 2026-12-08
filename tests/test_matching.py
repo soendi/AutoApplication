@@ -435,3 +435,71 @@ def test_german_stems_join_word_forms() -> None:
     assert personal_match(disponent, ["disponieren"], []) == (["disponieren"], [])
     assert personal_match(berater, ["Beratung"], []) == (["Beratung"], [])
     assert personal_match(planung, ["Planung"], []) == (["Planung"], [])
+
+
+# --------------------------------------------------------------------------
+# Eine Trefferquote aus Pflichtanforderungen, Fähigkeiten und Interessen
+
+class _Requirement:
+    def __init__(self, kind: str, detail: str = "") -> None:
+        self.kind = kind
+        self.detail = detail
+        self.label = kind
+
+
+class _Finding:
+    def __init__(self, kind: str, status: str, detail: str = "") -> None:
+        self.requirement = _Requirement(kind, detail)
+        self.status = status
+
+
+class _Readiness:
+    def __init__(self, *findings: _Finding) -> None:
+        self.findings = tuple(findings)
+
+
+def test_one_quote_combines_requirements_skills_and_interests() -> None:
+    job = _job(
+        title="Zolldisponent",
+        description="Zoll und Disposition mit SAP",
+        keywords="",
+    )
+    readiness = _Readiness(
+        _Finding("ausbildung", "erfuellt"),
+        _Finding("erfahrung", "erfuellt"),
+    )
+    # Pflicht 50 % voll, Fähigkeiten 30 % zur Hälfte, Interessen 20 % voll.
+    detail = personal_fit_detail(job, ["Zoll"], ["SAP", "Lager"], [], readiness)
+    assert detail[0] == 85
+
+
+def test_unclear_and_missing_requirements_lower_the_quote() -> None:
+    job = _job(title="Entwickler", description="", keywords="")
+    unklar = _Readiness(_Finding("erfahrung", "unklar"))
+    assert personal_fit_detail(job, [], [], [], unklar)[0] == 50
+    fehlt = _Readiness(_Finding("studium", "nicht_erfuellt"))
+    assert personal_fit_detail(job, [], [], [], fehlt)[0] == 0
+
+
+def test_without_requirements_the_keyword_quote_stays() -> None:
+    job = _job(title="Zolldisponent", description="Zoll", keywords="")
+    assert personal_fit_detail(job, ["Zoll"], ["SAP"], [], _Readiness()) == (
+        personal_fit_detail(job, ["Zoll"], ["SAP"])
+    )
+
+
+def test_cache_keeps_readiness_apart() -> None:
+    job = _job(title="Entwickler", description="", keywords="")
+    ohne = personal_fit_detail(
+        job, [], [], [], _Readiness(_Finding("studium", "nicht_erfuellt"))
+    )
+    mit = personal_fit_detail(
+        job, [], [], [], _Readiness(_Finding("studium", "erfuellt"))
+    )
+    assert (ohne[0], mit[0]) == (0, 100)
+
+
+def test_infor_counts_but_not_inside_informatik() -> None:
+    # «Infor» ist ein ERP, «Informatik» ein Studium - kein SAP-Treffer.
+    assert matching_terms("Studium Informatik", ["SAP"]) == []
+    assert matching_terms("Wir arbeiten mit Infor LN", ["SAP"]) == ["SAP"]

@@ -10,6 +10,7 @@ statt eine falsche Stelle einzusetzen.
 
 from __future__ import annotations
 
+import difflib
 import json
 import re
 import unicodedata
@@ -166,6 +167,93 @@ def place_for_postal_code(
     return None
 
 
+def official_place(
+    name: str,
+    fetch: Callable[[str, float], bytes] | None = None,
+    timeout: float = 10.0,
+) -> str | None:
+    """Amtliche Schreibweise einer Ortschaft; ohne Treffer ``None``.
+
+    Das Geoportal sucht auch bei Schreibfehlern richtig («Rapperswi-Jona»
+    findet «Rapperswil-Jona»). Uebernommen wird nur ein Gemeindetreffer,
+    der dem eingegebenen Namen aehnlich genug ist - sonst waere es geraten.
+    """
+    text = " ".join(str(name or "").split())
+    if not text:
+        return None
+    params = urllib.parse.urlencode(
+        {
+            "searchText": text,
+            "type": "locations",
+            "limit": 10,
+        }
+    )
+    results = _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout)
+    wanted = _fold_text(text).replace(" ", "")
+    for entry in results:
+        attrs = entry.get("attrs") if isinstance(entry, dict) else None
+        if not isinstance(attrs, dict) or attrs.get("origin") != "gg25":
+            continue
+        label = _plain_label(attrs.get("label"))
+        candidate = re.sub(r"\s*\([A-Z]{2}\)\s*$", "", label).strip()
+        if not candidate:
+            continue
+        found = _fold_text(candidate).replace(" ", "")
+        if _place_matches(wanted, found):
+            return candidate
+        ratio = difflib.SequenceMatcher(None, wanted, found).ratio()
+        if ratio >= 0.75:
+            return candidate
+    return None
+
+
+def postal_codes_for_place(
+    name: str,
+    fetch: Callable[[str, float], bytes] | None = None,
+    timeout: float = 10.0,
+) -> list[str]:
+    """Moegliche PLZ zu einer Ortschaft, in der Reihenfolge des Portals.
+
+    Gelesen wird das amtliche Adressverzeichnis: dort steht zu jeder Adresse
+    «PLZ Ort». Eine Ortschaft mit mehreren PLZ liefert mehrere Eintraege;
+    die Wahl trifft der Aufrufer (Telefonbuch oder Strasse).
+    """
+    text = " ".join(str(name or "").split())
+    if not text:
+        return []
+    params = urllib.parse.urlencode(
+        {
+            "searchText": text,
+            "type": "locations",
+            "origins": "address",
+            "limit": 50,
+        }
+    )
+    results = _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout)
+    codes: list[str] = []
+    for entry in results:
+        attrs = entry.get("attrs") if isinstance(entry, dict) else None
+        if not isinstance(attrs, dict):
+            continue
+        try:
+            if float(entry.get("weight")) > 1000:
+                continue
+        except (TypeError, ValueError):
+            continue
+        label = _plain_label(attrs.get("label"))
+        matches = re.findall(r"(?<![\d.])(\d{4})\s+([^\d]{2,})$", label)
+        if not matches:
+            continue
+        code, place = matches[-1]
+        place = place.strip()
+        if not _place_matches(text, place):
+            continue
+        code = code.strip()
+        if code not in codes:
+            codes.append(code)
+    return codes
+
+
 def postal_codes_for_street(
     street: str,
     place: str,
@@ -258,6 +346,62 @@ def geocode_address(
             continue
         return GeocodeResult(
             label=label,
+            latitude=latitude,
+            longitude=longitude,
+        )
+    return None
+
+
+def town_coordinates(
+    plz: str,
+    place: str,
+    fetch: Callable[[str, float], bytes] | None = None,
+    timeout: float = 10.0,
+) -> GeocodeResult | None:
+    """Mittelpunkt einer Ortschaft - fuer Stellen ohne Strasse.
+
+    Ohne Strasse gibt es keine Hausadresse. Statt den Arbeitsweg offen zu
+    lassen, gilt der Mittelpunkt der PLZ (sonst der Ortschaft): er genuegt,
+    um zu entscheiden, ob eine Stelle im Arbeitsweg liegt.
+    """
+    code = re.sub(r"\D", "", str(plz or ""))[:4]
+    name = " ".join(str(place or "").split())
+    text = code or name
+    if not text:
+        return None
+    params = urllib.parse.urlencode(
+        {
+            "searchText": text,
+            "type": "locations",
+            "origins": "zipcode" if code else "gazetteer",
+            "limit": 5,
+        }
+    )
+    results = _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout)
+    for entry in results:
+        attrs = entry.get("attrs") if isinstance(entry, dict) else None
+        if not isinstance(attrs, dict):
+            continue
+        try:
+            if float(entry.get("weight")) > 1000:
+                continue
+        except (TypeError, ValueError):
+            continue
+        label = _plain_label(attrs.get("label"))
+        if code:
+            found = re.match(r"^(\d{4})", label)
+            if found is None or found.group(1) != code:
+                continue
+        elif not _place_matches(name, label):
+            continue
+        latitude = _coordinate(attrs.get("lat"))
+        longitude = _coordinate(attrs.get("lon"))
+        if not latitude or not longitude:
+            continue
+        if not (-90 <= float(latitude) <= 90 and -180 <= float(longitude) <= 180):
+            continue
+        return GeocodeResult(
+            label=label or text,
             latitude=latitude,
             longitude=longitude,
         )

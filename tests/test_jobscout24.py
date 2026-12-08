@@ -389,21 +389,25 @@ def geo_fetch(places: dict[str, str], coordinates: dict[str, tuple[float, float]
                     "attrs": {"label": "Bahnhofstrasse 1 8887 Mels"},
                 }
             ]
-        elif text.isdigit() and len(text) == 4:
-            place = places.get(text, "")
-            if place:
-                results = [
-                    {"weight": 100, "attrs": {"label": f"{text} - {place}"}}
-                ]
+        elif origins == "zipcode":
+            # Wie das echte Geoportal: nur die PLZ allein findet etwas.
+            if text.isdigit() and len(text) == 4:
+                place = places.get(text, "")
+                if place:
+                    attrs: dict[str, object] = {"label": f"{text} - {place}"}
+                    if place in coordinates:
+                        latitude, longitude = coordinates[place]
+                        attrs["lat"] = latitude
+                        attrs["lon"] = longitude
+                    results = [{"weight": 100, "attrs": attrs}]
         else:
-            for code, place in places.items():
-                if text.startswith(code) and place in coordinates:
-                    latitude, longitude = coordinates[place]
+            for place, (latitude, longitude) in coordinates.items():
+                if text.casefold() == place.casefold():
                     results = [
                         {
                             "weight": 100,
                             "attrs": {
-                                "label": f"{code} {place}",
+                                "label": f"<i>Ort</i> {place}",
                                 "lat": latitude,
                                 "lon": longitude,
                             },
@@ -464,10 +468,34 @@ def test_lookup_keeps_matching_zip_and_place() -> None:
 
 
 def test_lookup_reads_coordinates_of_a_postal_code() -> None:
-    lookup = jobscout24.PlaceLookup(
-        fetch=geo_fetch({"9436": "Balgach"}, {"Balgach": (47.4, 9.58)})
-    )
+    calls: list[str] = []
+    fetch = geo_fetch({"9436": "Balgach"}, {"Balgach": (47.4, 9.58)})
+
+    def spy(url: str, timeout: float = 10.0) -> bytes:
+        calls.append(url)
+        return fetch(url, timeout)
+
+    lookup = jobscout24.PlaceLookup(fetch=spy)
     assert lookup.coordinates("9436", "Balgach") == (47.4, 9.58)
+    # Nur die PLZ: «9436 Balgach» liefert bei origins=zipcode keine Treffer.
+    assert "searchText=9436" in calls[-1]
+    assert "origins=zipcode" in calls[-1]
+    assert "Balgach" not in calls[-1]
+
+
+def test_lookup_coordinates_ignore_a_differently_written_city() -> None:
+    lookup = jobscout24.PlaceLookup(
+        fetch=geo_fetch({"8645": "Jona"}, {"Jona": (47.23, 8.84)})
+    )
+    # Das Inserat nennt die Gemeinde, die PLZ gehoert zur Ortschaft Jona.
+    assert lookup.coordinates("8645", "Rapperswil-Jona") == (47.23, 8.84)
+
+
+def test_lookup_coordinates_without_postal_code_use_the_place() -> None:
+    lookup = jobscout24.PlaceLookup(
+        fetch=geo_fetch({}, {"Balgach": (47.4, 9.58)})
+    )
+    assert lookup.coordinates("", "Balgach") == (47.4, 9.58)
 
 
 def test_search_drops_jobs_outside_the_commute(tmp_path) -> None:

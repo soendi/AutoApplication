@@ -437,13 +437,21 @@ class PlaceLookup:
     def coordinates(
         self, zip_code: str, city: str
     ) -> tuple[float, float] | None:
-        """Koordinaten einer Ortschaft oder einer PLZ mit Ort."""
+        """Koordinaten einer Ortschaft - ueber die PLZ, sonst den Ortsnamen.
+
+        Das Geoportal findet mit ``origins=zipcode`` nur die PLZ allein;
+        «9436 Balgach» liefert dort keine Treffer. Gesucht wird deshalb mit
+        der PLZ, der Ort im Inserat bleibt fuer den Vergleich aussen vor -
+        er kann anders geschrieben sein («Rapperswil-Jona» statt «Jona»).
+        """
         code = clean_zip(zip_code)
         place = clean_place(city)
         key = (code, _fold_place(place))
         if key in self._coordinates:
             return self._coordinates[key]
-        text = " ".join(part for part in (code, place) if part)
+        # Nur die PLZ (oder nur der Ort), nie beides: sonst bleibt die
+        # Abfrage leer und der Arbeitsweg fehlt.
+        text = code or place
         if not text:
             self._coordinates[key] = None
             return None
@@ -475,11 +483,15 @@ class PlaceLookup:
             except (TypeError, ValueError):
                 continue
             label = re.sub(r"<[^>]+>", "", str(attrs.get("label") or ""))
-            if code and code not in label:
-                continue
-            if place and _fold_place(place) not in _fold_place(label):
-                # Die Beschriftung enthaelt «PLZ Ortschaft»; der Ort muss
-                # darin vorkommen, sonst ist es eine andere Gemeinde.
+            if code:
+                # Die PLZ ist die genauere Angabe. Der Ort im Inserat kann
+                # anders geschrieben sein («Rapperswil-Jona» vs «Jona») und
+                # wird hier deshalb nicht verglichen.
+                if code not in label:
+                    continue
+            elif place and _fold_place(place) not in _fold_place(label):
+                # Ohne PLZ muss der Ort in der Beschriftung stehen, sonst ist
+                # es eine andere Gemeinde.
                 continue
             result = (latitude, longitude)
             break

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 from dataclasses import replace
+from urllib.parse import parse_qs, urlsplit
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -186,6 +187,7 @@ def _pipeline(
     api_enabled=True,
     page_fetcher=None,
     company_fetcher=None,
+    address_fetcher=None,
 ):
     settings = Settings(tmp_path / "einstellungen.json")
     settings.set("search.api_enabled", api_enabled)
@@ -205,6 +207,9 @@ def _pipeline(
         # Kein echter Netzzugriff in Tests: Seiten nur, wenn ausdruecklich geliefert.
         page_fetcher=page_fetcher or (lambda url: ""),
         company_fetcher=company_fetcher or (lambda url: ""),
+        # Geoportal und Telefonbuch ebenfalls nur, wenn ausdruecklich geliefert.
+        address_fetcher=address_fetcher
+        or (lambda url, timeout: b'{"results": []}'),
     )
     return pipeline, store, outlook, settings
 
@@ -2882,3 +2887,145 @@ def test_ai_style_leaves_out_the_requirements_excerpt(tmp_path) -> None:
     assert "Meine bisherigen Stationen" in letter_style
     # Der Brief ohne KI behaelt den Auszug.
     assert sentence in letter
+
+
+def _geo_for_balgach(url: str, timeout: float) -> bytes:
+    """Geoportal-Attrappe: Balgach hat die PLZ 9436."""
+    params = parse_qs(urlsplit(url).query)
+    if "searchText" not in params:
+        # Telefonbuch: kein Treffer.
+        return (
+            b'<?xml version="1.0" encoding="utf-8"?>'
+            b'<feed xmlns="http://www.w3.org/2005/Atom"></feed>'
+        )
+    text = params["searchText"][0]
+    origins = params.get("origins", [""])[0]
+    results: list[dict[str, object]] = []
+    if origins == "zipcode" and text == "9436":
+        results = [
+            {
+                "attrs": {
+                    "label": "<b>9436 - Balgach</b>",
+                    "origin": "zipcode",
+                    "lat": 47.405067443847656,
+                    "lon": 9.60626220703125,
+                },
+                "weight": 100,
+            }
+        ]
+    elif origins == "address" and text == "Balgach":
+        results = [
+            {
+                "attrs": {
+                    "label": "Dorfstrasse 1 <b>9436 Balgach</b>",
+                    "origin": "address",
+                },
+                "weight": 9,
+            }
+        ]
+    elif not origins and text == "Balgach":
+        results = [
+            {
+                "attrs": {"label": "<b>Balgach (SG)</b>", "origin": "gg25"},
+                "weight": 100,
+            }
+        ]
+    return json.dumps({"results": results}).encode()
+
+
+def test_search_fills_the_postal_code_from_the_place(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path, address_fetcher=_geo_for_balgach)
+    pipeline.run_search()
+    row = store.get_job(MATCHING.id)
+    assert row["zip"] == "9436"
+    assert row["city"] == "Balgach"
+    # Ohne Strasse im Telefonbuch bleibt die Strasse leer - erfunden wird nichts.
+    assert row["street"] == ""
+
+
+def test_jobs_beyond_the_commute_are_ignored(tmp_path) -> None:
+    pipeline, store, _, settings = _pipeline(tmp_path)
+    settings.set("search.max_commute_km", 45)
+    near = replace(MATCHING, id="ostjob:nah", distance_km=20.0)
+    far = replace(UNRELATED, id="ostjob:weit", distance_km=60.0)
+    applied = replace(MATCHING, id="ostjob:beworben", distance_km=90.0)
+    for job in (near, far, applied):
+        store.upsert_job(job)
+    store.update_job("ostjob:nah", status="passend")
+    store.update_job("ostjob:weit", status="neu")
+    store.update_job("ostjob:beworben", status="beworben")
+
+    assert pipeline._ignore_far_jobs() == 1
+    assert store.get_job("ostjob:nah")["status"] == "passend"
+    assert store.get_job("ostjob:weit")["status"] == "ignoriert"
+    # Eine laufende Bewerbung bleibt stehen.
+    assert store.get_job("ostjob:beworben")["status"] == "beworben"
+
+
+def test_complete_all_addresses_fills_every_stored_job(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path, address_fetcher=_geo_for_balgach)
+    for job in (
+        replace(MATCHING, id="ostjob:a", zip="", city="Balgach"),
+        replace(UNRELATED, id="ostjob:b", zip="", city="Balgach"),
+    ):
+        store.upsert_job(job)
+
+    message = pipeline.complete_all_addresses()
+
+    assert "2 Stellen" in message
+    assert store.get_job("ostjob:a")["zip"] == "9436"
+    assert store.get_job("ostjob:b")["zip"] == "9436"
+
+
+def test_contact_name_needs_salutation_or_first_name() -> None:
+    assert Pipeline._name_complete("Herr Müller")
+    assert Pipeline._name_complete("Frau Meier")
+    assert Pipeline._name_complete("Daniel Grob")
+    # Ein blosser Nachname reicht nicht; die Anzeige wird erneut geprueft.
+    assert not Pipeline._name_complete("Müller")
+    assert not Pipeline._name_complete("")
+
+
+def test_complete_all_addresses_adds_the_missing_salutation(tmp_path) -> None:
+    page = (
+        "<p>Ihre Ansprechpartnerin: Frau Anna Müller, "
+        "Telefon 071 000 00 00</p>"
+    )
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    store.upsert_job(
+        replace(
+            MATCHING,
+            contact_name="Müller",
+            url="https://muster-logistik.ch/jobs/1",
+        )
+    )
+
+    pipeline.complete_all_addresses()
+
+    assert store.get_job(MATCHING.id)["contact_name"] == "Frau Müller"
+
+
+def test_without_a_street_the_commute_goes_to_the_town_centre(tmp_path) -> None:
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        return _geo_for_balgach(url, timeout)
+
+    pipeline, store, _, settings = _pipeline(tmp_path, address_fetcher=fetch)
+    settings.set("search.lat", "47.405067")
+    settings.set("search.lng", "9.606262")
+    store.upsert_job(replace(MATCHING, zip="", city="Balgach"))
+
+    pipeline.complete_all_addresses()
+
+    row = store.get_job(MATCHING.id)
+    # Keine Strasse vorhanden - erfunden wird keine.
+    assert row["street"] == ""
+    assert row["zip"] == "9436"
+    # Der Weg gilt bis zum Ortszentrum (PLZ-Mittelpunkt aus dem Geoportal).
+    assert any(
+        "searchText=9436" in url and "origins=zipcode" in url for url in calls
+    )
+    assert row["distance_km"] is not None
+    assert row["distance_km"] < 5

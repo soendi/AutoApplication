@@ -1,4 +1,4 @@
-# AutoApplication 1.2.4
+# AutoApplication 1.2.5
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -125,19 +125,21 @@ Datum, Titel, Ansprechperson, E-Mail, Firma, Ort, Adresse und PLZ sowie
 Pensum, Weg, Interessen, Fähigkeiten, Treffer, Reife und Briefvorlage. Die Spalten
 **Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
 jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
-Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt in Prozent,
-wie viele dieser Stichworte und Sprachen insgesamt passen; der Mauszeiger
-darüber nennt zusätzlich «Interessen: x von y (Stichworte)», «Fähigkeiten:
-x von y (Stichworte)» und – wenn die Anzeige eine eingetragene Sprache
-fordert – «Sprachen: n gefordert, p % gewichtet». 100 % heisst, dass jedes
-hinterlegte Stichwort vorkommt und jede geforderte Sprache in
-Muttersprache-Niveau beherrscht wird; 0 %, dass keines passt. Ohne passende
-Einträge im Profil steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
-mehrere zur selben Wortgruppe gehören. Interessen und Fähigkeiten bilden den
-Grundnenner, geforderte Sprachen kommen hinzu: Mehr passende Wörter ergeben
-eine höhere Quote; bei Sprachen entscheidet das eingetragene Niveau über das
-Gewicht. Fordert eine Stelle keine der eingetragenen Sprachen, bleibt die
-Quote wie bisher.
+Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt eine einzige Quote in Prozent.
+Pflichtanforderungen der Anzeige – Ausbildung, Erfahrung, Sprachen, Ausweise –
+zählen 50 %, Ihre Fähigkeiten 30 %, Ihre Interessen 20 %. Eine erfüllte
+Anforderung zählt voll, eine unklare halb, eine fehlende nicht; fehlt eine der
+drei Grundlagen, verteilt sich ihr Anteil auf die übrigen. So ergibt alles
+zusammen eine Zahl: je höher, desto eher passt die Stelle. Der Mauszeiger
+darüber nennt zusätzlich «Pflichtanforderungen: x von y erfüllt» samt den
+unklaren, «Interessen: x von y (Stichworte)» und «Fähigkeiten: x von y
+(Stichworte)». 100 % heisst, dass alle erkannten Anforderungen erfüllt sind und
+jedes hinterlegte Stichwort vorkommt; 0 %, dass keine Anforderung erfüllt und
+kein Stichwort gefunden wird. Nennt die Anzeige keine erkennbare Anforderung,
+bleibt es bei der Quote aus Stichworten und geforderten Sprachen; ohne jede
+Grundlage steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
+mehrere zur selben Wortgruppe gehören; bei Sprachen entscheidet das
+eingetragene Niveau über das Gewicht.
 Dabei zählen auch verwandte Begriffe und Wortstämme – «Verkäufer» trifft
 «Verkauf», «Lieferung» trifft «Lieferant», «Lager» trifft
 «Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft «Sachbearbeitung». So genügen wenige Stichworte, statt jede Schreibweise
@@ -145,15 +147,15 @@ einzeln aufzuzählen. Der höchste Prozentwert der Liste steht grün, der
 tiefste rot, dazwischen verläuft die Farbe über Gelb. Die Spalte
 **Briefvorlage** nennt die Vorlage, mit der das Anschreiben entstehen wird –
 zum Beispiel «Spedition und Logistik» oder «Allgemeine Bewerbung»; der
-Mauszeiger darüber nennt die Stichworte, die für diese Vorlage sprachen. **Passend** heisst: Die Anzeige
-deckt Ihre Interessen und Fähigkeiten ab – ihre Trefferquote erreicht
-mindestens den Wert aus **Einstellungen → Bewerbungen → Mindestens
-Trefferquote** (Standard 50 %). Die Briefvorlage ist davon unabhängig; sie
-bestimmt nur den Text des Anschreibens. Erreicht eine Stelle die Quote nicht,
-steht dort **Nicht passend**; eine eigene Einteilung «Allgemein» gibt es
-nicht mehr. Ändern Sie Profil oder Schwelle, werden die gespeicherten Zeilen
-beim nächsten Start einmal neu bewertet. Ohne Stichworte im Profil gilt
-weiter die Vorlagenpassung. Der Punkt **Neu** zeigt nur die offenen Anzeigen,
+Mauszeiger darüber nennt die Stichworte, die für diese Vorlage sprachen. **Passend** heisst: Pflichtanforderungen, Fähigkeiten und Interessen
+ergeben zusammen eine Trefferquote ab dem Wert aus **Einstellungen →
+Bewerbungen → Mindestens Trefferquote** (Standard 50 %). Die Briefvorlage ist
+davon unabhängig; sie bestimmt nur den Text des Anschreibens. Erreicht eine
+Stelle die Quote nicht, steht dort **Nicht passend**; eine eigene Einteilung
+«Allgemein» gibt es nicht mehr. Ändern Sie Profil, Häkchen oder Schwelle,
+werden die gespeicherten Zeilen beim nächsten Start einmal neu bewertet. Ohne
+Stichworte im Profil entscheidet die Quote allein aus den Pflichtanforderungen;
+nennt die Anzeige auch keine, gilt die Vorlagenpassung. Der Punkt **Neu** zeigt nur die offenen Anzeigen,
 die zuletzt dazugekommen sind – also alles, was der jüngste Suchlauf neu
 gefunden hat, egal ob passend oder nicht passend eingeteilt; die Kachel
 **Neue Stellen** zählt dieselbe Zahl. Wird eine dieser Stellen beworben,
@@ -206,6 +208,13 @@ einfache Lauf bei jeder Stelle, die noch kein Ergebnis hat, und zwar ohne
 Grenze: nach einem Lauf steht das **F** bei allen. Kontaktdaten und
 abgelaufene Anzeigen nimmt er je Lauf 15 Stück. Doppelte Einträge werden übersprungen, und der
 Zustand der Checkbox bleibt für den nächsten Start erhalten.
+Ein **Rechtsklick** auf **Jetzt Stellen neu suchen** bietet **Alle Adressen
+vervollständigen**: AutoApplication prüft für alle gespeicherten Stellen die
+Ansprechperson (Anrede oder Vorname ist Pflicht) und die Adresse, gleicht PLZ
+und Ort ab, ergänzt fehlende PLZ und Strassen (Telefonbuch), berechnet den
+Arbeitsweg für Stellen ohne Weg und setzt Stellen jenseits des eingestellten
+Arbeitswegs auf «Ignoriert». Der Lauf startet sofort und läuft im Hintergrund;
+in der Statusleiste steht danach, wie viele Stellen geprüft und ergänzt wurden.
 
 Abgelaufene Anzeigen räumen sich auch ohne Suchlauf aus: Kurz nach dem Start
 und danach stündlich prüft AutoApplication im Hintergrund die gespeicherten
@@ -230,18 +239,39 @@ Steht der Name nur neben der Bewerbungsadresse (etwa «Steven Müller …
 HR@firma.ch») oder in der Adresse selbst (`steven.mueller@…`), findet ihn die
 KI-Auslese ebenfalls; das Programm prüft ihn an denselben Listen und setzt
 Herr/Frau nur bei eindeutigem Vornamen davor.
+Steht im Datensatz nur ein Nachname ohne «Herr», «Frau» oder Vornamen, gilt
+die Ansprechperson als unvollständig: Der nächste Lauf (und **Alle Adressen
+vervollständigen** im Rechtsklick-Menü) sucht Anzeige, eingebettete Seite und
+PDF-Beilage noch einmal nach Anrede oder Vornamen ab und übernimmt den
+gefunden Namen. Erfunden wird nichts – bleibt die Anzeige stumm, bleibt der
+Name stehen, wie er ist.
 - **E-Mail** ist die Bewerbungsadresse aus der Anzeige.
-- **Adresse und PLZ** kommen zuerst aus den Portalangaben (Strasse,
+- **Adresse, PLZ und Ort** kommen zuerst aus den Portalangaben (Strasse,
 Hausnummer, Postleitzahl der Firma). Fehlen sie dort, liest AutoApplication
-Homepage, Impressum und Kontaktseite der Firma und sucht Strasse und
-Postleitzahl im geholten Text. Findet sich dort nichts, bleibt die Zeile leer
-(„–“): Die KI ist an der Firmenadresse bewusst nicht beteiligt, damit im Brief
-nie eine erfundene Adresse steht. Je Firma wird nur einmal gesucht, und
-vorhandene Adressen werden bei späteren Läufen nachgetragen.
+Homepage, Impressum und Kontaktseite der Firma und sucht Strasse, PLZ und Ort
+im geholten Text; ist keine Website angegeben, gilt die Domain der
+Bewerbungsadresse (ausser bei Portalen und privaten Mailanbietern). Danach
+prüft der Suchlauf die Angaben gegeneinander: Ein Schreibfehler im Ort wird
+nach der amtlichen Schreibweise korrigiert («8645 Rapperswi-Jona» wird zu
+«8645 Rapperswil-Jona»), eine fehlende PLZ wird zum Ort ergänzt (bei mehreren
+PLZ entscheidet das Telefonbuch), und «Haag, St. Gallen, CH» wird zu
+«9469 Haag». Fehlt die Strasse, fragt AutoApplication das Telefonbuch
+(search.ch); Sonderzeichen fallen beim Suchtext weg («Müller & Söhne AG» wird
+zu «Müller Söhne AG»). Findet sich nichts, bleibt die Zeile leer („–“): Die
+KI ist an der Firmenadresse bewusst nicht beteiligt, damit im Brief nie eine
+erfundene Adresse steht. Je Firma wird nur einmal gesucht, und vorhandene
+Adressen werden bei späteren Läufen nachgetragen.
+- **Arbeitsweg.** Sind Strasse, PLZ und Ort beisammen, berechnet
+AutoApplication den Weg ab der eigenen Adresse für alle Stellen, die noch
+keinen zeigen. Fehlt die Strasse, gilt der Mittelpunkt der Ortschaft (der
+PLZ-Mittelpunkt aus dem Geoportal) – so bekommen auch Stellen ohne Adresse
+einen Weg, ohne dass eine Strasse erfunden wird. Liegt er über dem Arbeitsweg aus den Einstellungen, wird die
+Stelle auf «Ignoriert» gesetzt; «Beworben», «Zusage» und «Archiviert» bleiben
+unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.4-Setup.exe` von der
+`AutoApplication-1.2.5-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -340,8 +370,10 @@ Unter den Fähigkeiten steht die Tabelle **Sprachen** mit den Spalten **Sprache*
 und **Niveau**, zum Beispiel `Deutsch / Muttersprache`, `Englisch / gute
 mündliche und schriftliche Kommunikation`, `Französisch / Grundkenntnisse`.
 Das Niveau ist Freitext; für die Trefferquote zählt Muttersprache 100 %, sehr
-gut 90 %, gut 70 % und Grundkenntnisse 40 %. Nennt eine Anzeige eine Sprache,
-kommt dieses Gewicht zu den Treffern und die Sprache in den Nenner; eine
+gut 90 %, gut 70 % und Grundkenntnisse 40 %. Nennt eine Anzeige an einer
+Anforderungsstelle eine Sprache, ist sie eine Pflichtanforderung und erfüllt,
+sobald das eingetragene Niveau reicht. Erkennt die Prüfung keine Anforderung,
+kommt das Gewicht zu den Treffern und die Sprache in den Nenner; eine
 geforderte Sprache mit schwachem Niveau hebt die Quote deshalb weniger als
 Deutsch oder Englisch. Sprachen, die die Anzeige nicht nennt, verändern die
 Quote nicht. Es zählen nur echte Anforderungsstellen – Titel, Stichworte,

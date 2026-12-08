@@ -1,0 +1,228 @@
+"""Tests fuer den Adressabgleich: PLZ, Ort und Strasse ergaenzen."""
+
+from __future__ import annotations
+
+import json
+from urllib.parse import parse_qs, urlsplit
+
+from autoapplication.core.addresses import AddressLookup, parse_place, same_place
+
+ZIP_PLACES = {
+    "8001": "Zürich",
+    "8004": "Zürich",
+    "8645": "Jona",
+    "9000": "St. Gallen",
+    "9469": "Haag (Rheintal)",
+}
+
+SPELLINGS = {
+    "Haag": "Haag (Rheintal)",
+    "Jona": "Jona",
+    "Rapperswil-Jona": "Rapperswil-Jona",
+    "Rapperswi-Jona": "Rapperswil-Jona",
+    "St. Gallen": "St. Gallen",
+    "Zürich": "Zürich",
+}
+
+ADDRESSES = {
+    "Haag": [("9469", "Haag (Rheintal)")],
+    "Jona": [("8645", "Jona")],
+    "Rapperswil-Jona": [("8645", "Jona")],
+    "Zürich": [("8001", "Zürich"), ("8004", "Zürich")],
+}
+
+
+def make_geo():
+    """Geoportal nachbilden: PLZ, Ortsnamen und Adressen."""
+    calls: list[tuple[str, str]] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        params = parse_qs(urlsplit(url).query)
+        text = params["searchText"][0]
+        origins = params.get("origins", [""])[0]
+        calls.append((text, origins))
+        results: list[dict[str, object]] = []
+        if origins == "zipcode":
+            place = ZIP_PLACES.get(text)
+            if place:
+                results = [
+                    {
+                        "attrs": {
+                            "label": f"<b>{text} - {place}</b>",
+                            "origin": "zipcode",
+                        },
+                        "weight": 100,
+                    }
+                ]
+        elif origins == "address":
+            results = [
+                {
+                    "attrs": {
+                        "label": f"Weg 1 <b>{code} {place}</b>",
+                        "origin": "address",
+                    },
+                    "weight": 9,
+                }
+                for code, place in ADDRESSES.get(text, [])
+            ]
+        else:
+            spelling = SPELLINGS.get(text)
+            if spelling:
+                results = [
+                    {
+                        "attrs": {
+                            "label": f"<b>{spelling} (SG)</b>",
+                            "origin": "gg25",
+                        },
+                        "weight": 100,
+                    }
+                ]
+        return json.dumps({"results": results}).encode()
+
+    return fetch, calls
+
+
+def atom(entries: list[dict[str, str]]) -> bytes:
+    """Atom-Antwort des Telefonbuchs nachbilden."""
+    parts = [
+        '<?xml version="1.0" encoding="utf-8"?>',
+        '<feed xmlns="http://www.w3.org/2005/Atom">',
+    ]
+    for entry in entries:
+        parts.append(
+            "<entry><title>{}</title><content>{}</content></entry>".format(
+                entry.get("name", ""), entry.get("content", "")
+            )
+        )
+    parts.append("</feed>")
+    return "".join(parts).encode()
+
+
+def make_phone(entries):
+    """Telefonbuch nachbilden; ``entries`` ordnet Suchtext den Treffern zu."""
+    calls: list[dict[str, list[str]]] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        params = parse_qs(urlsplit(url).query)
+        calls.append(params)
+        return atom(entries.get(params["was"][0], []))
+
+    return fetch, calls
+
+
+def test_typo_in_city_is_corrected_with_its_postal_code():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        zip_code="8645", city="Rapperswi-Jona"
+    )
+    assert done.zip == "8645"
+    assert done.city == "Rapperswil-Jona"
+
+
+def test_place_with_canton_keeps_only_the_place():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(city="Haag, St. Gallen, CH")
+    assert done.zip == "9469"
+    assert done.city == "Haag"
+
+
+def test_missing_postal_code_is_filled_from_the_place():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(city="Jona")
+    assert (done.zip, done.city) == ("8645", "Jona")
+
+
+def test_several_postal_codes_ask_the_phonebook():
+    geo_fetch, _ = make_geo()
+    phone_fetch, calls = make_phone(
+        {
+            "Muster AG": [
+                {
+                    "name": "Muster AG",
+                    "content": "Telefon 044 123 45 67, Bahnhofstrasse 1, "
+                    "8001 Zürich",
+                }
+            ]
+        }
+    )
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Muster AG", city="Zürich"
+    )
+    assert done.zip == "8001"
+    assert calls and calls[0]["wo"] == ["Zürich"]
+
+
+def test_missing_street_comes_from_the_phonebook():
+    geo_fetch, _ = make_geo()
+    phone_fetch, calls = make_phone(
+        {
+            "Muster AG": [
+                {
+                    "name": "Muster AG",
+                    "content": "Telefon 044 123 45 67, Bahnhofstrasse 1, "
+                    "8001 Zürich",
+                }
+            ]
+        }
+    )
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Muster AG", zip_code="8001", city="Zürich"
+    )
+    assert done.street == "Bahnhofstrasse 1"
+    assert done.ready
+    assert calls[0]["was"] == ["Muster AG"]
+
+
+def test_without_a_hit_no_street_is_invented():
+    geo_fetch, _ = make_geo()
+    phone_fetch, _ = make_phone({})
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Niemand AG", zip_code="8001", city="Zürich"
+    )
+    assert done.street == ""
+
+
+def test_a_wrong_postal_code_gives_way_to_the_place():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(zip_code="9000", city="Jona")
+    assert (done.zip, done.city) == ("8645", "Jona")
+
+
+def test_special_characters_are_dropped_in_the_phonebook_query():
+    geo_fetch, _ = make_geo()
+
+    def phone_fetch(url: str, timeout: float) -> bytes:
+        assert "was=M%C3%BCller+S%C3%B6hne+AG" in url
+        return atom([])
+
+    AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Müller & Söhne AG, Zürich", zip_code="8001", city="Zürich"
+    )
+
+
+def test_phonebook_is_asked_only_once_per_company():
+    geo_fetch, _ = make_geo()
+    phone_fetch, calls = make_phone(
+        {
+            "Muster AG": [
+                {
+                    "name": "Muster AG",
+                    "content": "Bahnhofstrasse 1, 8001 Zürich",
+                }
+            ]
+        }
+    )
+    lookup = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch)
+    lookup.complete(company="Muster AG", zip_code="8001", city="Zürich")
+    lookup.complete(company="Muster AG", zip_code="8001", city="Zürich")
+    assert len(calls) == 1
+
+
+def test_parse_place_splits_place_canton_and_country():
+    assert parse_place("Haag, St. Gallen, CH") == ("Haag", "St. Gallen", "CH")
+    assert parse_place("Jona") == ("Jona", "", "")
+
+
+def test_same_place_knows_the_longer_municipality_name():
+    assert same_place("Jona", "Rapperswil-Jona")
+    assert not same_place("Jona", "Zürich")

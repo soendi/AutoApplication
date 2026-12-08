@@ -1,3 +1,43 @@
+## AutoApplication 1.2.5
+
+### Neu
+
+- **Adressen vervollständigen sich nach der Suche.** Fehlt im Inserat die
+  Strasse, sucht AutoApplication sie im Telefonbuch (search.ch); Sonderzeichen
+  fallen im Suchtext weg, und was sich nicht findet, bleibt leer («–») –
+  erfunden wird keine Strasse. PLZ und Ort werden gegeneinander geprüft:
+  «8645 Rapperswi-Jona» wird zu «8645 Rapperswil-Jona», eine fehlende PLZ
+  wird zum Ort gesucht (bei mehreren PLZ entscheidet das Telefonbuch), und
+  «Haag, St. Gallen, CH» wird zu «9469 Haag». Nennt die Anzeige nur eine
+  Firma, liest das Programm Strasse, PLZ und Ort von ihrer Website; die
+  Domain stammt aus der Bewerbungsadresse, ausser bei Jobportalen und
+  privaten Mailanbietern.
+- **Ansprechperson braucht Anrede oder Vorname.** Steht im Datensatz nur ein
+  Nachname, gilt die Person als unvollständig: Der nächste Lauf und der
+  Rechtsklick-Lauf suchen Anzeige, eingebettete Seite und PDF-Beilage noch
+  einmal nach «Herr», «Frau» oder einem Vornamen ab. Übernommen wird nur ein
+  Name mit Anrede oder Vornamen – geraten wird nichts.
+- **Rechtsklick auf «Jetzt Stellen neu suchen»: «Alle Adressen
+  vervollständigen».** Der Menüpunkt prüft alle gespeicherten Stellen in einem
+  Hintergrundlauf – Ansprechperson, PLZ und Ort, fehlende Strassen und den
+  Arbeitsweg – und ignoriert zu weite Stellen. Die Statusleiste meldet danach,
+  wie viele Stellen geprüft und ergänzt wurden.
+
+### Verbessert
+
+- **Arbeitsweg zum Ortszentrum.** Fehlt die Strasse, rechnet AutoApplication
+  den Weg zum Mittelpunkt der Ortschaft (PLZ-Zentrum aus dem Geoportal)
+  statt gar keinen Weg anzuzeigen; das Protokoll vermerkt «Ortszentrum».
+  Stellen jenseits des eingestellten Arbeitswegs werden wie bisher ignoriert.
+
+### Behoben
+
+- **JobScout24: Arbeitswege blieben oft leer.** Die Ortsabfrage beim
+  Geoportal schickte «PLZ Ort» mit `origins=zipcode` und erhielt keine
+  Treffer; sie sucht jetzt nur noch mit der PLZ. Adressen, deren Ortsname
+  anders geschrieben ist («Rapperswil-Jona» statt «Jona»), verlieren ihren
+  Weg nicht mehr.
+
 ## AutoApplication 1.2.4
 
 ### Neu

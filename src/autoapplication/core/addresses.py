@@ -1,0 +1,291 @@
+"""Adressen einer Stelle pruefen und vervollstaendigen.
+
+Die Reihenfolge folgt dem Alltag der Inserate:
+
+1. «Haag, St. Gallen, CH» ist ein Ort mit Kanton und Land. Uebernommen
+   werden nur Ortschaft und PLZ.
+2. PLZ und Ort werden gegeneinander geprueft. Ein Schreibfehler im Ort wird
+   nach der amtlichen Schreibweise korrigiert («Rapperswi-Jona» wird zu
+   «Rapperswil-Jona»); passt die PLZ zu einem anderen Ort, entscheidet die
+   PLZ des Ortes.
+3. Fehlt die PLZ, wird sie zum Ort gesucht. Gibt es mehrere, entscheidet
+   das Telefonbuch anhand der Firma.
+4. Fehlt die Strasse, wird sie im Telefonbuch gesucht - ohne Sonderzeichen
+   im Suchtext. Bleibt sie unklar, bleibt sie leer; erfunden wird nichts.
+
+Alle Abfragen laufen ueber das amtliche Geoportal und das Telefonbuch.
+Ohne Netz oder ohne Treffer bleibt der bisherige Wert stehen.
+"""
+
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+from typing import Callable
+
+from . import geocode, phonebook
+from .ostjob import clean_place, clean_zip
+from .text import normalize
+
+
+@dataclass(frozen=True)
+class Address:
+    """Strasse, PLZ und Ort einer Stelle."""
+
+    street: str = ""
+    zip: str = ""
+    city: str = ""
+
+    @property
+    def ready(self) -> bool:
+        """Sind alle drei Angaben vorhanden?"""
+        return bool(self.street and self.zip and self.city)
+
+
+def parse_place(value: str | None) -> tuple[str, str, str]:
+    """«Haag, St. Gallen, CH» in Ortschaft, Kanton und Land zerlegen."""
+    parts = [part.strip() for part in str(value or "").split(",")]
+    place = parts[0] if parts else ""
+    canton = parts[1] if len(parts) > 1 else ""
+    country = parts[2] if len(parts) > 2 else ""
+    return place, canton, country
+
+
+def _fold(value: str | None) -> str:
+    """Vergleichsform eines Ortsnamens ohne Akzente und Satzzeichen."""
+    text = normalize(value).replace("sankt", "st").replace("saint", "st")
+    return re.sub(r"[^a-z0-9]+", "", text)
+
+
+def same_place(left: str | None, right: str | None) -> bool:
+    """Meinen zwei Angaben dieselbe Ortschaft?
+
+    «Jona» und «Rapperswil-Jona» sind dieselbe Gemeinde; der laengere,
+    amtliche Name gilt.
+    """
+    a, b = _fold(left), _fold(right)
+    if not a or not b:
+        return False
+    return a == b or a in b or b in a
+
+
+class AddressLookup:
+    """PLZ, Ort und Strasse ueber Geoportal und Telefonbuch ergaenzen."""
+
+    def __init__(
+        self,
+        fetch: Callable[[str, float], bytes] | None = None,
+        phone_fetch: Callable[[str, float], bytes] | None = None,
+        phonebook_key: str = "",
+        timeout: float = 10.0,
+    ) -> None:
+        self.fetch = fetch
+        # Das Telefonbuch hat einen eigenen Fetcher, damit Tests beide
+        # Quellen getrennt bedienen koennen.
+        self.phone_fetch = phone_fetch or fetch
+        self.phonebook_key = str(phonebook_key or "")
+        self.timeout = timeout
+        self._places: dict[str, str] = {}
+        self._spellings: dict[str, str] = {}
+        self._codes: dict[str, list[str]] = {}
+        self._street_codes: dict[tuple[str, str], list[str]] = {}
+        self._phones: dict[tuple[str, str], phonebook.PhoneEntry | None] = {}
+        self._address_coordinates: dict[
+            tuple[str, str, str], geocode.GeocodeResult | None
+        ] = {}
+        self._centres: dict[
+            tuple[str, str], geocode.GeocodeResult | None
+        ] = {}
+
+    # ------------------------------------------------------------------
+    def place_for_zip(self, code: str) -> str:
+        """Ort zu einer PLZ; leer ohne Treffer."""
+        key = clean_zip(code)
+        if not key:
+            return ""
+        if key not in self._places:
+            try:
+                found = geocode.place_for_postal_code(
+                    key, fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = None
+            self._places[key] = clean_place(found or "")
+        return self._places[key]
+
+    def official_place(self, name: str) -> str:
+        """Amtliche Schreibweise eines Ortes, auch bei Schreibfehlern."""
+        key = clean_place(name)
+        if not key:
+            return ""
+        if key not in self._spellings:
+            try:
+                found = geocode.official_place(
+                    key, fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = ""
+            self._spellings[key] = clean_place(found or "")
+        return self._spellings[key]
+
+    def zips_for_place(self, name: str) -> list[str]:
+        """PLZ zu einer Ortschaft; leer ohne Treffer."""
+        key = clean_place(name)
+        if not key:
+            return []
+        if key not in self._codes:
+            try:
+                found = geocode.postal_codes_for_place(
+                    key, fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = []
+            self._codes[key] = [clean_zip(code) for code in found if clean_zip(code)]
+        return self._codes[key]
+
+    def zips_for_street(self, street: str, city: str) -> list[str]:
+        """PLZ, die zu Strasse und Ort passen."""
+        key = (" ".join(str(street or "").split()), clean_place(city))
+        if not key[0] or not key[1]:
+            return []
+        if key not in self._street_codes:
+            try:
+                found = geocode.postal_codes_for_street(
+                    key[0], key[1], fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = []
+            self._street_codes[key] = [
+                clean_zip(code) for code in found if clean_zip(code)
+            ]
+        return self._street_codes[key]
+
+    def address_coordinates(
+        self, street: str, code: str, city: str
+    ) -> geocode.GeocodeResult | None:
+        """Koordinaten einer vollstaendigen Adresse."""
+        key = (" ".join(str(street or "").split()), clean_zip(code), clean_place(city))
+        if key not in self._address_coordinates:
+            try:
+                found = geocode.geocode_address(
+                    key[0], key[1], key[2], fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = None
+            self._address_coordinates[key] = found
+        return self._address_coordinates[key]
+
+    def town_centre(
+        self, code: str, city: str
+    ) -> geocode.GeocodeResult | None:
+        """Mittelpunkt einer Ortschaft - fuer Stellen ohne Strasse."""
+        key = (clean_zip(code), clean_place(city))
+        if key not in self._centres:
+            try:
+                found = geocode.town_coordinates(
+                    key[0], key[1], fetch=self.fetch, timeout=self.timeout
+                )
+            except (geocode.GeocodeError, OSError):
+                found = None
+            self._centres[key] = found
+        return self._centres[key]
+
+    def phone_entry(
+        self, company: str, place: str = ""
+    ) -> phonebook.PhoneEntry | None:
+        """Adresse einer Firma im Telefonbuch; hoechstens einmal je Firma."""
+        name = str(company or "").strip()
+        if not name:
+            return None
+        key = (name, clean_place(place) or clean_zip(place))
+        if key not in self._phones:
+            try:
+                self._phones[key] = phonebook.lookup_company(
+                    name,
+                    key[1],
+                    fetch=self.phone_fetch,
+                    timeout=self.timeout,
+                    key=self.phonebook_key,
+                )
+            except (phonebook.PhonebookError, OSError):
+                self._phones[key] = None
+        return self._phones[key]
+
+    # ------------------------------------------------------------------
+    def complete(
+        self,
+        *,
+        company: str = "",
+        street: str = "",
+        zip_code: str = "",
+        city: str = "",
+    ) -> Address:
+        """Strasse, PLZ und Ort nach den Regeln des Suchlaufs ergaenzen."""
+        street = " ".join(str(street or "").split())
+        code = clean_zip(zip_code)
+        place, canton, country = parse_place(city)
+        place = clean_place(place)
+        # Bei «Ort, Kanton, Land» bleibt der Ort, wie er dasteht; der Kanton
+        # dient nur der Abgrenzung und wird nicht uebernommen.
+        fix_spelling = not (canton or country)
+
+        if not code and place:
+            code = self._zip_for_place(company, place)
+        if code and place:
+            code, place = self._agree(code, place, street, company, fix_spelling)
+        elif code and not place:
+            place = self.place_for_zip(code)
+
+        if not street and company:
+            entry = self.phone_entry(company, place or code)
+            if entry is not None:
+                street = entry.street or ""
+                if not code and entry.zip:
+                    code = clean_zip(entry.zip)
+                if not place and entry.city:
+                    place = clean_place(entry.city)
+        return Address(street=street, zip=code, city=place)
+
+    # ------------------------------------------------------------------
+    def _zip_for_place(self, company: str, place: str) -> str:
+        """PLZ zum Ort; bei mehreren entscheidet das Telefonbuch."""
+        codes = self.zips_for_place(place)
+        if len(codes) == 1:
+            return codes[0]
+        if len(codes) > 1 and company:
+            entry = self.phone_entry(company, place)
+            if entry is not None and entry.zip:
+                return clean_zip(entry.zip)
+        return ""
+
+    def _agree(
+        self,
+        code: str,
+        place: str,
+        street: str,
+        company: str,
+        fix_spelling: bool,
+    ) -> tuple[str, str]:
+        """PLZ und Ort gegeneinander pruefen und ein stimmiges Paar liefern."""
+        official = self.place_for_zip(code)
+        spelling = self.official_place(place) if fix_spelling else place
+        spelling = spelling or place
+        if official and same_place(official, spelling):
+            # Gleiche Gemeinde: die amtliche Schreibweise gilt, die PLZ bleibt.
+            return code, spelling or official
+        # Die beiden Angaben gehoeren nicht zusammen. Zuerst die PLZ zum Ort
+        # suchen, dann das Telefonbuch fragen.
+        codes = self.zips_for_street(street, spelling) if street else []
+        if len(codes) == 1:
+            return codes[0], spelling
+        codes = self.zips_for_place(spelling)
+        if len(codes) == 1:
+            return codes[0], spelling
+        if len(codes) > 1 and company:
+            entry = self.phone_entry(company, spelling)
+            if entry is not None and entry.zip:
+                return clean_zip(entry.zip), clean_place(entry.city) or spelling
+        if official:
+            # Die PLZ ist die genauere Angabe: der Ort richtet sich danach.
+            return code, official
+        return code, spelling

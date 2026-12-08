@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import embed, jobscout24, ocr, pdf, register
+from . import addresses, embed, geocode, jobscout24, ocr, pdf, phonebook, register
 from .brokers import looks_like_broker
 from .appointments import extract_next_steps
 from .ai import (
@@ -53,6 +53,7 @@ from .documents import (
 from .imap_mail import GmailImapClient, ImapError
 from .matching import fit_status as fit_status_for, personal_fit_detail
 from .models import Job
+from .names import split_person_name
 from .ostjob import (
     OstjobClient,
     OstjobError,
@@ -63,7 +64,7 @@ from .ostjob import (
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
 from .readiness import Readiness, check_readiness
 from .sources import identity_key, search_all
-from .store import IGNORED_STATUSES, Store
+from .store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES, Store
 from .templates import (
     Template,
     choose_template,
@@ -85,6 +86,7 @@ from .text import (
     emails,
     follows_street,
     format_date,
+    haversine_km,
     name_near_email,
     format_datetime,
     normalize,
@@ -108,7 +110,30 @@ _STATION_BLOCK = re.compile(
 
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
-FIT_RULE_VERSION = "8"
+FIT_RULE_VERSION = "9"
+
+# Mailanbieter und Jobportale: ihre Domain ist keine Firmenwebsite. Eine
+# Bewerbungsadresse bei einem dieser Anbieter taugt nicht fuer den
+# Adressabgleich.
+_PRIVATE_MAIL_DOMAINS = {
+    "bluewin.ch",
+    "gmail.com",
+    "gmx.ch",
+    "gmx.net",
+    "googlemail.com",
+    "hispeed.ch",
+    "hotmail.com",
+    "icloud.com",
+    "jobscout24.ch",
+    "jobs.ch",
+    "live.com",
+    "me.com",
+    "ostjob.ch",
+    "outlook.com",
+    "sunrise.ch",
+    "sunrisemail.ch",
+    "yahoo.com",
+}
 
 class DuplicateApplicationError(ValueError):
     """Fuer dieselbe Stelle gibt es bereits eine Bewerbung."""
@@ -735,6 +760,7 @@ class Pipeline:
         templates_file: Path | None = None,
         page_fetcher: Callable[[str], str] | None = None,
         company_fetcher: Callable[[str], str] | None = None,
+        address_fetcher: Callable[[str, float], bytes] | None = None,
     ) -> None:
         self.settings = settings
         self.store = store
@@ -758,7 +784,11 @@ class Pipeline:
         # Einmal geholte Anzeigenseiten nicht erneut laden.
         self._page_texts: dict[str, str] = {}
         # Firmenadressen je Domain nur einmal im Netz suchen.
-        self._address_cache: dict[str, tuple[str, str]] = {}
+        self._address_cache: dict[str, tuple[str, str, str]] = {}
+        # PLZ, Ort und Strasse je Stelle pruefen; einmal je Lauf.
+        self._addresses: addresses.AddressLookup | None = None
+        # Geoportal und Telefonbuch; im Test durch eine Attrappe ersetzbar.
+        self._address_fetcher = address_fetcher
         # Text der PDF-Beilaen je Anzeige (viele Portale haengen eine an).
         self._pdf_texts: dict[str, str] = {}
         # Inhalt eingebetteter Rahmen (dort steht oft die ganze Ausschreibung).
@@ -782,7 +812,13 @@ class Pipeline:
         self._register_errors: set[str] = set()
 
     def _fit_rule_key(self) -> str:
-        """Kennung der Regel «Passend» aus Profil und Schwelle."""
+        """Kennung der Regel «Passend» aus Profil und Schwelle.
+
+        Die Trefferquote zaehlt auch die Pflichtanforderungen mit; darum
+        gehoeren Werdegang, Ausbildung, Ausweise und die Haekchen aus
+        «Persoenliches» in die Kennung.
+        """
+        profile = self.settings.profile()
         payload = "\n".join(
             [
                 FIT_RULE_VERSION,
@@ -792,6 +828,17 @@ class Pipeline:
                 "\n".join(
                     f"{entry['sprache']}={entry['niveau']}"
                     for entry in self.settings.languages()
+                ),
+                str(self.settings.flag("matching.readiness_gate", True)),
+                "\n".join(
+                    f"{key}={profile.get(key) or ''}"
+                    for key in sorted(profile)
+                ),
+                "\n".join(
+                    f"{key}={bool(value)}"
+                    for key, value in sorted(
+                        self.settings.capabilities().items()
+                    )
                 ),
             ]
         )
@@ -803,8 +850,9 @@ class Pipeline:
         Laeuft einmal, wenn sich Profil, Schwelle oder Regel geaendert haben;
         die Kennung steht danach in der Ablage. Geprueft werden beide
         Einteilungen - eine Zeile «Nicht passend» wird also wieder «passend»,
-        sobald ihre Trefferquote die Schwelle erreicht. Ohne Stichworte im
-        Profil bleibt die Vorlagenpassung das Mass.
+        sobald ihre Trefferquote die Schwelle erreicht. Die Quote zaehlt die
+        Pflichtanforderungen der Anzeige mit; eine Stelle ohne Profilstichworte
+        braucht die Vorlagenpassung also nicht mehr.
         """
         key = self._fit_rule_key()
         if self.store.meta_get("fit_rule", "") == key:
@@ -812,16 +860,19 @@ class Pipeline:
         interests = self.settings.interests()
         skills = self.settings.skills()
         languages = self.settings.languages()
-        if not interests and not skills and not languages:
-            self.store.meta_set("fit_rule", key)
-            return 0
         min_percent = int(self.settings.number("matching.min_percent", 50))
         changed = 0
         for row in self.store.list_jobs(limit=100_000):
             status = str(row.get("status") or "")
             if status not in {"passend", "ohne_passung"}:
                 continue
-            fit = personal_fit_detail(row, interests, skills, languages)[0]
+            fit = personal_fit_detail(
+                row,
+                interests,
+                skills,
+                languages,
+                self.job_readiness(row),
+            )[0]
             if fit is None:
                 continue
             new_status = fit_status_for(fit, min_percent)
@@ -840,6 +891,7 @@ class Pipeline:
             self.settings.interests(),
             self.settings.skills(),
             self.settings.languages(),
+            self.job_readiness(row),
         )[0]
         if fit is None:
             return "neu"
@@ -1303,22 +1355,24 @@ class Pipeline:
         return street, zip_code
 
     @staticmethod
-    def _address_from_text(text: str, city: str = "") -> tuple[str, str]:
-        """Strasse und Postleitzahl aus einem geholten Seitentext lesen."""
+    def _address_from_text(text: str, city: str = "") -> tuple[str, str, str]:
+        """Strasse, Postleitzahl und Ort aus einem Seitentext lesen."""
         plain = re.sub(r"[ \t]+", " ", strip_html(text or ""))
         if not plain.strip():
-            return "", ""
+            return "", "", ""
         zip_code = ""
+        place = ""
         for match in _ZIP_CITY_RE.finditer(plain):
-            place = match.group(2).strip()
-            if not city or normalize(place).startswith(normalize(city)):
+            found = " ".join(match.group(2).split()[:2])
+            if not city or normalize(found).startswith(normalize(city)):
                 zip_code = match.group(1)
+                place = found
                 break
         street = ""
         for match in _STREET_RE.finditer(plain):
             street = re.sub(r"\s+", " ", match.group(1)).strip()
             break
-        return street, zip_code
+        return street, zip_code, place
 
     def _page_text_for(self, url: str) -> str:
         """Seite einmal holen - gleicher Zwischenspeicher wie die Kontaktsuche."""
@@ -1326,39 +1380,58 @@ class Pipeline:
             self._page_texts[url] = self._page_fetcher(url)
         return self._page_texts[url]
 
-    def _lookup_address(self, job: Job) -> tuple[str, str]:
-        """Firmenadresse: Portalangaben, sonst Homepage und Impressum im Netz.
+    def _lookup_address(self, job: Job) -> tuple[str, str, str]:
+        """Firmenadresse: Portalangaben, sonst Firmenseite und Impressum.
 
         Gelesen wird nur, was im Portal steht oder klar im Seitentext zu
-        erkennen ist (Strasse mit Hausnummer, vierstellige PLZ). Die KI ist
-        hier bewusst nicht beteiligt, damit nie eine erfundene Adresse im
-        Brief landet; bleibt die Adresse unklar, bleibt sie leer.
+        erkennen ist (Strasse mit Hausnummer, vierstellige PLZ, Ort). Die KI
+        ist hier bewusst nicht beteiligt, damit nie eine erfundene Adresse im
+        Brief landet; bleibt die Adresse unklar, bleibt sie leer. Fehlt die
+        Website des Betriebs, gilt die Domain der Bewerbungsadresse - ausser
+        es ist ein Portal oder ein privater Mailanbieter.
         """
         street, zip_code = self._portal_address(job)
         if street and zip_code:
-            return street, zip_code
+            return street, zip_code, ""
         raw = job.raw if isinstance(job.raw, dict) else {}
         company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
         homepage = str(company.get("homepage") or "").strip()
         if not homepage:
-            return street, zip_code
+            mail_domain = domain_of(job.contact_email)
+            portal = domain_of(job.url or job.apply_url)
+            if (
+                mail_domain
+                and mail_domain not in _PRIVATE_MAIL_DOMAINS
+                and mail_domain != portal
+            ):
+                homepage = f"https://{mail_domain}"
+        if not homepage:
+            return street, zip_code, ""
         domain = domain_of(homepage) or homepage
         cached = self._address_cache.get(domain)
         if cached:
-            found_street, found_zip = cached
-            return street or found_street, zip_code or found_zip
+            found_street, found_zip, found_city = cached
+            return (
+                street or found_street,
+                zip_code or found_zip,
+                found_city,
+            )
+        place = ""
         base = homepage.rstrip("/")
         for url in (homepage, f"{base}/impressum", f"{base}/kontakt"):
             page = self._page_text_for(url)
             if not page:
                 continue
-            found_street, found_zip = self._address_from_text(page, job.city)
+            found_street, found_zip, found_city = self._address_from_text(
+                page, job.city
+            )
             street = street or found_street
             zip_code = zip_code or found_zip
-            if street and zip_code:
+            place = place or found_city
+            if street and zip_code and place:
                 break
-        self._address_cache[domain] = (street, zip_code)
-        return street, zip_code
+        self._address_cache[domain] = (street, zip_code, place)
+        return street, zip_code, place
 
     @staticmethod
     def _postal_address(job: Job) -> str:
@@ -1665,18 +1738,33 @@ class Pipeline:
         return removed
 
     @staticmethod
+    def _name_complete(value: str | None) -> bool:
+        """Anrede oder Vorname vorhanden? Beides ist Pflicht.
+
+        «Herr Müller» und «Frau Meier» genügen, ebenso ein Name mit Vornamen
+        («Daniel Grob»). Ein blosser Nachname («Müller») reicht nicht: dann
+        wird das Inserat noch einmal nach Anrede oder Vornamen abgesucht.
+        """
+        text = str(value or "").strip()
+        if not text:
+            return False
+        if text.casefold().startswith(("herr ", "frau ")):
+            return True
+        return bool(split_person_name(text).first)
+
+    @staticmethod
     def _missing_contact_fields(job: Job) -> list[str]:
         """Welche Kontaktangaben fehlen noch?"""
-        return [
-            key
-            for key, value in (
-                ("contact_email", job.contact_email),
-                ("contact_name", job.contact_name),
-                ("street", job.street),
-                ("zip", job.zip),
-            )
-            if not value
-        ]
+        missing: list[str] = []
+        if not job.contact_email:
+            missing.append("contact_email")
+        if not Pipeline._name_complete(job.contact_name):
+            missing.append("contact_name")
+        if not job.street:
+            missing.append("street")
+        if not job.zip:
+            missing.append("zip")
+        return missing
 
     def drop_if_expired(self, job_id: str) -> bool:
         """Anzeige holen und entfernen, wenn sie nicht mehr verfuegbar ist.
@@ -1712,37 +1800,44 @@ class Pipeline:
         if not missing:
             return False
         updates: dict[str, Any] = {}
-        if not (job.contact_email and job.contact_name):
+        # Fehlt die Anrede oder der Vorname, zaehlt der Name als unvollstaendig
+        # und die Anzeige wird noch einmal danach abgesucht.
+        name_incomplete = not self._name_complete(job.contact_name)
+        if not job.contact_email or name_incomplete:
             address, person = self._find_contact(job)
             portal = domain_of(job.url or job.apply_url)
             # Die Adresse des Portals selbst ist keine Bewerbungsadresse.
             if address and not (portal and domain_of(address) == portal):
                 if not job.contact_email:
                     updates["contact_email"] = address
-            if person and not job.contact_name:
+            if person and name_incomplete and self._name_complete(person):
                 updates["contact_name"] = person
         if self.store.get_job(job.id) is None:
             # Die Anzeige war abgelaufen; der Datensatz ist bereits entfernt.
             return False
-        if not (job.street and job.zip):
-            street, zip_code = self._lookup_address(job)
-            if not (street and zip_code):
+        if not (job.street and job.zip and job.city):
+            street, zip_code, found_city = self._lookup_address(job)
+            if not (street and zip_code and found_city):
                 # Bleibt die Firmenseite stumm, steht die Adresse oft in der
                 # PDF-Beilage der Anzeige.
-                pdf_street, pdf_zip = self._address_from_text(
+                pdf_street, pdf_zip, pdf_city = self._address_from_text(
                     self._pdf_text(job), job.city
                 )
                 street = street or pdf_street
                 zip_code = zip_code or pdf_zip
+                found_city = found_city or pdf_city
             if street and not job.street:
                 updates["street"] = street
             if zip_code and not job.zip:
                 updates["zip"] = zip_code
+            if found_city and not job.city:
+                updates["city"] = found_city
         values = {
             "contact_email": job.contact_email,
             "contact_name": job.contact_name,
             "street": job.street,
             "zip": job.zip,
+            "city": job.city,
         }
         values.update(updates)
         # Nur zur Information (wann zuletzt gesucht, was damals fehlte); der
@@ -1762,6 +1857,165 @@ class Pipeline:
         )
         return True
 
+    def _address_lookup(self) -> addresses.AddressLookup:
+        """Adressabgleich mit Zwischenspeicher, einmal je Lauf."""
+        if self._addresses is None:
+            self._addresses = addresses.AddressLookup(
+                fetch=self._address_fetcher,
+                phone_fetch=self._address_fetcher,
+                phonebook_key=self.settings.text("search.phonebook_key"),
+            )
+        return self._addresses
+
+    def _complete_address(self, job: Job) -> bool:
+        """Strasse, PLZ, Ort und Arbeitsweg einer Stelle nachziehen.
+
+        Prueft PLZ und Ort gegeneinander, holt eine fehlende PLZ zum Ort und
+        eine fehlende Strasse aus dem Telefonbuch. Sind Strasse, PLZ und Ort
+        beisammen, wird der Arbeitsweg ab der eigenen Adresse berechnet -
+        aber nur, solange noch keiner gespeichert ist. Erfunden wird nichts:
+        was keine Quelle hergibt, bleibt leer.
+        """
+        try:
+            done = self._address_lookup().complete(
+                company=job.company,
+                street=job.street,
+                zip_code=job.zip,
+                city=job.city,
+            )
+        except (geocode.GeocodeError, phonebook.PhonebookError) as exc:
+            log.info("Adressabgleich nicht moeglich (%s): %s", job.id, exc)
+            return False
+        labels = {"street": "Strasse", "zip": "PLZ", "city": "Ort"}
+        updates: dict[str, Any] = {}
+        for key, value in (
+            ("street", done.street),
+            ("zip", done.zip),
+            ("city", done.city),
+        ):
+            if value and value != getattr(job, key):
+                updates[key] = value
+        centre = False
+        if job.distance_km is None and (done.zip or done.city):
+            home = home_coordinates(self.settings)
+            lookup = self._address_lookup()
+            if home is not None and done.ready:
+                coordinates = lookup.address_coordinates(
+                    done.street, done.zip, done.city
+                )
+                if coordinates is None:
+                    # Strasse nicht auffindbar: Ortszentrum genuegt.
+                    coordinates = lookup.town_centre(done.zip, done.city)
+                    centre = coordinates is not None
+            elif home is not None:
+                # Ohne Strasse gilt der Mittelpunkt der Ortschaft.
+                coordinates = lookup.town_centre(done.zip, done.city)
+                centre = coordinates is not None
+            else:
+                coordinates = None
+            if home is not None and coordinates is not None:
+                try:
+                    distance = round(
+                        haversine_km(
+                            home[0],
+                            home[1],
+                            float(coordinates.latitude),
+                            float(coordinates.longitude),
+                        ),
+                        1,
+                    )
+                except (TypeError, ValueError):
+                    distance = None
+                if distance is not None:
+                    updates["distance_km"] = distance
+        if not updates:
+            return False
+        self.store.update_job(job.id, **updates)
+        changes = ", ".join(
+            f"{labels[key]} {getattr(job, key) or '–'} → {value}"
+            for key, value in updates.items()
+            if key in labels
+        )
+        if changes:
+            self.store.log(
+                "stelle", f"Adresse ergänzt ({job.company}): {changes}"
+            )
+        if "distance_km" in updates:
+            note = " (Ortszentrum, keine Strasse)" if centre else ""
+            self.store.log(
+                "stelle",
+                f"Arbeitsweg berechnet ({job.company}): "
+                f"{updates['distance_km']:.0f} km{note}",
+            )
+        return True
+
+    def _ignore_far_jobs(self) -> int:
+        """Stellen jenseits des maximalen Arbeitswegs auf «ignoriert» setzen.
+
+        Der Arbeitsweg steht in den Einstellungen (Standard 45 km). Nur offene
+        Eintraege werden gesetzt: Bewerbungen, Zusagen und der Archivstand
+        bleiben, wie sie sind.
+        """
+        limit = self.settings.number("search.max_commute_km", 0)
+        if limit <= 0:
+            return 0
+        protected = IGNORED_STATUSES | ARCHIVED_STATUSES | APPLIED_STATUSES
+        ignored = 0
+        for row in self.store.list_jobs(limit=100_000):
+            if str(row.get("status") or "") in protected:
+                continue
+            try:
+                distance = float(row.get("distance_km"))
+            except (TypeError, ValueError):
+                continue
+            if distance <= limit:
+                continue
+            job_id = str(row.get("id") or "")
+            if not job_id:
+                continue
+            self.store.update_job(job_id, status="ignoriert")
+            ignored += 1
+        if ignored:
+            self.store.log(
+                "stelle",
+                f"{ignored} Stelle(n) ignoriert: Arbeitsweg über "
+                f"{limit:.0f} km.",
+            )
+        return ignored
+
+    def complete_all_addresses(self) -> str:
+        """Alle gespeicherten Stellen nach den Adressregeln nachziehen.
+
+        Gedacht fuer den Rechtsklick auf «Jetzt Stellen suchen»: Adressen und
+        Ansprechpersonen pruefen (Anrede oder Vorname ist Pflicht), PLZ und
+        Ort gegeneinander abgleichen, fehlende PLZ und Strassen suchen, fuer
+        Stellen ohne Weg den Arbeitsweg rechnen und zu weite Stellen
+        ignorieren - ohne Begrenzung, im Hintergrund ausgefuehrt.
+        """
+        checked = 0
+        changed = 0
+        for row in self.store.list_jobs(limit=100_000):
+            if str(row.get("status") or "") == "archiviert":
+                continue
+            checked += 1
+            job = Job.from_row(row)
+            # Auch die Ansprechperson: Anrede oder Vorname ist Pflicht.
+            job_changed = self._complete_job(job)
+            stored = self.store.get_job(job.id)
+            if stored is not None and self._complete_address(Job.from_row(stored)):
+                job_changed = True
+            if job_changed:
+                changed += 1
+        ignored = self._ignore_far_jobs()
+        message = (
+            f"Adressen und Kontakte geprüft: {checked} Stellen, "
+            f"{changed} ergänzt"
+        )
+        if ignored:
+            message += f", {ignored} wegen Arbeitsweg ignoriert"
+        self.store.log("stelle", message)
+        return message
+
     def _complete_stored_jobs(
         self, seen: set[str], limit: int | None = 15
     ) -> int:
@@ -1780,7 +2034,17 @@ class Pipeline:
                 continue
             if str(row.get("status") or "") in {"ignoriert", "archiviert"}:
                 continue
-            if self._complete_job(Job.from_row(row)):
+            job = Job.from_row(row)
+            changed = self._complete_job(job)
+            stored = self.store.get_job(job_id)
+            if stored is None:
+                if changed:
+                    done += 1
+                continue
+            # Fehlende Adressteile und den Arbeitsweg nachziehen.
+            if self._complete_address(Job.from_row(stored)):
+                changed = True
+            if changed:
                 done += 1
         return done
 
@@ -2394,6 +2658,7 @@ class Pipeline:
                         "stelle",
                         f"{gone} abgelaufene Anzeige(n) aus der Liste entfernt.",
                     )
+            self._ignore_far_jobs()
             self._save_run_report(summary, full=full)
             return summary
 
@@ -2490,7 +2755,24 @@ class Pipeline:
                 # Anzeige war abgelaufen oder deaktiviert und ist entfernt.
                 summary.skipped += 1
                 continue
-            job = Job.from_row(stored)
+            # PLZ, Ort und Strasse pruefen und ergaenzen, dann den Weg rechnen.
+            self._complete_address(job)
+            job = Job.from_row(self.store.get_job(job.id) or stored)
+            # Zu weit weg: gar nicht erst bewerten, sondern ignorieren.
+            commute = self.settings.number("search.max_commute_km", 0)
+            if (
+                commute > 0
+                and job.distance_km is not None
+                and job.distance_km > commute
+            ):
+                self.store.update_job(job.id, status="ignoriert")
+                self.store.log(
+                    "stelle",
+                    f"Ignoriert (Arbeitsweg {job.distance_km:.0f} km über "
+                    f"{commute:.0f} km): {job.title} bei {job.company}",
+                )
+                summary.skipped += 1
+                continue
             if full or not job.form_checked:
                 self._mark_form(job, force=full)
 
@@ -2534,6 +2816,8 @@ class Pipeline:
             self.store.log(
                 "stelle", f"Kontaktdaten ergänzt: {completed} Stellen"
             )
+        # Auch aeltere Eintraege jenseits des Arbeitswegs aussortieren.
+        self._ignore_far_jobs()
         checked = self._check_stored_forms(seen, limit=None, force=full)
         if checked:
             self.store.log(
@@ -2590,14 +2874,17 @@ class Pipeline:
         )
         if template is None:
             return "ohne_passung", "", ""
-        # «Passend» heisst: die Anzeige deckt die eigenen Interessen und
-        # Faehigkeiten ab (Trefferquote). Die Briefvorlage bleibt davon
-        # unabhaengig - sie bestimmt nur den Text des Anschreibens.
+        # «Passend» heisst: Pflichtanforderungen, Faehigkeiten und Interessen
+        # ergeben zusammen eine Trefferquote ueber der Schwelle. Die
+        # Briefvorlage bleibt davon unabhaengig - sie bestimmt nur den Text
+        # des Anschreibens.
+        row = job.to_row()
         fit = personal_fit_detail(
-            job.to_row(),
+            row,
             self.settings.interests(),
             self.settings.skills(),
             self.settings.languages(),
+            self.job_readiness(row),
         )[0]
         if fit is None:
             # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.
@@ -2823,13 +3110,24 @@ class Pipeline:
         )
         # Adresse für den Empfängerblock nachschauen, damit Vorschau und PDF
         # dasselbe zeigen.
-        if not (job.street and job.zip):
-            street, zip_code = self._lookup_address(job)
-            if (street, zip_code) != (job.street, job.zip):
+        if not (job.street and job.zip and job.city):
+            street, zip_code, found_city = self._lookup_address(job)
+            if (
+                street or zip_code or found_city
+            ) and (street, zip_code, found_city) != (
+                job.street,
+                job.zip,
+                job.city,
+            ):
                 job = replace(
-                    job, street=street or job.street, zip=zip_code or job.zip
+                    job,
+                    street=street or job.street,
+                    zip=zip_code or job.zip,
+                    city=found_city or job.city,
                 )
-                self.store.update_job(job.id, street=job.street, zip=job.zip)
+                self.store.update_job(
+                    job.id, street=job.street, zip=job.zip, city=job.city
+                )
         templates = self.templates()
         keywords = self._ai.keywords(
             job,
