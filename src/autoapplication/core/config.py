@@ -47,6 +47,33 @@ DEFAULTS: dict[str, Any] = {
         # Ausweise/Bewilligungen, z. B. «Führerausweis Kat. B».
         "ausbildung": "",
         "ausweise": "",
+        # Häkchen für Ausstattung, Ausweise und Bereitschaft. Sie sind bei
+        # der Installation aus; der Bewerbungsreife-Check prüft sie gegen
+        # die Anforderungen der Anzeige.
+        "merkmale": {
+            "kat_a": False,
+            "kat_a35": False,
+            "kat_a1": False,
+            "kat_b": False,
+            "kat_b1": False,
+            "kat_be": False,
+            "kat_c": False,
+            "kat_c1": False,
+            "kat_ce": False,
+            "kat_c1e": False,
+            "kat_d": False,
+            "kat_d1": False,
+            "kat_de": False,
+            "kat_d1e": False,
+            "kat_f": False,
+            "kat_g": False,
+            "kat_m": False,
+            "auto": False,
+            "staplerschein": False,
+            "arbeitsbewilligung": False,
+            "schicht": False,
+            "wochenende": False,
+        },
         "interessen": [],
         "faehigkeiten": [],
         # Sprachen als Zeilen aus Sprache und Niveau, z. B.
@@ -282,10 +309,21 @@ class Settings:
                 return value
         return ""
 
+    def capabilities(self) -> dict[str, bool]:
+        """Häkchen aus «Persönliches»: Ausstattung, Ausweise, Bereitschaft."""
+        raw = self.get("profile.merkmale", {})
+        if not isinstance(raw, dict):
+            return {}
+        return {str(key): bool(value) for key, value in raw.items()}
+
     def profile(self) -> dict[str, Any]:
         profile = self.get("profile", {})
         result: dict[str, str] = {}
         for key, value in profile.items():
+            if isinstance(value, dict):
+                # Häkchen (profile.merkmale) prüft der Bewerbungsreife-Check
+                # über Settings.capabilities(); sie gehören nicht in den Text.
+                continue
             if isinstance(value, list):
                 result[key] = ", ".join(str(item) for item in value)
             else:

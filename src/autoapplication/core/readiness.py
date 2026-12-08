@@ -40,6 +40,52 @@ LABELS = {
 # Reihenfolge in der Anzeige: erst was fehlt, dann was zu pruefen ist.
 _ORDER = {NICHT_ERFUELLT: 0, UNKLAR: 1, ERFUELLT: 2}
 
+# Ausstattung, Ausweise und Bereitschaft aus «Einstellungen - Persoenliches».
+# Die Schluessel stehen so in den Einstellungen (``profile.merkmale``); ein
+# gesetztes Haekchen ist ein Beleg im Profil.
+CAPABILITIES: tuple[tuple[str, str], ...] = (
+    ("kat_a", "Kat. A (Motorrad unbeschränkt)"),
+    ("kat_a35", "Kat. A 35 kW (Motorrad bis 35 kW)"),
+    ("kat_a1", "Kat. A1 (Motorrad bis 125 cm³)"),
+    ("kat_b", "Kat. B (Personenwagen bis 3,5 t)"),
+    ("kat_b1", "Kat. B1 (Kleinwagen bis 550 kg)"),
+    ("kat_be", "Kat. BE (Personenwagen mit Anhänger)"),
+    ("kat_c", "Kat. C (Lastwagen über 3,5 t)"),
+    ("kat_c1", "Kat. C1 (Lastwagen bis 7,5 t)"),
+    ("kat_ce", "Kat. CE (Lastwagen mit Anhänger)"),
+    ("kat_c1e", "Kat. C1E (LKW bis 7,5 t mit Anhänger)"),
+    ("kat_d", "Kat. D (Bus über 8 Plätze)"),
+    ("kat_d1", "Kat. D1 (Kleinbus 9–16 Plätze)"),
+    ("kat_de", "Kat. DE (Bus mit Anhänger)"),
+    ("kat_d1e", "Kat. D1E (Kleinbus mit Anhänger)"),
+    ("kat_f", "Kat. F (Motorfahrrad, Arbeitsfahrzeug)"),
+    ("kat_g", "Kat. G (landwirtschaftliche Fahrzeuge)"),
+    ("kat_m", "Kat. M (Motorfahrrad, alt)"),
+    ("auto", "Eigenes Auto"),
+    ("staplerschein", "Staplerschein"),
+    ("arbeitsbewilligung", "Arbeitsbewilligung CH"),
+    ("schicht", "Bereitschaft zur Schichtarbeit"),
+    ("wochenende", "Wochenendarbeit"),
+)
+CAPABILITY_LABELS = dict(CAPABILITIES)
+
+_PERMIT_KEY = "arbeitsbewilligung"
+
+_LICENCE_KEYS = frozenset(
+    key for key, _label in CAPABILITIES if key.startswith("kat_")
+)
+
+# Höhere Kategorien schliessen die einfachere ein (Anhänger setzt das
+# Zugfahrzeug voraus, A setzt A 35 kW voraus).
+_LICENCE_IMPLIED_BY = {
+    "kat_a35": ("kat_a",),
+    "kat_b": ("kat_be",),
+    "kat_c": ("kat_ce",),
+    "kat_c1": ("kat_c1e",),
+    "kat_d": ("kat_de",),
+    "kat_d1": ("kat_d1e",),
+}
+
 _FOLD = str.maketrans({"ä": "a", "ö": "o", "ü": "u", "ß": "ss"})
 
 
@@ -162,8 +208,44 @@ _EDUCATION = re.compile(
 )
 _LICENCE = re.compile(
     r"\b(?:f(?:u|ue|ü)hrerausweis|fahrausweis|f(?:u|ue|ü)hrerschein)"
-    r"(?:\s*(?:kat\.?|kategorie)\s*([a-z]\d?))?"
+    r"(?:\s*(?:kat\.?|kategorie)\s*([a-z]\d?[a-z]?))?"
 )
+_LKW_TAIL = re.compile(r"\b(?:lkw|lastwagen|lastkraftwagen)\b")
+# «Kat. A 35 kW» oder «Kat. A beschränkt» ist eine eigene Kategorie, nicht
+# die unbeschränkte Kat. A. 25 kW ist die alte Beschränkung; wer 35 kW
+# fahren darf, erfüllt sie ebenfalls.
+_LICENCE_RESTRICTION = re.compile(
+    r"\s*[,;]?\s*(?:(?:25|35)\s*kw|beschr(?:a|ae|ä)nkt)"
+)
+_CATEGORY_LABELS = {"A35": "A 35 kW"}
+# «Kat. A» auch ohne das Wort «Führerausweis» davor: Anzeigen schreiben
+# «Führerausweis Kat. A1 und Kat. A» und meinen beide Kategorien.
+_CATEGORY = re.compile(
+    r"\b(?:kat\.?|kategorie)\s*"
+    r"(a35|a1|a|b1|be|b|c1e|c1|ce|c|d1e|d1|de|d|f|g|m)\b",
+    re.IGNORECASE,
+)
+_STAPLER = re.compile(
+    r"\b(?:staplerschein|staplerausweis|staplerf(?:u|ue|ü)hrerschein|"
+    r"gabelstapler(?:schein|ausweis)?)\b"
+)
+_CAR = re.compile(
+    r"\b(?:eigenes|eigener|eigenen)\s+(?:auto|fahrzeug|pkw|personenwagen)\b"
+    r"|\bf(?:u|ue|ü)hrerschein\s+und\s+(?:eigenes\s+)?(?:auto|fahrzeug)\b"
+    r"|\bpkw\s+(?:vorhanden|erforderlich|zwingend)\b"
+)
+_WEEKEND = re.compile(
+    r"\b(?:wochenendarbeit|wochenendeins(?:a|ae|ä)tze?|samstagsarbeit|"
+    r"arbeit\s+an\s+wochenenden)\b"
+)
+
+# Woerter, die ein Haekchen aus den Einstellungen auch im Freitext belegen.
+_CAPABILITY_HINTS = {
+    "auto": ("eigenes auto", "eigener pkw", "eigenen pkw", "fahrzeug vorhanden"),
+    "staplerschein": ("staplerschein", "staplerausweis", "gabelstapler"),
+    "schicht": ("schicht",),
+    "wochenende": ("wochenendarbeit", "wochenende", "samstagsarbeit"),
+}
 _YEARS = re.compile(
     r"\b(?:mindestens\s+)?(\d{1,2})\s*(?:\+)?\s*jahre?n?\s+"
     r"(?:berufs)?erfahrung(?:\s+(?:in|mit)\s+"
@@ -245,6 +327,9 @@ def _clauses(text: str) -> list[str]:
     for line in lines:
         if not line:
             continue
+        # «Führerausweis Kat. C» nicht am Punkt trennen: die Kategorie
+        # gehört zum Ausweis und ginge sonst verloren.
+        line = re.sub(r"\bKat\.(?=\s)", "Kat", line, flags=re.IGNORECASE)
         parts.extend(
             part.strip() for part in re.split(r"(?<=[.!?;])\s+", line) if part.strip()
         )
@@ -274,6 +359,34 @@ def _language_requirement(clause: str, name: str) -> Requirement | None:
     )
 
 
+def _licence_categories(folded: str) -> list[str]:
+    """Alle geforderten Ausweis-Kategorien eines Satzes.
+
+    «Führerausweis Kat. A1 und Kat. A» nennt zwei Kategorien; beide zählen.
+    Nennt der Satz nur «Führerausweis» oder «Führerschein LKW», gilt Kat. B
+    beziehungsweise Kat. C.
+    """
+    licence = _LICENCE.search(folded)
+    if licence is None:
+        # Ohne «Führerausweis»/«Führerschein» ist «Kategorie A» kein Ausweis
+        # (etwa «Kategorie A Kunden»).
+        return []
+    found: list[str] = []
+    for match in _CATEGORY.finditer(folded):
+        category = match.group(1).upper()
+        tail = folded[match.end() : match.end() + 30]
+        if category == "A" and _LICENCE_RESTRICTION.match(tail):
+            # «Führerausweis Kat. A 35 kW» ist die beschränkte Kategorie.
+            category = "A35"
+        if category not in found:
+            found.append(category)
+    if found:
+        return found
+    tail = folded[licence.end() : licence.end() + 30]
+    # «Fuehrerschein LKW» nennt keine Kategorie: das ist Kat. C.
+    return ["C"] if _LKW_TAIL.search(tail) else ["B"]
+
+
 def requirements(job: dict[str, Any]) -> list[Requirement]:
     """Alle zwingenden Anforderungen einer Anzeige.
 
@@ -300,20 +413,41 @@ def requirements(job: dict[str, Any]) -> list[Requirement]:
                 readable = _ADJECTIVE_LABELS.get(adjective, adjective)
                 label = f"Abgeschlossene {readable.capitalize()} Ausbildung"
             add(Requirement(kind="ausbildung", label=label, detail=adjective))
-        licence = _LICENCE.search(folded)
-        if licence:
-            category = (licence.group(1) or "b").upper()
+        for category in _licence_categories(folded):
             add(
                 Requirement(
                     kind="ausweis",
-                    label=f"Führerausweis Kat. {category}",
+                    label=(
+                        "Führerausweis Kat. "
+                        f"{_CATEGORY_LABELS.get(category, category)}"
+                    ),
                     detail=category,
+                )
+            )
+        if _STAPLER.search(folded):
+            add(
+                Requirement(
+                    kind="stapler", label="Staplerschein", detail="staplerschein"
+                )
+            )
+        if _CAR.search(folded):
+            add(Requirement(kind="auto", label="Eigenes Auto", detail="auto"))
+        if _WEEKEND.search(folded):
+            add(
+                Requirement(
+                    kind="wochenende", label="Wochenendarbeit", detail="wochenende"
                 )
             )
         if _PERMIT.search(folded):
             add(Requirement(kind="bewilligung", label="Arbeitsbewilligung"))
         if _SHIFT.search(folded):
-            add(Requirement(kind="schicht", label="Bereitschaft zu Schichtarbeit"))
+            add(
+                Requirement(
+                    kind="schicht",
+                    label="Bereitschaft zu Schichtarbeit",
+                    detail="schicht",
+                )
+            )
         if _REGION.search(folded):
             add(Requirement(kind="wohnsitz", label="Wohnsitz in der Region"))
         for match in _YEARS.finditer(folded):
@@ -381,7 +515,47 @@ def _education_status(adjective: str, evidence: str) -> tuple[str, str]:
     return NICHT_ERFUELLT, f"Keine «{adjective}» Ausbildung im Werdegang"
 
 
-def _licence_status(category: str, evidence: str, licences: str) -> tuple[str, str]:
+def _licence_key(category: str) -> str:
+    """Kategorie eines Ausweises als Schluessel der Einstellungen."""
+    value = category.strip().lower().replace(" ", "")
+    return f"kat_{value}"
+
+
+def _capability_status(
+    requirement: Requirement, evidence: str, capabilities: dict[str, bool]
+) -> tuple[str, str]:
+    """Häkchen aus den Einstellungen gegen die Anforderung prüfen."""
+    key = requirement.detail or requirement.kind
+    label = CAPABILITY_LABELS.get(key, requirement.label)
+    if capabilities.get(key):
+        return ERFUELLT, f"«{label}» in den Einstellungen angehakt"
+    flat = _fold(evidence)
+    if any(hint in flat for hint in _CAPABILITY_HINTS.get(key, ())):
+        return ERFUELLT, f"«{label}» steht im Profil"
+    # Ein leeres Häkchen ist keine Absage: Es kann heissen, dass die Angabe
+    # fehlt. «Unklar» führt in die Prüfliste, statt die Stelle als Lücke
+    # abzutun – so gelten bestehende Profile nach dem Update weiter.
+    return UNKLAR, f"«{label}» ist in den Einstellungen nicht angehakt"
+
+
+def _licence_status(
+    category: str,
+    evidence: str,
+    licences: str,
+    capabilities: dict[str, bool] | None = None,
+) -> tuple[str, str]:
+    capabilities = capabilities or {}
+    key = _licence_key(category)
+    label = CAPABILITY_LABELS.get(key, f"Ausweis Kat. {category}")
+    if capabilities.get(key):
+        return ERFUELLT, f"«{label}» in den Einstellungen angehakt"
+    for implied in _LICENCE_IMPLIED_BY.get(key, ()):
+        if capabilities.get(implied):
+            return (
+                ERFUELLT,
+                f"«{CAPABILITY_LABELS.get(implied, implied)}» schliesst "
+                f"«{label}» ein",
+            )
     flat = _fold(evidence)
     patterns = (
         rf"f(?:u|ue|ü)hrerausweis[^.\n]{{0,20}}kat\.?\s*{category.lower()}",
@@ -390,6 +564,13 @@ def _licence_status(category: str, evidence: str, licences: str) -> tuple[str, s
         rf"kat\.?\s*{category.lower()}\b",
         rf"kategorie\s*{category.lower()}\b",
     )
+    if category.upper() == "A35":
+        # Im Freitext steht die Beschränkung als «A 35 kW» oder «A beschränkt».
+        patterns += (
+            r"kat\.?\s*a\s*35\s*kw\b",
+            r"\ba\s*35\s*kw\b",
+            r"kat\.?\s*a\s*beschr(?:a|ae|ä)nkt\b",
+        )
     if any(re.search(pattern, flat) for pattern in patterns):
         return ERFUELLT, f"Ausweis Kat. {category} im Profil eingetragen"
     if any(
@@ -404,12 +585,24 @@ def _licence_status(category: str, evidence: str, licences: str) -> tuple[str, s
         )
     ):
         return UNKLAR, f"Ausweis vorhanden, Kat. {category} nicht wörtlich genannt"
+    if capabilities and any(capabilities.get(other) for other in _LICENCE_KEYS):
+        # Ein Ausweis ist angehakt, dieser aber nicht: das ist eine Lücke.
+        return (
+            NICHT_ERFUELLT,
+            f"«{label}» ist in den Einstellungen nicht angehakt",
+        )
     if not licences.strip():
         return UNKLAR, "Im Profil ist kein Ausweis eingetragen"
     return NICHT_ERFUELLT, f"Kat. {category} fehlt in den eingetragenen Ausweisen"
 
 
-def _permit_status(evidence: str, licences: str) -> tuple[str, str]:
+def _permit_status(
+    evidence: str,
+    licences: str,
+    capabilities: dict[str, bool] | None = None,
+) -> tuple[str, str]:
+    if (capabilities or {}).get(_PERMIT_KEY):
+        return ERFUELLT, "«Arbeitsbewilligung CH» in den Einstellungen angehakt"
     flat = _fold(evidence)
     if any(word in flat for word in ("arbeitsbewilligung", "aufenthaltsbewilligung", "niederlassungsbewilligung")):
         return ERFUELLT, "Bewilligung im Profil eingetragen"
@@ -490,17 +683,21 @@ def check_readiness(
     *,
     max_commute_km: float = 0,
     requirements_found: list[Requirement] | None = None,
+    capabilities: dict[str, bool] | None = None,
 ) -> Readiness:
     """Bewerbungsreife einer Anzeige gegen das Profil pruefen.
 
     ``profile`` kommt aus :meth:`Settings.profile` und enthaelt Werdegang,
-    Sprachen sowie die Felder ``ausbildung`` und ``ausweise``.
+    Sprachen sowie die Felder ``ausbildung`` und ``ausweise``. ``capabilities``
+    sind die Haekchen aus «Persoenliches» (eigenes Auto, Fuehrerscheine,
+    Staplerschein, Schicht- und Wochenendarbeit).
     """
     found = (
         list(requirements_found)
         if requirements_found is not None
         else requirements(job)
     )
+    caps = {str(key): bool(value) for key, value in (capabilities or {}).items()}
     werdegang = str(profile.get("werdegang") or "")
     education = str(profile.get("ausbildung") or "")
     licences = str(profile.get("ausweise") or "")
@@ -533,10 +730,12 @@ def check_readiness(
             )
         elif requirement.kind == "ausweis":
             status, reason = _licence_status(
-                requirement.detail or "B", evidence, licences
+                requirement.detail or "B", evidence, licences, caps
             )
+        elif requirement.kind in {"schicht", "auto", "stapler", "wochenende"}:
+            status, reason = _capability_status(requirement, evidence, caps)
         elif requirement.kind == "bewilligung":
-            status, reason = _permit_status(evidence, licences)
+            status, reason = _permit_status(evidence, licences, caps)
         elif requirement.kind == "schicht":
             if "schicht" in _fold(evidence):
                 status, reason = ERFUELLT, "Schichtbereitschaft im Profil"
@@ -586,6 +785,8 @@ __all__ = [
     "Readiness",
     "Requirement",
     "UNKLAR",
+    "CAPABILITIES",
+    "CAPABILITY_LABELS",
     "check_readiness",
     "readiness_badge",
     "requirements",

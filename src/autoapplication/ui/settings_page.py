@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QDialog,
     QFileDialog,
     QFormLayout,
+    QGridLayout,
     QGroupBox,
     QHBoxLayout,
     QHeaderView,
@@ -52,6 +53,7 @@ from ..core.geocode import (
 )
 from ..core.imap_mail import GmailImapClient
 from ..core.ostjob import OstjobClient, PlaceOption
+from ..core.readiness import CAPABILITIES
 from ..core.text import werdegang_rows, werdegang_text
 from .dialogs import DeviceLoginDialog, PlaceChoiceDialog, PostalCodeChoiceDialog
 from .workers import Task
@@ -137,12 +139,12 @@ class SettingsPage(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(18, 10, 18, 12)
         outer.setSpacing(8)
-        # Vier Reiter statt einer langen Seite: Persönliches, Ostjob,
+        # Vier Reiter statt einer langen Seite: Persönliches, Jobbörsen,
         # E-Mail samt Unterlagen sowie KI und Automatik.
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs, 1)
         personal = self._tab("Persönliches")
-        ostjob = self._tab("Ostjob")
+        ostjob = self._tab("Jobbörsen")
         mail_tab = self._tab("E-Mail und Anhänge (Unterlagen)")
         # «&&» zeigt einen einzelnen «&» an; sonst deutet Qt ihn als Tastenkürzel.
         automation_tab = self._tab("KI && Automatisierung")
@@ -172,11 +174,6 @@ class SettingsPage(QWidget):
         self.ausbildung = QLineEdit()
         self.ausbildung.setPlaceholderText(
             "z. B. Speditionskaufmann EFZ, Kaufmännische Lehre"
-        )
-        self.ausweise = QLineEdit()
-        self.ausweise.setPlaceholderText(
-            "z. B. Führerausweis Kat. B, Arbeitsbewilligung CH, "
-            "Bereitschaft zu Schichtarbeit"
         )
         # Aus der privaten Adresse werden die Koordinaten fuer die Suche
         # geholt; der Hinweis nennt die gefundene Adresse.
@@ -267,7 +264,6 @@ class SettingsPage(QWidget):
             self.email,
             self.verfuegbar,
             self.ausbildung,
-            self.ausweise,
         ):
             field.setFixedHeight(line_height)
         # Kurze Beschriftung: Ein langer Knopf wuerde die Felder schmal druecken.
@@ -296,10 +292,14 @@ class SettingsPage(QWidget):
             )
         )
         ausweise_hint = QLabel(
-            "Diese Angaben prüft der Bewerbungsreife-Check gegen die "
+            "Ausweise, Bewilligungen und Bereitschaft haken Sie unten an. "
+            "Der Bewerbungsreife-Check prüft diese Angaben gegen die "
             "Anforderungen der Anzeige: Ausbildung, Ausweis, Bewilligung, "
-            "Schichtarbeit, Erfahrung, Sprache und Wohnsitz. Was hier fehlt, "
-            "bleibt «unklar» – die Stelle landet dann in der Prüfliste."
+            "Schichtarbeit, Erfahrung, Sprache und Wohnsitz. Was weder hier "
+            "noch unten angegeben ist, bleibt «unklar» oder gilt als Lücke – "
+            "die Stelle landet dann in der Prüfliste.\n"
+            "Angaben aus dem früheren Feld «Ausweise, Bewilligungen» (z. B. "
+            "«ADR-Schein») bleiben gespeichert und zählen weiter als Beleg."
         )
         ausweise_hint.setObjectName("Hint")
         ausweise_hint.setWordWrap(True)
@@ -313,7 +313,6 @@ class SettingsPage(QWidget):
             ("E-Mail", self.email, None),
             ("Verfügbar", self.verfuegbar, None),
             ("Ausbildung", self.ausbildung, None),
-            ("Ausweise, Bewilligungen", self.ausweise, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
         ):
@@ -342,7 +341,7 @@ class SettingsPage(QWidget):
             if field is self.wohnort:
                 # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
                 person_form.addRow("", self.address_hint)
-            if field is self.ausweise:
+            if field is self.ausbildung:
                 person_form.addRow("", ausweise_hint)
             if field is self.verfuegbar:
                 # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
@@ -428,11 +427,59 @@ class SettingsPage(QWidget):
         personal.addWidget(person)
 
         # ------------------------------------------------------------------
-        search = QGroupBox("Suche auf ostjob.ch")
-        search_form = QFormLayout(search)
-        self.api_enabled = QCheckBox(
-            "Stellen über die API von ostjob.ch abrufen (Standard: aus)"
+        # Ausstattung und Ausweise: Häkchen statt Freitext, damit der
+        # Bewerbungsreife-Check sie einzeln prüfen kann. Drei Spalten: Die
+        # Erklärung in der Klammer braucht Platz, fünf Spalten würden den
+        # Reiter breiter als das Fenster machen.
+        columns = 3
+        devices = QGroupBox("Ausstattung, Ausweise und Bereitschaft")
+        devices_grid = QGridLayout(devices)
+        self.merkmale_boxes: dict[str, QCheckBox] = {}
+        for index, (key, caption) in enumerate(CAPABILITIES):
+            box = QCheckBox(caption)
+            self.merkmale_boxes[key] = box
+            devices_grid.addWidget(
+                box, index // columns, index % columns
+            )
+        devices_hint = QLabel(
+            "Der Bewerbungsreife-Check vergleicht diese Häkchen mit den "
+            "Pflichtanforderungen der Anzeige: Fordert sie etwas davon, gilt "
+            "nur ein gesetztes Häkchen als Beleg. Was nicht angehakt ist, "
+            "zählt als Lücke, und die Stelle landet in der Prüfliste."
         )
+        devices_hint.setObjectName("Hint")
+        devices_hint.setWordWrap(True)
+        devices_grid.addWidget(
+            devices_hint,
+            (len(CAPABILITIES) + columns - 1) // columns,
+            0,
+            1,
+            columns,
+        )
+        personal.addWidget(devices)
+
+        # ------------------------------------------------------------------
+        search = QGroupBox("Suche auf den Jobbörsen")
+        search_form = QFormLayout(search)
+        self.api_enabled = QCheckBox("Ostjob (Standard: aus)")
+        self.api_enabled.setToolTip(
+            "Stellen über die API von ostjob.ch abrufen. Bei der Installation "
+            "ist die Abfrage aus und wird hier eingeschaltet."
+        )
+        self.jobscout24_enabled = QCheckBox("JobScout24 (Standard: aus)")
+        self.jobscout24_enabled.setToolTip(
+            "JobScout24 zeigt dieselben Inserate wie jobs.ch. Gelesen werden "
+            "nur die Such- und Detailseiten, die robots.txt erlaubt – ohne "
+            "Anmeldung und höchstens eine Anfrage pro Sekunde."
+        )
+        boards_row = QWidget()
+        boards_layout = QHBoxLayout(boards_row)
+        boards_layout.setContentsMargins(0, 0, 0, 0)
+        boards_layout.setSpacing(22)
+        boards_layout.addWidget(self.api_enabled)
+        boards_layout.addWidget(self.jobscout24_enabled)
+        boards_layout.addStretch(1)
+        search_form.addRow("Jobbörsen", boards_row)
         self.queries = QPlainTextEdit()
         self.queries.setFixedHeight(68)
         self.queries.setPlaceholderText("Ein Suchbegriff pro Zeile, z. B. Spedition")
@@ -484,7 +531,6 @@ class SettingsPage(QWidget):
         self.max_age = QSpinBox()
         self.max_age.setRange(0, 365)
         self.max_age.setSuffix(" Tage")
-        search_form.addRow("", self.api_enabled)
         for label, field in (
             ("Suchbegriffe", self.queries),
             ("Ort", self.place),
@@ -581,28 +627,9 @@ class SettingsPage(QWidget):
         ostjob.addWidget(matching)
 
         # ------------------------------------------------------------------
-        sources = QGroupBox("Zweite Stellequelle und Firmenregister")
+        sources = QGroupBox("Firmenregister")
         sources_layout = QVBoxLayout(sources)
         sources_form = QFormLayout()
-        self.jobscout24_enabled = QCheckBox(
-            "JobScout24 zusätzlich abfragen (Inserate wie auf jobs.ch)"
-        )
-        self.jobscout24_enabled.setToolTip(
-            "JobScout24 zeigt dieselben Inserate wie jobs.ch. Gelesen werden "
-            "nur die Such- und Detailseiten, die robots.txt erlaubt – ohne "
-            "Anmeldung und höchstens eine Anfrage pro Sekunde."
-        )
-        sources_form.addRow("", self.jobscout24_enabled)
-        source_hint = QLabel(
-            "Die zweite Quelle sucht mit denselben Begriffen, demselben Ort "
-            "und denselben Filtern (Pensum, Arbeitsweg, Kantone, Ausschluss "
-            "und Alter). Den vollen Inseratstext holt sie aus der "
-            "Detailseite. Dieselbe Stelle wird nur einmal eingetragen – "
-            "erkannt an Firma, Titel und Ort."
-        )
-        source_hint.setObjectName("Hint")
-        source_hint.setWordWrap(True)
-        sources_form.addRow("", source_hint)
         self.zefix_enabled = QCheckBox(
             "Firmenname, UID, Sitz, Adresse und Kanton im Handelsregister prüfen"
         )
@@ -1428,7 +1455,9 @@ class SettingsPage(QWidget):
 
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.ausbildung.setText(settings.text("profile.ausbildung"))
-        self.ausweise.setText(settings.text("profile.ausweise"))
+        merkmale = settings.capabilities()
+        for key, box in self.merkmale_boxes.items():
+            box.setChecked(bool(merkmale.get(key)))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
         self._load_languages(settings.languages())
@@ -1544,7 +1573,10 @@ class SettingsPage(QWidget):
         settings.set("profile.email", self.email.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set("profile.ausbildung", self.ausbildung.text().strip())
-        settings.set("profile.ausweise", self.ausweise.text().strip())
+        settings.set(
+            "profile.merkmale",
+            {key: box.isChecked() for key, box in self.merkmale_boxes.items()},
+        )
         settings.set("profile.interessen", _split_terms(self.interessen.toPlainText()))
         settings.set(
             "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())

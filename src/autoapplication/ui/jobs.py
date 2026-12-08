@@ -687,9 +687,13 @@ class JobsPage(QWidget):
         # Profil, Werdegang und Sprachtabelle.
         profile = self.window.settings.profile()
         max_commute = self.window.settings.number("search.max_commute_km", 0)
+        capabilities = self.window.settings.capabilities()
         readiness = {
             str(job.get("id") or ""): check_readiness(
-                job, profile, max_commute_km=max_commute
+                job,
+                profile,
+                max_commute_km=max_commute,
+                capabilities=capabilities,
             )
             for job in jobs
         }

@@ -1,3 +1,33 @@
+## AutoApplication 1.2.1
+
+### Neu
+
+- **Reiter «Jobbörsen».** Die Einstellungen heissen nicht mehr «Ostjob»: Der
+  Reiter **Jobbörsen** zeigt oben die beiden Quellen **Ostjob** und
+  **JobScout24** nebeneinander; beide sind bei der Installation aus und werden
+  von Hand eingeschaltet. Der Rahmen **Suche auf den Jobbörsen** enthält
+  Suchbegriffe, Ort und Filter, der Rahmen **Firmenregister** nur noch den
+  Handelsregister-Abgleich.
+- **Häkchen für Ausweise und Führerscheine.** Unter **Einstellungen →
+  Persönliches** stehen neu Häkchen in drei Spalten: eigenes Auto,
+  Staplerschein, Arbeitsbewilligung CH, Bereitschaft zur Schichtarbeit,
+  Wochenendarbeit sowie alle Führerausweis-Kategorien von A bis M mit
+  Erklärung in Klammern – zum Beispiel «Kat. CE (Lastwagen mit Anhänger)»
+  oder «Kat. D1 (Kleinbus 9–16 Plätze)». Das frühere Feld «Ausweise,
+  Bewilligungen» entfällt; bereits eingetragene Freitexte wie «ADR-Schein»
+  bleiben gespeichert und zählen weiter als Beleg.
+- **Kategorien werden einzeln erkannt.** «Führerausweis Kat. A1 und Kat. A»
+  fordert beide Kategorien. «Kat. A 35 kW» und «Kat. A beschränkt» gelten als
+  eigene Kategorie, «Führerschein LKW» als Kat. C. Eine höhere Kategorie
+  schliesst die tiefere ein: CE belegt C, BE belegt B, A belegt A 35 kW.
+
+### Verbessert
+
+- **Keine falsche Lücke im Bewerbungsreife-Check.** Nicht angehakte Angaben
+  zu Auto, Stapler, Schicht- und Wochenendarbeit ergeben «unklar» statt
+  «Lücke». Bestehende Profile gelten nach dem Update weiter, und die Automatik
+  legt wie bisher Entwürfe an.
+
 ## AutoApplication 1.2.0
 
 ### Neu

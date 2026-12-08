@@ -4,14 +4,21 @@ import json
 
 from autoapplication.core import config
 from autoapplication.core.config import DEFAULTS, Settings
+from autoapplication.core.readiness import CAPABILITIES
 
 
 def test_defaults_are_complete() -> None:
     assert DEFAULTS["matching"]["min_score"] == 2
     assert DEFAULTS["automation"]["follow_up_days"] == 14
     assert DEFAULTS["search"]["queries"]
-    # Die Stellen-API ist standardmaessig aus.
+    # Beide Jobboersen sind bei der Installation aus.
     assert DEFAULTS["search"]["api_enabled"] is False
+    assert DEFAULTS["search"]["jobscout24_enabled"] is False
+    # Ausstattung und Ausweise: nichts angehakt.
+    assert not any(DEFAULTS["profile"]["merkmale"].values())
+    assert set(DEFAULTS["profile"]["merkmale"]) == {
+        key for key, _label in CAPABILITIES
+    }
     assert DEFAULTS["mail"]["provider"] == "outlook"
 
 

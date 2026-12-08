@@ -1,4 +1,4 @@
-# AutoApplication 1.2.0
+# AutoApplication 1.2.1
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -12,7 +12,7 @@ stillen Updates.
    Ort und Umkreis, Pensum, Arbeitsweg, Kanton, Alter der Anzeige und
    Ausschluss-Stichworten. Bereits bekannte Stellen bleiben einmalig in der
    Ablage und werden nicht doppelt bearbeitet. Beide Quellen sind
-   standardmässig **aus** und werden unter **Einstellungen → Ostjob**
+   standardmässig **aus** und werden unter **Einstellungen → Jobbörsen**
    eingeschaltet.
 2. **Anzeige auslesen.** Die KI liest Titel, Beschreibung und Bewerbungsadresse
    aus der Anzeige. Zusätze ohne Bezug zur Stelle – Gendermarken wie `(m/w/d)`
@@ -182,7 +182,7 @@ dem Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg.
 findet auch Adresse und Postleitzahl. Die Checkbox **ohne Bewerbungsformulare**
 blendet alle Stellen aus, die in der Spalte **F** markiert sind. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
-Ostjob → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
+Jobbörsen → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
 die Firma der markierten oder angehakten Zeilen in diese Liste auf. Für
 Einträge dieser Liste wird keine Firmenwebsite gelesen – der Brief bleibt die
 Vorlage (siehe unten).
@@ -241,7 +241,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.2.0-Setup.exe` von der
+`AutoApplication-1.2.1-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -256,11 +256,13 @@ AutoApplication wieder. Abschalten mit `--no-update` oder
 
 ### Suche
 
-Unter **Einstellungen → Ostjob** eintragen:
+Unter **Einstellungen → Jobbörsen → Suche auf den Jobbörsen** eintragen.
+Oben stehen die beiden Quellen: **Ostjob** und **JobScout24**, beide bei der
+Installation **aus**.
 
 | Feld | Bedeutung |
 | --- | --- |
-| Stellen über die API abrufen | Häkchen setzen, sonst wird ostjob.ch nicht abgefragt (Standard: aus) |
+| Ostjob | Häkchen setzen, sonst wird ostjob.ch nicht abgefragt (Standard: aus) |
 | Suchbegriffe | Ein Begriff pro Zeile, z. B. `Spedition`, `Logistik` |
 | Ort / placeCode / placeValue | Ortsangabe aus ostjob.ch, z. B. `Balgach 9436 (SG)` / `balgach-sg-9436` |
 | Breiten-/Längengrad | Für Umkreis und Arbeitsweg; wird aus der privaten Adresse geholt, z. B. `47.4055` / `9.6087` |
@@ -290,7 +292,8 @@ die gefundene Adresse oder dass nichts gefunden wurde.
 
 ### Zweite Quelle: JobScout24
 
-Unter **Einstellungen → Ostjob** lässt sich **JobScout24** einschalten.
+Unter **Einstellungen → Jobbörsen** lässt sich **JobScout24** mit dem Häkchen
+neben **Ostjob** einschalten (Standard: aus).
 JobScout24 gehört zu JobCloud und zeigt dieselben Inserate wie jobs.ch – oft
 unter derselben Kennung. Gelesen werden die Suchseite und die Detailseite;
 beide sind laut `robots.txt` erlaubt. Gesperrt sind dort Konten, Bewerbungs-
@@ -455,7 +458,7 @@ Dateien mit „Lebenslauf“, „Zeugnis“ oder „Diplom“ im Pfad zuerst. Di
 Gesamtgrösse ist begrenzt (Standard 20 MB); einzelne Anhänge über 3 MB lässt
 Microsoft Graph nicht als einfachen Anhang zu und werden ausgelassen.
 
-Die Einstellungen haben vier Reiter: **Persönliches**, **Ostjob**,
+Die Einstellungen haben vier Reiter: **Persönliches**, **Jobbörsen**,
 **E-Mail und Anhänge (Unterlagen)** sowie **KI & Automatisierung**.
 
 ### Anschreiben-Vorlage
@@ -643,14 +646,33 @@ Der Punkt **Prüfliste** zeigt alle offenen Stellen mit mindestens einer
 offenen Anforderung. Die Automatik legt nur dann einen Entwurf an, wenn keine
 Pflichtanforderung offen ist; sonst bleibt die Stelle in der Prüfliste. Von
 Hand bewerben bleibt möglich. Die Angaben stehen unter **Einstellungen →
-Persönliches → Ausbildung** und **Ausweise, Bewilligungen**; abschalten lässt
+Persönliches → Ausbildung** und die Häkchen für Ausweise und Bewilligungen;
+abschalten lässt
 sich die Prüfung mit **Automatik nur bei erfüllten Pflichtanforderungen**
-unter **Einstellungen → Ostjob → Bewerbungen**.
+unter **Einstellungen → Jobbörsen → Bewerbungen**.
+
+Unter **Einstellungen → Persönliches → Ausstattung, Ausweise und Bereitschaft**
+stehen Häkchen für eigenes Auto, Staplerschein, Arbeitsbewilligung CH,
+Bereitschaft zur Schichtarbeit und Wochenendarbeit – dazu jeder Führerausweis
+von Kat. A bis M mit Erklärung in Klammern (z. B. «Kat. C (Lastwagen über
+3,5 t)», «Kat. D1 (Kleinbus 9–16 Plätze)»). Fordert eine Anzeige eines davon,
+gilt nur ein gesetztes Häkchen als Beleg; sonst steht die Stelle als Lücke in
+der Prüfliste; ein leeres Häkchen bleibt «unklar» und macht die Stelle nicht
+zur Lücke. Eine höhere Kategorie schliesst die tiefere ein: Kat. CE belegt
+auch Kat. C, Kat. BE auch Kat. B, Kat. A auch Kat. A 35 kW. Die Beschränkung
+wird eigens gelesen – «Führerausweis Kat. A 35 kW» oder «Kat. A beschränkt»
+verlangt das Häkchen «Kat. A 35 kW», nicht die unbeschränkte Kat. A.
+
+Das frühere Feld **Ausweise, Bewilligungen** ist durch die Häkchen ersetzt.
+Seine bereits gespeicherten Freitexte – etwa `ADR-Schein` – bleiben in den
+Einstellungen erhalten und zählen weiter als Beleg im Bewerbungsreife-Check;
+sie werden nur nicht mehr angezeigt und beim Speichern auch nicht überschrieben.
 
 ## Firmenidentität aus dem Handelsregister
 
-Unter **Einstellungen → Ostjob → Firmenname, UID, Sitz, Adresse und Kanton im
-Handelsregister prüfen** lässt sich der Abgleich einschalten. Er ergänzt den
+Unter **Einstellungen → Jobbörsen → Firmenregister → Firmenname, UID, Sitz,
+Adresse und Kanton im Handelsregister prüfen** lässt sich der Abgleich
+einschalten. Er ergänzt den
 rechtlichen Firmennamen, die UID und – soweit eingetragen – Strasse, PLZ,
 Sitz und Kanton; vorhandene Angaben bleiben stehen. Jede Firma wird je Lauf
 nur einmal gefragt.

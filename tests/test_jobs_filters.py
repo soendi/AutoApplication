@@ -72,6 +72,9 @@ class _Settings:
             "sprachen_liste": [],
         }
 
+    def capabilities(self):
+        return {}
+
     def core_interests(self):
         return ["Zoll"]
 

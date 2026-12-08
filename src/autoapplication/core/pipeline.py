@@ -1869,6 +1869,7 @@ class Pipeline:
             row,
             self.settings.profile(),
             max_commute_km=self.settings.number("search.max_commute_km", 0),
+            capabilities=self.settings.capabilities(),
         )
 
     def _register_identity(self, job: Job) -> None:
