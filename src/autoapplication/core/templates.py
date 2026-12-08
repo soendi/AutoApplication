@@ -11,6 +11,7 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .matching import required_languages
 from .models import Job
 from .text import (
     format_date,
@@ -203,8 +204,35 @@ def _refresh_defaults(templates: list[Template]) -> bool:
 def _upgrade(templates: list[Template]) -> bool:
     """Bestehende Vorlagen nachziehen (Anrede-Platzhalter, Branchen-Strenge)."""
     broad = {"Produktion", "Montage", "Maschinenbedienung"}
+    # Frueher standen die Sprachen fest im Text. Jetzt kommen sie aus der
+    # Sprachtabelle des Profils; eigene Texte bleiben sonst unangetastet.
+    legacy = (
+        "Deutsch ist meine Muttersprache; Englisch und Französisch spreche "
+        "und schreibe ich gut."
+    )
+    training = (
+        "Ich bin geduldig, gut organisiert und sprachlich sicher: " + legacy
+    )
+    administration = (
+        "Büroarbeit, Korrespondenz in Deutsch, Englisch und Französisch "
+        "sowie der sichere Umgang mit IT-Systemen gehören zu meinem Alltag."
+    )
     changed = False
     for template in templates:
+        body = template.body
+        body = body.replace(
+            training,
+            "Ich bin geduldig und gut organisiert.{sprachkenntnisse}",
+        )
+        body = body.replace(
+            administration,
+            "Büroarbeit, Korrespondenz und der sichere Umgang mit "
+            "IT-Systemen gehören zu meinem Alltag.{sprachkenntnisse}",
+        )
+        body = body.replace(legacy, "{sprachkenntnisse}")
+        if body != template.body:
+            template.body = body
+            changed = True
         if (
             "{anrede}" not in template.body
             and template.body.lstrip().startswith("Sehr geehrte Damen und Herren")
@@ -321,6 +349,96 @@ def render(text: str, values: dict[str, Any]) -> str:
         return text
 
 
+def _join_language_names(names: list[str]) -> str:
+    """Sprachnamen als «A», «A und B» oder «A, B und C»."""
+    if len(names) <= 1:
+        return names[0] if names else ""
+    if len(names) == 2:
+        return f"{names[0]} und {names[1]}"
+    return ", ".join(names[:-1]) + " und " + names[-1]
+
+
+def _language_entries(profile: dict[str, Any]) -> list[dict[str, str]]:
+    """Sprachen mit Niveau aus dem Profil, auch aus aelteren Zeichenketten."""
+    raw = profile.get("sprachen_liste")
+    if isinstance(raw, list):
+        entries = [
+            {
+                "sprache": str(entry.get("sprache") or "").strip(),
+                "niveau": str(entry.get("niveau") or "").strip(),
+            }
+            for entry in raw
+            if isinstance(entry, dict)
+        ]
+        entries = [entry for entry in entries if entry["sprache"]]
+        if entries:
+            return entries
+    text = str(profile.get("sprachen") or "").strip()
+    pairs = re.findall(r"([^,()]+?)\s*\(([^()]*)\)", text)
+    if pairs:
+        return [
+            {"sprache": name.strip(), "niveau": level.strip()}
+            for name, level in pairs
+            if name.strip()
+        ]
+    return [
+        {"sprache": part.strip(), "niveau": ""}
+        for part in text.split(",")
+        if part.strip()
+    ]
+
+
+def language_sentence(entries: list[dict[str, str]]) -> str:
+    """Ein natuerlicher Satz aus Sprachen und Niveaus.
+
+    Gleiche Niveaus werden zusammengefasst, damit nicht jede Sprache einzeln
+    aufgezaehlt wird: «Ich spreche Deutsch als Muttersprache, Englisch auf
+    gutem Niveau und Franzoesisch auf Grundkenntnisniveau.»
+    """
+    groups: dict[str, list[str]] = {}
+    qualifiers: dict[str, str] = {}
+    for entry in entries:
+        name = str(entry.get("sprache") or "").strip()
+        if not name:
+            continue
+        level = str(entry.get("niveau") or "").strip()
+        folded = normalize(level)
+        if "muttersprach" in folded or "native" in folded:
+            key, qualifier = "muttersprache", "als Muttersprache"
+        elif any(
+            word in folded
+            for word in ("sehr gut", "ausgezeichnet", "perfekt", "c1", "c2")
+        ):
+            key, qualifier = "sehr gut", "auf sehr gutem Niveau"
+        elif any(
+            word in folded
+            for word in ("grundkenntnis", "anfang", "elementar", "a1", "a2")
+        ):
+            key, qualifier = "grundkenntnisse", "auf Grundkenntnisniveau"
+        elif "fliessend" in folded:
+            key, qualifier = "fliessend", "fliessend"
+        elif "verhandlungssicher" in folded:
+            key, qualifier = "verhandlungssicher", "verhandlungssicher"
+        elif any(
+            word in folded for word in ("gut", "kommunikation", "b1", "b2")
+        ):
+            key, qualifier = "gut", "auf gutem Niveau"
+        elif folded:
+            key, qualifier = f"niveau:{folded}", f"auf Niveau {level}"
+        else:
+            key, qualifier = "", ""
+        groups.setdefault(key, []).append(name)
+        qualifiers.setdefault(key, qualifier)
+    phrases: list[str] = []
+    for key, names in groups.items():
+        phrase = _join_language_names(names)
+        qualifier = qualifiers.get(key, "")
+        phrases.append(f"{phrase} {qualifier}".strip())
+    if not phrases:
+        return ""
+    return "Ich spreche " + _join_language_names(phrases) + "."
+
+
 def context_for(
     profile: dict[str, Any],
     job: Job | None = None,
@@ -330,6 +448,18 @@ def context_for(
 ) -> dict[str, Any]:
     """Werte fuer die Platzhalter in Betreff und Text."""
     day = day or date.today()
+    language_entries = _language_entries(profile)
+    if job is not None:
+        # Im Brief nur Sprachen, die die Stelle tatsaechlich fordert.
+        language_entries = required_languages(job, language_entries)
+    language_text = " ".join(
+        (
+            f"{entry['sprache']} ({entry['niveau']})"
+            if entry["niveau"]
+            else entry["sprache"]
+        )
+        for entry in language_entries
+    )
     values: dict[str, Any] = {
         "vorname": profile.get("vorname", ""),
         "nachname": profile.get("nachname", ""),
@@ -344,6 +474,12 @@ def context_for(
         "verfuegbar": profile.get("verfuegbar", ""),
         "interessen": profile.get("interessen", ""),
         "faehigkeiten": profile.get("faehigkeiten", ""),
+        "sprachen": language_text,
+        "sprachkenntnisse": (
+            " " + language_sentence(language_entries)
+            if language_entries
+            else ""
+        ),
         "datum": day.strftime("%d.%m.%Y"),
         "anrede": "Sehr geehrte Damen und Herren",
         "ansprechperson": "",

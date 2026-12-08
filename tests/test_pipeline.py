@@ -2206,6 +2206,38 @@ def test_company_website_is_read_once_for_the_same_firm(tmp_path) -> None:
     assert seen == ["https://muster-logistik.ch/"]
 
 
+def test_company_summary_is_cached_per_firm(tmp_path) -> None:
+    summaries: list[str] = []
+
+    class SummaryAI(WritingAI):
+        def available(self) -> bool:
+            return True
+
+        def company_profile(self, company, zip_code, city, source):
+            summaries.append(company)
+            return (
+                "Die Muster Logistik AG lagert Zollware. "
+                "Ihre Kernkompetenz ist die Exportabwicklung."
+            )
+
+    def fetcher(url: str) -> str:
+        return (
+            "<html><head><title>Muster Logistik AG</title></head>"
+            "<body>Wir lagern Zollware.</body></html>"
+        )
+
+    pipeline, _, _, _ = _pipeline(
+        tmp_path, ai=SummaryAI(), company_fetcher=fetcher
+    )
+    pipeline.run_search()
+    first = pipeline._company_research(MATCHING)
+    second = pipeline._company_research(UNRELATED)
+    assert first == second
+    assert "Exportabwicklung" in first
+    # Zwei Stellen derselben Firma: nur eine KI-Zusammenfassung.
+    assert summaries == ["Muster Logistik AG"]
+
+
 def test_without_ai_the_company_site_is_not_read(tmp_path) -> None:
     seen: list[str] = []
 

@@ -270,6 +270,86 @@ def test_old_templates_are_upgraded(tmp_path) -> None:
     }
 
 
+def test_templates_take_languages_from_the_profile() -> None:
+    template = next(item for item in load_defaults() if item.id == "it_support")
+    profile = {
+        "sprachen": (
+            "Deutsch (Muttersprache), Englisch (gut), "
+            "Französisch (Grundkenntnisse)"
+        )
+    }
+    all_three = _job(
+        description="Ihr Profil: Deutsch, Englisch und Französisch"
+    )
+    _subject, body = render_mail(template, profile, all_three)
+    assert (
+        "Ich spreche Deutsch als Muttersprache, Englisch auf gutem "
+        "Niveau und Französisch auf Grundkenntnisniveau."
+    ) in body
+    assert "Deutsch ist meine Muttersprache" not in body
+
+    # Gefordert sind nur Deutsch und Englisch - Französisch bleibt weg.
+    two = _job(description="Ihr Profil: Deutsch und Englisch")
+    _subject, two_body = render_mail(template, profile, two)
+    assert "Ich spreche Deutsch als Muttersprache und Englisch auf gutem Niveau." in two_body
+    assert "Französisch" not in two_body
+
+    # Gleiche Niveaus werden zusammengefasst, statt jede Sprache einzeln zu
+    # nennen.
+    same = {
+        "sprachen_liste": [
+            {"sprache": "Deutsch", "niveau": "gut"},
+            {"sprache": "Englisch", "niveau": "gut"},
+        ]
+    }
+    _subject, same_body = render_mail(template, same, two)
+    assert "Ich spreche Deutsch und Englisch auf gutem Niveau." in same_body
+
+    # Ohne Sprachtabelle bleibt der Satz weg, statt eine leere Zeile zu lassen.
+    _subject, empty = render_mail(template, {}, _job())
+    assert "Meine Sprachkenntnisse" not in empty
+    assert "Ich spreche" not in empty
+
+
+def test_old_language_sentences_are_replaced(tmp_path) -> None:
+    path = tmp_path / "vorlagen.json"
+    legacy = (
+        "Deutsch ist meine Muttersprache; Englisch und Französisch spreche "
+        "und schreibe ich gut."
+    )
+    payload = {
+        "version": 13,
+        "templates": [
+            {
+                "id": "it_support",
+                "name": "IT",
+                "keywords": ["Support"],
+                "subject": "S",
+                "body": "{anrede}\n\nTechnik. " + legacy,
+                "revision": 13,
+            },
+            {
+                "id": "administration",
+                "name": "Administration",
+                "keywords": ["Administration"],
+                "subject": "S",
+                "body": (
+                    "{anrede}\n\nBüroarbeit, Korrespondenz in Deutsch, "
+                    "Englisch und Französisch sowie der sichere Umgang mit "
+                    "IT-Systemen gehören zu meinem Alltag."
+                ),
+                "revision": 13,
+            },
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    loaded = {item.id: item for item in load_templates(path)}
+    assert "{sprachkenntnisse}" in loaded["it_support"].body
+    assert "Deutsch ist meine Muttersprache" not in loaded["it_support"].body
+    assert "{sprachkenntnisse}" in loaded["administration"].body
+    assert "Korrespondenz in Deutsch" not in loaded["administration"].body
+
+
 def test_edited_default_template_is_kept(tmp_path) -> None:
     path = tmp_path / "vorlagen.json"
     templates = load_defaults()

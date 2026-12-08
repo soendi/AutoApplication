@@ -3,6 +3,8 @@ from __future__ import annotations
 from autoapplication.core.matching import (
     fit_status,
     job_text,
+    language_fit_detail,
+    language_weight,
     matching_terms,
     personal_fit,
     personal_fit_detail,
@@ -86,6 +88,106 @@ def test_personal_fit_counts_all_profile_terms() -> None:
     assert personal_fit(job, ["Technik"], ["SAP"]) == 0
     # Ohne Stichworte im Profil gibt es keinen Wert.
     assert personal_fit(job, [], []) is None
+
+
+def test_language_levels_become_weights() -> None:
+    assert language_weight("Muttersprache") == 1.0
+    assert language_weight("sehr gute Kenntnisse") == 0.9
+    assert language_weight("gute mündliche und schriftliche Kommunikation") == 0.7
+    assert language_weight("Grundkenntnisse") == 0.4
+    assert language_weight("etwas anderes") == 0.6
+
+
+def test_languages_raise_more_for_strong_languages() -> None:
+    languages = [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {
+            "sprache": "Englisch",
+            "niveau": "gute mündliche und schriftliche Kommunikation",
+        },
+        {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+    ]
+    german_english = _job(
+        title="Sachbearbeiter",
+        description="Ihr Profil: Deutsch und Englisch",
+        keywords="",
+    )
+    french = _job(
+        title="Sachbearbeiter",
+        description="Französisch von Vorteil",
+        keywords="",
+    )
+    score, required = language_fit_detail(german_english, languages)
+    assert round(score, 1) == 1.7
+    assert required == 2
+    assert personal_fit(german_english, [], [], languages) == 85
+    assert personal_fit(french, [], [], languages) == 40
+    assert personal_fit(german_english, [], [], languages) > personal_fit(
+        french, [], [], languages
+    )
+    english = _job(
+        title="Sachbearbeiter",
+        description="Ihr Profil: English",
+        keywords="",
+    )
+    assert personal_fit(
+        english,
+        [],
+        [],
+        [{"sprache": "Englisch", "niveau": "gut"}],
+    ) == 70
+
+
+def test_languages_count_together_with_interests() -> None:
+    job = _job(
+        title="Zollsachbearbeiter",
+        description="Ihr Profil: Deutsch und Englisch",
+        keywords="",
+    )
+    languages = [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {"sprache": "Englisch", "niveau": "gut"},
+        {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+    ]
+    # Ein Interesse und zwei geforderte Sprachen treffen; Französisch bleibt
+    # offen und zählt deshalb nicht im Nenner.
+    detail = personal_fit_detail(job, ["Zoll"], [], languages)
+    assert detail[0] == 90
+    assert detail[1:3] == (1, 1)
+
+
+def test_language_words_in_region_and_names_do_not_count() -> None:
+    job = _job(
+        title="Sachbearbeiter Deutschschweiz",
+        company="Deutschmann AG",
+        description=(
+            "Unser Team ist in der Deutschschweiz tätig. Kontakt: Hans "
+            "Deutschmann. Wir liefern auch nach Deutschland."
+        ),
+        keywords="",
+    )
+    languages = [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {"sprache": "Englisch", "niveau": "gut"},
+    ]
+    assert language_fit_detail(job, languages) == (0.0, 0)
+    assert personal_fit(job, [], [], languages) is None
+
+
+def test_language_needs_a_requirement_context() -> None:
+    languages = [{"sprache": "Deutsch", "niveau": "Muttersprache"}]
+    generic = _job(
+        title="Sachbearbeiter",
+        description="Wir sprechen im Team Deutsch und bieten Sprachkurse an.",
+        keywords="",
+    )
+    assert language_fit_detail(generic, languages) == (0.0, 0)
+    required = _job(
+        title="Sachbearbeiter",
+        description="Ihr Profil:\n- Deutsch\n- Englisch",
+        keywords="",
+    )
+    assert language_fit_detail(required, languages) == (1.0, 1)
 
 
 def test_personal_fit_counts_terms_across_both_lists() -> None:

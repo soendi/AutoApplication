@@ -61,6 +61,9 @@ class _Settings:
     def skills(self):
         return []
 
+    def languages(self):
+        return []
+
     def core_interests(self):
         return ["Zoll"]
 

@@ -104,7 +104,7 @@ _STATION_BLOCK = re.compile(
 
 # Fassung der Regel, nach der «Passend» vergeben wird. Steigt die Nummer,
 # werden gespeicherte Stellen einmal neu bewertet.
-FIT_RULE_VERSION = "7"
+FIT_RULE_VERSION = "8"
 
 class DuplicateApplicationError(ValueError):
     """Fuer dieselbe Stelle gibt es bereits eine Bewerbung."""
@@ -660,6 +660,8 @@ class Pipeline:
         self._company_fetcher = company_fetcher or fetch_site
         # Je Domain nur einmal lesen - auch fuer weitere Stellen derselben Firma.
         self._company_texts: dict[str, tuple[str, str]] = {}
+        # Die KI-Zusammenfassung ebenfalls je Firma nur einmal holen.
+        self._company_summaries: dict[str, str] = {}
         # Welche Website-Seite fuer den Auszug gelesen wurde, je Stelle.
         self._company_sources: dict[str, str] = {}
         # Einmal geholte Anzeigenseiten nicht erneut laden.
@@ -691,6 +693,10 @@ class Pipeline:
                 str(int(self.settings.number("matching.min_percent", 50))),
                 "\n".join(self.settings.interests()),
                 "\n".join(self.settings.skills()),
+                "\n".join(
+                    f"{entry['sprache']}={entry['niveau']}"
+                    for entry in self.settings.languages()
+                ),
             ]
         )
         return hashlib.sha1(payload.encode("utf-8")).hexdigest()
@@ -709,7 +715,8 @@ class Pipeline:
             return 0
         interests = self.settings.interests()
         skills = self.settings.skills()
-        if not interests and not skills:
+        languages = self.settings.languages()
+        if not interests and not skills and not languages:
             self.store.meta_set("fit_rule", key)
             return 0
         min_percent = int(self.settings.number("matching.min_percent", 50))
@@ -718,7 +725,7 @@ class Pipeline:
             status = str(row.get("status") or "")
             if status not in {"passend", "ohne_passung"}:
                 continue
-            fit = personal_fit_detail(row, interests, skills)[0]
+            fit = personal_fit_detail(row, interests, skills, languages)[0]
             if fit is None:
                 continue
             new_status = fit_status_for(fit, min_percent)
@@ -736,6 +743,7 @@ class Pipeline:
             row,
             self.settings.interests(),
             self.settings.skills(),
+            self.settings.languages(),
         )[0]
         if fit is None:
             return "neu"
@@ -1939,7 +1947,32 @@ class Pipeline:
                 source or company_domain(job),
                 len(text),
             )
-        return short_profile(text)
+        profile = short_profile(text)
+        # Die KI beantwortet die Firmenfrage kompakt aus dem Auszug; ohne
+        # brauchbare Antwort bleibt der Auszug selbst die Grundlage. Die
+        # Zusammenfassung wird je Firma geteilt, nicht je Stelle.
+        summary = getattr(self._ai, "company_profile", None)
+        if profile and callable(summary):
+            key = company_domain(job) or "|".join(
+                (
+                    normalize(job.company),
+                    normalize(job.zip),
+                    normalize(job.city),
+                )
+            ) or str(job.id)
+            cached = self._company_summaries.get(key)
+            if cached is not None:
+                return cached or profile
+            try:
+                answer = summary(job.company, job.zip, job.city, profile)
+            except Exception as exc:  # noqa: BLE001 - Auszug bleibt Rueckfall
+                log.info("Firmenprofil nicht zusammengefasst (%s): %s", job.company, exc)
+                answer = None
+            self._company_summaries[key] = answer or ""
+            if answer:
+                log.info("Firmenprofil zusammengefasst: %s", job.company)
+                return answer
+        return profile
 
     def _letter_text(
         self,
@@ -2270,6 +2303,7 @@ class Pipeline:
             job.to_row(),
             self.settings.interests(),
             self.settings.skills(),
+            self.settings.languages(),
         )[0]
         if fit is None:
             # Ohne Stichworte im Profil bleibt die Vorlagenpassung das Mass.

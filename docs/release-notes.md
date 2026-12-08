@@ -1,3 +1,36 @@
+## AutoApplication 1.0.89
+
+### Neu
+
+- **Sprachen im Profil.** Unter den Fähigkeiten gibt es die Tabelle
+  **Sprachen** mit Sprache und Niveau, zum Beispiel `Deutsch / Muttersprache`,
+  `Englisch / gute mündliche und schriftliche Kommunikation` oder
+  `Französisch / Grundkenntnisse`.
+- **Sprachen zählen in der Trefferquote.** Geforderte Sprachen kommen mit
+  ihrem Niveau-Gewicht zur Bewertung: Muttersprache 100 %, sehr gut 90 %,
+  gut 70 %, Grundkenntnisse 40 %. Der Treffer-Tooltip nennt die gewichtete
+  Sprachpassung.
+- **Firmenrecherche für das Anschreiben.** Die KI beantwortet je Firma die
+  Frage, was das Unternehmen am Standort macht, was es herstellt und welche
+  Kernkompetenzen es hat. Die Antwort wird pro Firma zwischengespeichert und
+  im Anschreiben mit Interessen, Fähigkeiten und Erfahrung verknüpft.
+
+### Verbessert
+
+- **Nur echte Sprachanforderungen.** «Deutschschweiz», «Deutschland» und Namen
+  wie «Deutschmann» lösen keinen Treffer mehr aus. Eine Sprache zählt nur im
+  Titel, in den Stichworten oder in einem Anforderungsabschnitt beziehungsweise
+  bei einem klaren Sprachsignal wie «gute Deutschkenntnisse».
+- **Natürlicher Sprachsatz im Brief.** Die festen Sätze wie «Deutsch ist meine
+  Muttersprache; Englisch und Französisch spreche und schreibe ich gut» sind
+  aus den Vorlagen entfernt. Der Brief nennt nur die von der Stelle geforderten
+  Sprachen in einem normalen Satz, etwa «Ich spreche Deutsch als Muttersprache
+  und Englisch auf gutem Niveau». Französisch bleibt weg, wenn es nicht
+  gefordert ist.
+- **Bestehende Vorlagen werden nachgezogen.** Eigene Texte bleiben erhalten;
+  die alten festen Sprachsätze werden beim nächsten Laden durch den
+  Platzhalter `{sprachkenntnisse}` ersetzt.
+
 ## AutoApplication 1.0.88
 
 ### Neu

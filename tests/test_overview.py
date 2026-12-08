@@ -29,6 +29,9 @@ class _Settings:
     def skills(self) -> list[str]:
         return []
 
+    def languages(self) -> list[dict[str, str]]:
+        return []
+
     def ignored_words(self) -> list[str]:
         return []
 

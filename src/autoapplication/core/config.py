@@ -45,6 +45,9 @@ DEFAULTS: dict[str, Any] = {
         "verfuegbar": "sofort",
         "interessen": [],
         "faehigkeiten": [],
+        # Sprachen als Zeilen aus Sprache und Niveau, z. B.
+        # {"sprache": "Deutsch", "niveau": "Muttersprache"}.
+        "sprachen": [],
     },
     "search": {
         "api_enabled": False,
@@ -253,7 +256,7 @@ class Settings:
                 return value
         return ""
 
-    def profile(self) -> dict[str, str]:
+    def profile(self) -> dict[str, Any]:
         profile = self.get("profile", {})
         result: dict[str, str] = {}
         for key, value in profile.items():
@@ -263,6 +266,12 @@ class Settings:
                 result[key] = str(value or "")
         for key in ("interessen", "faehigkeiten"):
             result[key] = ", ".join(self._terms(f"profile.{key}"))
+        result["sprachen"] = ", ".join(
+            f"{entry['sprache']} ({entry['niveau'] or 'ohne Niveau'})"
+            for entry in self.languages()
+        )
+        # Fuer den Briefsatz bleibt die Liste mit Sprache und Niveau erhalten.
+        result["sprachen_liste"] = self.languages()
         # Die Jahre Erfahrung stehen nicht mehr von Hand im Profil: sie
         # ergeben sich aus den Zeitraeumen im Werdegang. Nur wenn dort kein
         # Zeitraum lesbar ist, gilt der gespeicherte Wert weiter.
@@ -332,6 +341,36 @@ class Settings:
     def skills(self) -> list[str]:
         """Faehigkeiten in Stichworten."""
         return self._terms("profile.faehigkeiten")
+
+    def languages(self) -> list[dict[str, str]]:
+        """Sprachen mit Niveau, in der Reihenfolge der Tabelle."""
+        raw = self.get("profile.sprachen", [])
+        if isinstance(raw, dict):
+            raw = [raw]
+        if not isinstance(raw, list):
+            return []
+        result: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for entry in raw:
+            if isinstance(entry, dict):
+                name = str(entry.get("sprache") or "").strip()
+                level = str(entry.get("niveau") or "").strip()
+            else:
+                text = str(entry or "").strip()
+                if "/" in text:
+                    name, level = text.split("/", 1)
+                elif "," in text:
+                    name, level = text.split(",", 1)
+                else:
+                    name, level = text, ""
+            name = " ".join(name.split())
+            level = " ".join(level.split())
+            key = normalize(name)
+            if not name or key in seen:
+                continue
+            seen.add(key)
+            result.append({"sprache": name, "niveau": level})
+        return result
 
     def mail_provider(self) -> str:
         """Welche E-Mail-Anbindung genutzt wird: outlook oder none."""

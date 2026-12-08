@@ -52,7 +52,9 @@ class TemplatesPage(QWidget):
             "{stellen_id}, {vorname}, {nachname}, {erfahrung}, "
             "{stationen}, {werdegang}, {letzte_stelle}, {anforderungen} (Auszug "
             "aus der Ausschreibung als Satz; leer, wenn keine Beschreibung "
-            "vorliegt), {verfuegbar}."
+            "vorliegt), {verfuegbar}, {sprachen} (Liste mit Niveau), "
+            "{sprachkenntnisse} (ganzer Satz; leer, wenn keine Sprachen "
+            "eingetragen sind)."
         )
         hint.setWordWrap(True)
         hint.setObjectName("Hint")

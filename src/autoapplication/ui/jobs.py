@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 
 from ..core.matching import (
     fit_status as fit_status_for,
+    language_fit_detail,
     personal_fit_detail,
     personal_match,
     priority_key,
@@ -103,6 +104,7 @@ def passende_jobs(
     min_percent = int(settings.number("matching.min_percent", 50))
     interests = settings.interests()
     skills = settings.skills()
+    languages = settings.languages()
     found: list[dict[str, Any]] = []
     for job in jobs:
         if (
@@ -111,7 +113,7 @@ def passende_jobs(
             or is_archived(job.get("status"))
         ):
             continue
-        percent = personal_fit_detail(job, interests, skills)[0]
+        percent = personal_fit_detail(job, interests, skills, languages)[0]
         if fit_matches(percent, "passend", min_percent) or job_status_fits(
             job.get("status"), "passend"
         ):
@@ -602,13 +604,14 @@ class JobsPage(QWidget):
                 ]
         interests = self.window.settings.interests()
         skills = self.window.settings.skills()
+        languages = self.window.settings.languages()
         # Namen der Vorlagen fuer die Spalte «Briefvorlage».
         templates = load_templates(self.window.pipeline.templates_file)
         names = {template.id: template.name for template in templates}
         decorated = []
         for job in jobs:
             hits = personal_match(job, interests, skills)
-            detail = personal_fit_detail(job, interests, skills)
+            detail = personal_fit_detail(job, interests, skills, languages)
             decorated.append(
                 (
                     job,
@@ -690,6 +693,7 @@ class JobsPage(QWidget):
             briefvorlage, vorlage_stichworte = briefvorlage_detail(
                 job, templates, names, min_score
             )
+            language_score, language_total = language_fit_detail(job, languages)
             values = {
                 "F": "F" if job.get("has_form") else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
@@ -759,16 +763,26 @@ class JobsPage(QWidget):
                     if percent is None:
                         item.setToolTip(
                             "Im Profil sind keine Interessen oder Fähigkeiten "
-                            "hinterlegt."
+                            "hinterlegt, und die Anzeige fordert keine "
+                            "eingetragene Sprache."
                         )
                     else:
-                        item.setToolTip(
+                        tooltip = (
                             f"{percent} % Treffer\n"
                             f"Interessen: {interest_hits} von {interest_total} "
                             "(Stichworte)\n"
                             f"Fähigkeiten: {skill_hits} von {skill_total} "
                             "(Stichworte)"
                         )
+                        if language_total:
+                            language_percent = round(
+                                100 * language_score / language_total
+                            )
+                            tooltip += (
+                                f"\nSprachen: {language_total} gefordert, "
+                                f"{language_percent} % gewichtet"
+                            )
+                        item.setToolTip(tooltip)
                 elif header == "Briefvorlage":
                     item.setToolTip(
                         "Stichworte: " + ", ".join(vorlage_stichworte)

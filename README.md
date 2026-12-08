@@ -1,4 +1,4 @@
-# AutoApplication 1.0.88
+# AutoApplication 1.0.89
 
 Stellen von ostjob.ch suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -124,13 +124,18 @@ Pensum, Weg, Interessen, Fähigkeiten, Treffer und Briefvorlage. Die Spalten
 **Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
 jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
 Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt in Prozent,
-wie viele dieser Stichworte insgesamt passen; der Mauszeiger darüber nennt
-zusätzlich «Interessen: x von y (Stichworte)» und «Fähigkeiten: x von y
-(Stichworte)». 100 % heisst, dass jedes
-hinterlegte Stichwort vorkommt, 0 %, dass keines passt; ohne Einträge im
-Profil steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
-mehrere zur selben Wortgruppe gehören. Interessen und Fähigkeiten bilden
-zusammen den Nenner: Mehr passende Wörter ergeben immer eine höhere Quote.
+wie viele dieser Stichworte und Sprachen insgesamt passen; der Mauszeiger
+darüber nennt zusätzlich «Interessen: x von y (Stichworte)», «Fähigkeiten:
+x von y (Stichworte)» und – wenn die Anzeige eine eingetragene Sprache
+fordert – «Sprachen: n gefordert, p % gewichtet». 100 % heisst, dass jedes
+hinterlegte Stichwort vorkommt und jede geforderte Sprache in
+Muttersprache-Niveau beherrscht wird; 0 %, dass keines passt. Ohne passende
+Einträge im Profil steht dort «–». Jedes passende Stichwort zählt einzeln, auch wenn
+mehrere zur selben Wortgruppe gehören. Interessen und Fähigkeiten bilden den
+Grundnenner, geforderte Sprachen kommen hinzu: Mehr passende Wörter ergeben
+eine höhere Quote; bei Sprachen entscheidet das eingetragene Niveau über das
+Gewicht. Fordert eine Stelle keine der eingetragenen Sprachen, bleibt die
+Quote wie bisher.
 Dabei zählen auch verwandte Begriffe und Wortstämme – «Verkäufer» trifft
 «Verkauf», «Lieferung» trifft «Lieferant», «Lager» trifft
 «Kommissionierung», «IT» trifft «Helpdesk», «Büro» trifft «Sachbearbeitung». So genügen wenige Stichworte, statt jede Schreibweise
@@ -234,7 +239,7 @@ vorhandene Adressen werden bei späteren Läufen nachgetragen.
 
 ## Installation
 
-`AutoApplication-1.0.88-Setup.exe` von der
+`AutoApplication-1.0.89-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -281,7 +286,7 @@ Auswahlfenster; **OK** übernimmt die gewählte. Ähnliche Treffer, etwa eine
 andere Strasse, werden nicht übernommen; der Hinweis unter der Adresse nennt
 die gefundene Adresse oder dass nichts gefunden wurde.
 
-### Profil, Interessen und Fähigkeiten
+### Profil, Interessen, Fähigkeiten und Sprachen
 
 Unter **Einstellungen → Persönliches** stehen neben den Kontaktdaten zwei Felder für
 Stichworte: **Interessen** (wofür Sie sich eher interessieren) und
@@ -298,6 +303,21 @@ ebenfalls als Treffer. Vorhandene Stichworte bleiben unverändert, Doppelte
 werden übersprungen; ein Fenster bestätigt die Anzahl, übernommen wird die
 Liste erst mit **Speichern**. Ohne KI-Schlüssel oder bei einem Fehler erscheint
 ein Hinweis mit dem Grund.
+
+Unter den Fähigkeiten steht die Tabelle **Sprachen** mit den Spalten **Sprache**
+und **Niveau**, zum Beispiel `Deutsch / Muttersprache`, `Englisch / gute
+mündliche und schriftliche Kommunikation`, `Französisch / Grundkenntnisse`.
+Das Niveau ist Freitext; für die Trefferquote zählt Muttersprache 100 %, sehr
+gut 90 %, gut 70 % und Grundkenntnisse 40 %. Nennt eine Anzeige eine Sprache,
+kommt dieses Gewicht zu den Treffern und die Sprache in den Nenner; eine
+geforderte Sprache mit schwachem Niveau hebt die Quote deshalb weniger als
+Deutsch oder Englisch. Sprachen, die die Anzeige nicht nennt, verändern die
+Quote nicht. Es zählen nur echte Anforderungsstellen – Titel, Stichworte,
+Abschnitte wie «Ihr Profil» und Sätze mit Sprachsignalen wie «gute
+Deutschkenntnisse». «Deutschschweiz», «Deutschland» und Namen wie
+«Deutschmann» lösen keinen Treffer aus. Mit
+**Sprache hinzufügen** und **Zeile löschen** wird die Tabelle bearbeitet,
+gespeichert wird mit **Speichern**.
 
 Der **Werdegang** ist eine Tabelle mit einer Zeile je Station: **Von**, **Bis**,
 **Firma**, **Jobbezeichnung** und **Kernaufgaben**. Die Daten stehen als `MM/YYYY`
@@ -534,6 +554,8 @@ Platzhalter in Betreff und Text:
 | `{letzte_stelle}` | aktuelle Stelle aus dem Werdegang (Funktion und Firma, ohne Zeitraum) |
 | `{verfuegbar}` | Verfügbarkeit aus dem Profil |
 | `{interessen}`, `{faehigkeiten}` | Stichworte aus dem Profil |
+| `{sprachen}` | Sprachen mit Niveau als Liste, aber nur die von der Stelle geforderten |
+| `{sprachkenntnisse}` | ganzer Satz mit den geforderten Sprachen; leer, wenn die Stelle keine nennt |
 | `{bewerbungsdatum}`, `{tage}` | nur in der Nachfrage-Vorlage |
 
 ## Automatik

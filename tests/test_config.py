@@ -59,6 +59,43 @@ def test_interests_and_skills_are_separate(tmp_path) -> None:
     assert profile["faehigkeiten"] == "Disposition, SAP, Staplerschein"
 
 
+def test_languages_keep_name_and_level(tmp_path) -> None:
+    settings = Settings(tmp_path / "e.json")
+    settings.set(
+        "profile.sprachen",
+        [
+            {"sprache": " Deutsch ", "niveau": " Muttersprache "},
+            "Englisch / gute mündliche und schriftliche Kommunikation",
+        ],
+    )
+    assert settings.languages() == [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"},
+        {
+            "sprache": "Englisch",
+            "niveau": "gute mündliche und schriftliche Kommunikation",
+        },
+    ]
+    assert (settings.profile()["sprachen"]) == (
+        "Deutsch (Muttersprache), Englisch "
+        "(gute mündliche und schriftliche Kommunikation)"
+    )
+
+
+def test_languages_ignore_empty_and_duplicate_entries(tmp_path) -> None:
+    settings = Settings(tmp_path / "e.json")
+    settings.set(
+        "profile.sprachen",
+        [
+            {"sprache": "", "niveau": "Muttersprache"},
+            {"sprache": "Deutsch", "niveau": "Muttersprache"},
+            {"sprache": "deutsch", "niveau": "gut"},
+        ],
+    )
+    assert settings.languages() == [
+        {"sprache": "Deutsch", "niveau": "Muttersprache"}
+    ]
+
+
 def test_mail_provider_falls_back(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json")
     assert settings.mail_provider() == "outlook"

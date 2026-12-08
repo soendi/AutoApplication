@@ -188,6 +188,24 @@ class SettingsPage(QWidget):
         self.faehigkeiten.setPlaceholderText(
             "Stichworte, z. B. Disposition, SAP, Staplerschein"
         )
+        # Sprachen stehen unter den Faehigkeiten: eine Zeile je Sprache mit
+        # freiem Niveau. Das Niveau bestimmt das Gewicht in der Trefferquote.
+        self.sprachen = QTableWidget(0, 2)
+        self.sprachen.setHorizontalHeaderLabels(["Sprache", "Niveau"])
+        self.sprachen.verticalHeader().setVisible(False)
+        self.sprachen.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.sprachen.setMinimumHeight(110)
+        language_header = self.sprachen.horizontalHeader()
+        language_header.setSectionResizeMode(
+            0, QHeaderView.ResizeMode.ResizeToContents
+        )
+        language_header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
+        self.add_language_button = QPushButton("Sprache hinzufügen")
+        self.add_language_button.clicked.connect(self._add_language_row)
+        self.remove_language_button = QPushButton("Zeile löschen")
+        self.remove_language_button.clicked.connect(self._remove_language_row)
         # Der Werdegang ist eine Tabelle: Zeitraum, Firma, Jobbezeichnung und
         # Kernaufgaben je Zeile. Eine Zeile ohne «Bis» ist die aktuelle Stelle.
         self.werdegang = QTableWidget(0, 5)
@@ -302,12 +320,44 @@ class SettingsPage(QWidget):
             if field is self.wohnort:
                 # Direkt unter Strasse, PLZ und Ort: dort steht das Ergebnis.
                 person_form.addRow("", self.address_hint)
-            if field is self.verfuegbar or field is self.faehigkeiten:
+            if field is self.verfuegbar:
                 # Luft vor dem naechsten Block: Verfuegbarkeit trennt die
-                # Person von den Stichworten, Faehigkeiten den Werdegang.
+                # Person von den Stichworten.
                 gap = QWidget()
                 gap.setFixedHeight(14)
                 person_form.addRow(gap)
+        # Unter den Faehigkeiten folgen die Sprachen als eigene Tabelle.
+        languages_caption = QLabel("Sprachen")
+        languages_caption.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignTop
+        )
+        languages_caption.setContentsMargins(0, 4, 0, 0)
+        languages_caption.setBuddy(self.sprachen)
+        languages = QWidget()
+        languages_layout = QVBoxLayout(languages)
+        languages_layout.setContentsMargins(0, 0, 0, 0)
+        languages_layout.setSpacing(6)
+        languages_layout.addWidget(self.sprachen)
+        language_buttons = QHBoxLayout()
+        language_buttons.setContentsMargins(0, 0, 0, 0)
+        language_buttons.setSpacing(6)
+        language_buttons.addWidget(self.add_language_button)
+        language_buttons.addWidget(self.remove_language_button)
+        language_buttons.addStretch(1)
+        languages_layout.addLayout(language_buttons)
+        person_form.addRow(languages_caption, languages)
+        languages_hint = QLabel(
+            "Beispiel: Deutsch / Muttersprache, Englisch / gute mündliche und "
+            "schriftliche Kommunikation, Französisch / Grundkenntnisse. Das "
+            "Niveau steuert das Gewicht in der Trefferquote: Muttersprache "
+            "100 %, sehr gut 90 %, gut 70 %, Grundkenntnisse 40 %."
+        )
+        languages_hint.setObjectName("Hint")
+        languages_hint.setWordWrap(True)
+        person_form.addRow("", languages_hint)
+        languages_gap = QWidget()
+        languages_gap.setFixedHeight(14)
+        person_form.addRow(languages_gap)
         # Der Werdegang bekommt seine eigene Zeile: Beschriftung oben, darunter
         # die Tabelle und die Knoepfe dafuer.
         stations_caption = QLabel("Werdegang (Stationen)")
@@ -343,7 +393,8 @@ class SettingsPage(QWidget):
             "sich nicht decken: Sie können etwas, interessieren sich aber eher "
             "für etwas anderes. Beides fliesst in die KI-Auswertung ein.\n"
             "Für die Trefferquote zählen je Liste alle Stichworte; Synonyme "
-            "einer Gruppe zählen einmal.\n"
+            "einer Gruppe zählen einmal. Sprachen zählen mit ihrem Niveau."
+            "\n"
             "Der Werdegang gibt der KI die Stationen mit Zeitraum und Aufgabe vor; "
             "Firmen und Jahre im Mailtext und im Anschreiben stammen nur von dort."
         )
@@ -840,6 +891,59 @@ class SettingsPage(QWidget):
         if self.werdegang.rowCount() == 0:
             self._add_station_row()
 
+    def _add_language_row(
+        self, values: tuple[str, str] | None = None
+    ) -> None:
+        """Eine Zeile fuer eine Sprache anhaengen; ohne Werte leer zum Fuellen."""
+        row = self.sprachen.rowCount()
+        self.sprachen.insertRow(row)
+        for column, value in enumerate(values or ("", "")):
+            self.sprachen.setItem(
+                row, column, QTableWidgetItem(str(value or ""))
+            )
+        if values is None:
+            self.sprachen.setCurrentCell(row, 0)
+
+    def _remove_language_row(self) -> None:
+        """Markierte Sprachen entfernen; bleibt keine, bleibt eine leere."""
+        rows = sorted(
+            {index.row() for index in self.sprachen.selectedIndexes()},
+            reverse=True,
+        )
+        if not rows and self.sprachen.currentRow() >= 0:
+            rows = [self.sprachen.currentRow()]
+        for row in rows:
+            self.sprachen.removeRow(row)
+        if self.sprachen.rowCount() == 0:
+            self._add_language_row()
+
+    def _language_rows(self) -> list[dict[str, str]]:
+        """Alle ausgefuellten Zeilen der Sprachtabelle."""
+        rows: list[dict[str, str]] = []
+        for index in range(self.sprachen.rowCount()):
+            name_item = self.sprachen.item(index, 0)
+            level_item = self.sprachen.item(index, 1)
+            name = name_item.text().strip() if name_item else ""
+            if not name:
+                continue
+            rows.append(
+                {
+                    "sprache": name,
+                    "niveau": level_item.text().strip() if level_item else "",
+                }
+            )
+        return rows
+
+    def _load_languages(self, languages: list[dict[str, str]]) -> None:
+        """Sprachtabelle mit den gespeicherten Eintraegen fuellen."""
+        self.sprachen.setRowCount(0)
+        for entry in languages:
+            self._add_language_row(
+                (entry.get("sprache", ""), entry.get("niveau", ""))
+            )
+        if self.sprachen.rowCount() == 0:
+            self._add_language_row()
+
     def _station_rows(self) -> list[dict[str, str]]:
         """Alle Zeilen der Tabelle als Stationen."""
         rows: list[dict[str, str]] = []
@@ -1223,6 +1327,7 @@ class SettingsPage(QWidget):
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
         self.interessen.setPlainText(", ".join(settings.interests()))
         self.faehigkeiten.setPlainText(", ".join(settings.skills()))
+        self._load_languages(settings.languages())
         self._load_stations(settings.text("profile.werdegang"))
 
         self.api_enabled.setChecked(settings.flag("search.api_enabled", False))
@@ -1315,6 +1420,7 @@ class SettingsPage(QWidget):
         settings.set(
             "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())
         )
+        settings.set("profile.sprachen", self._language_rows())
         settings.set(
             "profile.werdegang", werdegang_text(self._station_rows()).strip()
         )

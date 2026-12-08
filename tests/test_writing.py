@@ -165,6 +165,68 @@ def test_cover_letter_uses_ai(tmp_path) -> None:
     assert "Werdegang" in prompt[0]["content"]
 
 
+def test_cover_letter_names_only_required_languages(tmp_path) -> None:
+    calls: list = []
+    settings = _settings(tmp_path)
+    settings.set(
+        "profile.sprachen",
+        [
+            {"sprache": "Deutsch", "niveau": "Muttersprache"},
+            {"sprache": "Englisch", "niveau": "gut"},
+            {"sprache": "Französisch", "niveau": "Grundkenntnisse"},
+        ],
+    )
+    client = AiClient(
+        settings,
+        transport=_transport(
+            {"anschreiben": "Sehr geehrte Damen und Herren,\n\n" + "Absatz. " * 20},
+            calls,
+        ),
+    )
+    job = _job()
+    job.description = "Ihr Profil: Deutsch und Englisch"
+    assert client.cover_letter(PROFILE, job, None) is not None
+    user = calls[0][1]["messages"][1]["content"]
+    assert "Sprachen: Deutsch (Muttersprache), Englisch (gut)" in user
+    assert "Französisch" not in user
+
+
+def test_company_profile_asks_for_products_and_core_competences(tmp_path) -> None:
+    calls: list = []
+    settings = _settings(tmp_path)
+    client = AiClient(
+        settings,
+        transport=_transport(
+            {
+                "info": (
+                    "Die Muster Logistik AG lagert Zollware und disponiert "
+                    "Transporte. Ihre Kernkompetenz ist die Exportabwicklung."
+                )
+            },
+            calls,
+        ),
+    )
+    answer = client.company_profile(
+        "Muster Logistik AG",
+        "9436",
+        "Balgach",
+        "Website: Wir lagern Zollware und disponieren Transporte.",
+    )
+    assert answer == (
+        "Die Muster Logistik AG lagert Zollware und disponiert Transporte. "
+        "Ihre Kernkompetenz ist die Exportabwicklung."
+    )
+    system, user = calls[0][1]["messages"]
+    assert "Was macht Muster Logistik AG in 9436 Balgach" in user["content"]
+    assert "was stellt sie her" in user["content"]
+    assert "Kernkompetenzen" in user["content"]
+    assert "ausschliesslich" in system["content"]
+    assert "Erfinde keine Produkte" in system["content"]
+    # Ohne Website-Auszug wird nicht geraten.
+    assert client.company_profile("Muster AG", "9436", "Balgach", "") is None
+    assert len(calls) == 1
+
+
 def test_company_website_reaches_the_ai_prompt(tmp_path) -> None:
     calls: list = []
     settings = _settings(tmp_path)
@@ -184,6 +246,11 @@ def test_company_website_reaches_the_ai_prompt(tmp_path) -> None:
     # Die KI darf nur Belegtes ueber die Firma schreiben.
     assert "Firmenwebsite" in system["content"]
     assert "erfinde keine produkte" in system["content"].lower()
+    # Sie beantwortet die Firmenfrage und verknuepft sie mit dem Profil.
+    assert "Was macht die Firma" in system["content"]
+    assert "Kernkompetenzen" in system["content"]
+    assert "Interesse oder einer Faehigkeit" in system["content"]
+    assert "gerade in dieser Firma arbeiten" in system["content"]
     # Der Auszug ist nur Inhalt, und die Firma steht nie am Briefanfang.
     assert "Inhalt ueber die Firma" in system["content"]
     assert "nie am Briefanfang" in system["content"]

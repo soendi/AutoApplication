@@ -7,6 +7,7 @@ schon? Die Interessen wiegen bei der Auswahl mehr - gerade beim Branchenwechsel.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable
 from typing import Any
 
@@ -643,6 +644,177 @@ def personal_match(
     return matching_terms(text, interests), matching_terms(text, skills)
 
 
+# Sprachbezeichnungen, die in Anzeigen auch in anderer Sprache stehen.
+_LANGUAGE_ALIASES: dict[str, tuple[str, ...]] = {
+    "deutsch": ("deutsch", "german", "allemand"),
+    "englisch": ("englisch", "english", "anglais"),
+    "franzosisch": (
+        "franzosisch",
+        "franzoesisch",
+        "francais",
+        "français",
+        "french",
+    ),
+    "italienisch": ("italienisch", "italian", "italien"),
+    "spanisch": ("spanisch", "spanish", "espagnol", "espanol"),
+}
+
+
+def _language_aliases(name: str) -> tuple[str, ...]:
+    """Schreibweisen einer Sprache, die in einer Anzeige zaehlen."""
+    key = _fold(name)
+    aliases = _LANGUAGE_ALIASES.get(key)
+    if aliases is not None:
+        return aliases
+    # Auch «English», «German» oder «French» als Eintrag erkennen.
+    for group in _LANGUAGE_ALIASES.values():
+        if key in {_fold(alias) for alias in group}:
+            return group
+    return (name,)
+
+
+def language_weight(level: str) -> float:
+    """Gewicht eines Sprachlevels zwischen 0 und 1.
+
+    Das Niveau steht als Freitext in der Profiltabelle. Muttersprache zaehlt
+    voll, «sehr gut» fast voll, «gut» zu 70 % und Grundkenntnisse zu 40 %.
+    Ohne erkennbares Niveau gilt ein mittlerer Wert.
+    """
+    text = _fold(level)
+    if not text:
+        return 0.6
+    if "muttersprach" in text or "native" in text:
+        return 1.0
+    if any(
+        word in text
+        for word in (
+            "sehr gut",
+            "fliessend",
+            "verhandlungssicher",
+            "ausgezeichnet",
+            "perfekt",
+            "c1",
+            "c2",
+        )
+    ):
+        return 0.9
+    if any(
+        word in text
+        for word in ("grundkenntnis", "anfang", "elementar", "a1", "a2")
+    ):
+        return 0.4
+    if any(word in text for word in ("gut", "kommunikation", "b1", "b2")):
+        return 0.7
+    return 0.6
+
+
+# Nur eine echte Anforderung zaehlt: Abschnitte wie «Ihr Profil» oder ein
+# Sprachsignal im Satz. «Deutschschweiz» und «Deutschmann» treffen schon der
+# Wortanfang nicht, weil nach «Deutsch» ein Wortzeichen folgt.
+_REQUIREMENT_HEADING = re.compile(
+    r"(?:ihr profil|ihre qualifikation|anforderung|qualifikation|"
+    r"voraussetzung|das bringen sie mit|was sie mitbringen|wir erwarten|"
+    r"sie bringen mit|requirements?|skills?)"
+)
+_OTHER_HEADING = re.compile(
+    r"(?:ihre aufgaben|aufgaben|wir bieten|benefits|uber uns|kontakt|"
+    r"bewerbung|stellenbeschreibung|arbeitsort)"
+)
+_LANGUAGE_CUE = re.compile(
+    r"(?:kenntnis|sprach(?:kenntnis|ig|lich|e|en|fahigkeit|faehigkeit|"
+    r"kompetenz|level)|schrift|mundlich|muttersprache|fliessend|"
+    r"verhandlungssicher|voraussetzung|erforderlich|zwingend|"
+    r"vorausgesetzt|bedingung|vorteil|niveau|kommunikation|fluent|native|"
+    r"required|a1|a2|b1|b2|c1|c2)"
+)
+_LANGUAGE_PATTERN_CACHE: dict[str, re.Pattern[str]] = {}
+
+
+def _language_pattern(name: str) -> re.Pattern[str]:
+    """Ganze Sprachwoerter und ihre ueblichen Zusammensetzungen.
+
+    «Deutsch» und «Deutschkenntnisse» treffen; «Deutschschweiz», «Deutschmann»
+    und «Deutschland» nicht.
+    """
+    key = _fold(name)
+    cached = _LANGUAGE_PATTERN_CACHE.get(key)
+    if cached is not None:
+        return cached
+    parts = []
+    for alias in _language_aliases(name):
+        base = re.escape(_fold(alias))
+        parts.append(
+            base
+            + r"(?:e|en|er|es|kenntnis(?:se|sen)?|"
+            r"sprach(?:e|en|ig(?:e|en|er|es)?)?)?"
+        )
+    pattern = re.compile(r"\b(?:" + "|".join(parts) + r")\b")
+    _LANGUAGE_PATTERN_CACHE[key] = pattern
+    return pattern
+
+
+def _language_is_required(job: dict[str, Any], name: str) -> bool:
+    """Nennt die Anzeige die Sprache an einer Anforderungsstelle?"""
+    pattern = _language_pattern(name)
+    if pattern.search(_fold(str(job.get("title") or ""))):
+        return True
+    if pattern.search(_fold(str(job.get("keywords") or ""))):
+        return True
+    in_requirements = False
+    for line in str(job.get("description") or "").splitlines():
+        folded_line = _fold(line)
+        if _OTHER_HEADING.search(folded_line):
+            in_requirements = False
+        if _REQUIREMENT_HEADING.search(folded_line):
+            in_requirements = True
+        for sentence in re.split(r"(?<=[.!?;])\s+", line):
+            folded_sentence = _fold(sentence)
+            if not pattern.search(folded_sentence):
+                continue
+            if in_requirements or _LANGUAGE_CUE.search(folded_sentence):
+                return True
+    return False
+
+
+def required_languages(
+    job: Any,
+    languages: Iterable[dict[str, str]],
+) -> list[dict[str, str]]:
+    """Nur die Sprachen, die die Anzeige an einer Anforderungsstelle nennt."""
+    row = job.to_row() if hasattr(job, "to_row") else job
+    found: list[dict[str, str]] = []
+    for entry in languages:
+        name = str(entry.get("sprache") or "").strip()
+        if name and _language_is_required(row, name):
+            found.append(entry)
+    return found
+
+
+def language_fit_detail(
+    job: dict[str, Any],
+    languages: Iterable[dict[str, str]],
+) -> tuple[float, int]:
+    """Sprachtreffer nach Niveau: gewichtete Summe und Anzahl Geforderter.
+
+    Nur eine Sprache, die die Anzeige an einer Anforderungsstelle nennt,
+    zaehlt in den Nenner. So bleiben «Deutschschweiz» und Namen wie
+    «Deutschmann» ohne Wirkung; die Quote bleibt auch unveraendert, wenn eine
+    Stelle keine Sprache fordert. Nennt sie eine Sprache, kommt das
+    Niveau-Gewicht in den Zaehler: Deutsch oder Englisch heben die Quote
+    staerker als Grundkenntnisse in Franzoesisch.
+    """
+    entries = [
+        entry for entry in languages if str(entry.get("sprache") or "").strip()
+    ]
+    if not entries:
+        return 0.0, 0
+    required = required_languages(job, entries)
+    weighted = sum(
+        language_weight(str(entry.get("niveau") or "")) for entry in required
+    )
+    return weighted, len(required)
+
+
 # Felder, die fuer den Vergleich mit Interessen und Faehigkeiten zaehlen.
 MATCH_FIELDS: tuple[str, ...] = (
     "title",
@@ -665,6 +837,7 @@ def _fit_cache_key(
     job: dict[str, Any],
     interests: list[str],
     skills: list[str],
+    languages: list[dict[str, str]],
 ) -> tuple[Any, ...]:
     # Jedes Feld einzeln, damit eine geaenderte Anzeige nicht mit einem
     # alten Zwischenspeicher-Wert verwechselt wird.
@@ -673,6 +846,10 @@ def _fit_cache_key(
         *(normalize(str(job.get(field) or "")) for field in MATCH_FIELDS),
         tuple(normalize(term) for term in interests),
         tuple(normalize(term) for term in skills),
+        tuple(
+            (normalize(str(entry.get("sprache") or "")), normalize(str(entry.get("niveau") or "")))
+            for entry in languages
+        ),
     )
 
 
@@ -691,28 +868,32 @@ def personal_fit_detail(
     job: dict[str, Any],
     interests: Iterable[str],
     skills: Iterable[str],
+    languages: Iterable[dict[str, str]] | None = None,
 ) -> tuple[int | None, int, int, int, int]:
     """Trefferquote mit den Zahlen fuer «x von y».
 
-    Gezaehlt werden alle Stichworte beider Listen; jedes passende Stichwort
-    zaehlt einzeln, auch wenn mehrere zur selben Synonymgruppe gehoeren. Die
-    Quote ist der Anteil der passenden an allen Stichworten beider Listen
-    zusammen. Zurueck kommen Quote, getroffene und totale Interessen sowie
-    getroffene und totale Faehigkeiten.
+    Gezaehlt werden alle Stichworte beider Listen und jede von der Anzeige
+    geforderte Sprache; jedes passende Stichwort zaehlt einzeln, auch wenn
+    mehrere zur selben Synonymgruppe gehoeren. Eine Sprache zaehlt mit ihrem
+    Niveau-Gewicht. Die Quote ist der Anteil der gewichteten Treffer an allen
+    Stichworten und geforderten Sprachen zusammen. Zurueck kommen Quote, getroffene und totale Interessen
+    sowie getroffene und totale Faehigkeiten.
     """
     interests = list(interests)
     skills = list(skills)
-    key = _fit_cache_key(job, interests, skills)
+    languages = list(languages or [])
+    key = _fit_cache_key(job, interests, skills, languages)
     cached = _FIT_CACHE.get(key)
     if cached is not None:
         return cached
     text = job_text(job)
     interest_hits = len(matching_terms(text, interests))
     skill_hits = len(matching_terms(text, skills))
-    total = len(interests) + len(skills)
+    language_score, language_total = language_fit_detail(job, languages)
+    total = len(interests) + len(skills) + language_total
     if total:
         result: tuple[int | None, int, int, int, int] = (
-            round(100 * (interest_hits + skill_hits) / total),
+            round(100 * (interest_hits + skill_hits + language_score) / total),
             interest_hits,
             len(interests),
             skill_hits,
@@ -730,15 +911,17 @@ def personal_fit(
     job: dict[str, Any],
     interests: Iterable[str],
     skills: Iterable[str],
+    languages: Iterable[dict[str, str]] | None = None,
 ) -> int | None:
-    """Anteil der passenden Stichworte, in Prozent (0 bis 100).
+    """Anteil der passenden Stichworte und Sprachen, in Prozent.
 
-    Jedes passende Stichwort zaehlt einzeln; Interessen und Faehigkeiten
-    bilden zusammen den Nenner. Mehr passende Woerter ergeben deshalb immer
-    eine hoehere Quote. Ohne Stichworte im Profil gibt es keinen Wert
-    (``None``) - 0 % waere dort eine falsche Aussage.
+    Jedes passende Stichwort zaehlt einzeln; eine von der Anzeige geforderte
+    Sprache zaehlt mit ihrem Niveau-Gewicht. Interessen und Faehigkeiten
+    bilden den Grundnenner, geforderte Sprachen kommen hinzu. Mehr passende
+    Woerter ergeben deshalb immer eine hoehere Quote. Ohne Eintraege im Profil
+    gibt es keinen Wert (``None``) - 0 % waere dort eine falsche Aussage.
     """
-    return personal_fit_detail(job, interests, skills)[0]
+    return personal_fit_detail(job, interests, skills, languages)[0]
 
 
 def priority_key(
