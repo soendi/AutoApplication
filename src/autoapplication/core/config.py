@@ -306,8 +306,11 @@ class Settings:
         if stored:
             return stored
         names = ["AUTOAPPLICATION_AI_KEY"]
-        if self.text("ai.provider", "openai").strip().lower() == "groq":
+        provider = self.text("ai.provider", "openai").strip().lower()
+        if provider == "groq":
             names += ["GROQ_API_KEY", "OPENAI_API_KEY"]
+        elif provider == "anthropic":
+            names += ["ANTHROPIC_API_KEY", "OPENAI_API_KEY"]
         else:
             names += ["OPENAI_API_KEY", "GROQ_API_KEY"]
         for name in names:

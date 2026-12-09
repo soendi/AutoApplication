@@ -159,6 +159,15 @@ def test_groq_key_from_environment(tmp_path, monkeypatch) -> None:
     assert settings.ai_key() == "gsk_test"
 
 
+def test_anthropic_key_from_environment(tmp_path, monkeypatch) -> None:
+    monkeypatch.delenv("AUTOAPPLICATION_AI_KEY", raising=False)
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
+    settings = Settings(tmp_path / "einstellungen.json")
+    settings.set("ai.provider", "anthropic")
+    assert settings.ai_key() == "sk-ant-test"
+
+
 def test_home_override(tmp_path, monkeypatch) -> None:
     monkeypatch.setenv("AUTOAPPLICATION_HOME", str(tmp_path / "zuhause"))
     assert config.app_home() == tmp_path / "zuhause"

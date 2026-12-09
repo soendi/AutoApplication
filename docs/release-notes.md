@@ -1,3 +1,19 @@
+## AutoApplication 1.2.27
+
+### Neu
+
+- **Claude von Anthropic als KI.** Unter Einstellungen → KI & Automatisierung
+  steht neu «Anthropic (Claude)» als Anbieter. Adresse und Vorschlagsmodell
+  werden automatisch gesetzt. «Verbindung prüfen» holt die Modelle, die der
+  Schlüssel nutzen kann.
+
+### Geändert
+
+- **Schlüssel für Claude.** Der Schlüssel lässt sich im Feld «Schlüssel» oder
+  über die Umgebungsvariable `ANTHROPIC_API_KEY` bereitstellen.
+- **Feld «Adresse der Schnittstelle».** Die Beschriftung passt jetzt zu allen
+  Anbietern.
+
 ## AutoApplication 1.2.26
 
 ### Geändert

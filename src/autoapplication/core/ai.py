@@ -47,6 +47,20 @@ OPENAI_BASE = "https://api.openai.com/v1"
 OPENAI_MODEL = "gpt-4o-mini"
 GROQ_BASE = "https://api.groq.com/openai/v1"
 GROQ_MODEL = "openai/gpt-oss-120b"
+# Claude hat eine eigene Schnittstelle («Messages»), nicht die von OpenAI.
+ANTHROPIC_BASE = "https://api.anthropic.com/v1"
+ANTHROPIC_MODEL = "claude-sonnet-5-5"
+ANTHROPIC_VERSION = "2026-10-21"
+PROVIDER_BASES = {
+    "openai": OPENAI_BASE,
+    "groq": GROQ_BASE,
+    "anthropic": ANTHROPIC_BASE,
+}
+PROVIDER_MODELS = {
+    "openai": OPENAI_MODEL,
+    "groq": GROQ_MODEL,
+    "anthropic": ANTHROPIC_MODEL,
+}
 
 # Nicht als Sprachmodell fuer Stichworte und Texte geeignet.
 _MODEL_SKIP = (
@@ -364,21 +378,38 @@ class AiClient:
 
     # ------------------------------------------------------------------
     def provider(self) -> str:
-        """Anbieter der KI: openai (auch kompatibel) oder groq."""
+        """Anbieter der KI: openai (auch kompatibel), groq oder anthropic."""
         provider = self.settings.text("ai.provider", "openai").strip().lower()
-        return provider if provider in {"openai", "groq"} else "openai"
+        return provider if provider in PROVIDER_BASES else "openai"
 
     def base_url(self) -> str:
         stored = self.settings.text("ai.base_url").strip().rstrip("/")
         if stored:
             return stored
-        return GROQ_BASE if self.provider() == "groq" else OPENAI_BASE
+        return PROVIDER_BASES[self.provider()]
 
     def model(self) -> str:
         stored = self.settings.text("ai.model").strip()
         if stored:
             return stored
-        return GROQ_MODEL if self.provider() == "groq" else OPENAI_MODEL
+        return PROVIDER_MODELS[self.provider()]
+
+    def _auth_headers(self, json_body: bool = False) -> dict[str, str]:
+        """Kopfzeilen fuer den gewaehlten Anbieter.
+
+        OpenAI und Groq lesen den Schluessel als «Bearer». Claude nimmt ihn
+        ebenfalls als «Bearer» und verlangt zusaetzlich die API-Version.
+        """
+        headers = {
+            "Authorization": f"Bearer {self.settings.ai_key()}",
+            "Accept": "application/json",
+            "User-Agent": USER_AGENT,
+        }
+        if json_body:
+            headers["Content-Type"] = "application/json"
+        if self.provider() == "anthropic":
+            headers["anthropic-version"] = ANTHROPIC_VERSION
+        return headers
 
     def models(self) -> list[str]:
         """Modelle, die der Anbieter mit diesem Schluessel anbietet.
@@ -390,11 +421,10 @@ class AiClient:
         eingestellte Modell steht oben, danach folgt die alphabetische Liste.
         """
         url = f"{self.base_url()}/models"
-        headers = {
-            "Authorization": f"Bearer {self.settings.ai_key()}",
-            "Accept": "application/json",
-            "User-Agent": USER_AGENT,
-        }
+        if self.provider() == "anthropic":
+            # Standard sind 20 Eintraege; hier sollen alle Modelle kommen.
+            url += "?limit=1000"
+        headers = self._auth_headers()
         timeout = min(float(self.settings.number("ai.timeout", 45) or 45), 30)
         try:
             data = self.lister(url, headers, timeout)
@@ -530,21 +560,26 @@ class AiClient:
         return info or None
 
     def _chat(self, system: str, user: str, temperature: float = 0.1) -> str:
-        url = f"{self.base_url()}/chat/completions"
-        payload = {
-            "model": self.model(),
-            "temperature": temperature,
-            "messages": [
-                {"role": "system", "content": system},
-                {"role": "user", "content": user},
-            ],
-        }
-        headers = {
-            "Authorization": f"Bearer {self.settings.ai_key()}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "User-Agent": USER_AGENT,
-        }
+        anthropic = self.provider() == "anthropic"
+        url = f"{self.base_url()}/" + ("messages" if anthropic else "chat/completions")
+        if anthropic:
+            payload: dict[str, Any] = {
+                "model": self.model(),
+                "max_tokens": 1024,
+                "temperature": min(max(temperature, 0.0), 1.0),
+                "system": system,
+                "messages": [{"role": "user", "content": user}],
+            }
+        else:
+            payload = {
+                "model": self.model(),
+                "temperature": temperature,
+                "messages": [
+                    {"role": "system", "content": system},
+                    {"role": "user", "content": user},
+                ],
+            }
+        headers = self._auth_headers(json_body=True)
         timeout = float(self.settings.number("ai.timeout", 45) or 45)
         try:
             data = self.transport(url, payload, headers, timeout)
@@ -555,6 +590,16 @@ class AiClient:
             # Ohne diese Angabe geht derselbe Aufruf durch.
             without = {key: value for key, value in payload.items() if key != "temperature"}
             data = self.transport(url, without, headers, timeout)
+        if anthropic:
+            blocks = data.get("content") or []
+            text = "".join(
+                str(block.get("text") or "")
+                for block in blocks
+                if isinstance(block, dict) and block.get("type") == "text"
+            )
+            if not text:
+                raise ValueError("Die KI lieferte keine Antwort.")
+            return text
         choices = data.get("choices") or []
         if not choices:
             raise ValueError("Die KI lieferte keine Antwort.")

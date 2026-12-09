@@ -1,4 +1,4 @@
-# AutoApplication 1.2.26
+# AutoApplication 1.2.27
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -295,7 +295,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.26-Setup.exe` von der
+`AutoApplication-1.2.27-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -467,7 +467,7 @@ Das App-Passwort steht nur in `einstellungen.json` im Benutzerordner.
 App-Passwörter gibt es nicht bei Google Advanced Protection oder wenn ein
 Workspace-Administrator sie sperrt; dann bleibt nur die Google-OAuth-Anbindung.
 
-### KI (optional) – OpenAI-kompatibel oder Groq
+### KI (optional) – OpenAI-kompatibel, Groq oder Claude
 
 Unter **Einstellungen → KI & Automatisierung** den Anbieter wählen:
 
@@ -475,6 +475,7 @@ Unter **Einstellungen → KI & Automatisierung** den Anbieter wählen:
 | --- | --- | --- |
 | OpenAI oder kompatibel | `https://api.openai.com/v1` | `gpt-4o-mini` |
 | Groq | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` |
+| Anthropic (Claude) | `https://api.anthropic.com/v1` | `claude-sonnet-5-5` |
 
 Adresse und Modell füllt die Auswahl automatisch. **«Verbindung prüfen»**
 macht zwei Dinge: Es schickt eine winzige Anfrage an das eingestellte Modell
@@ -484,8 +485,11 @@ Modell wird dort ausgewählt. Steht das bisherige Modell nicht in der Liste oder
 antwortet es nicht, sagt das Programm es im Klartext und lässt die Wahl offen.
 Ein eigener Modellname lässt sich weiterhin eintippen.
 Schlüssel von Groq unter [console.groq.com](https://console.groq.com/keys)
-erstellen. Der Schlüssel lässt sich auch über die Umgebungsvariablen
-`AUTOAPPLICATION_AI_KEY`, `OPENAI_API_KEY` oder `GROQ_API_KEY` bereitstellen.
+erstellen, Schlüssel von Anthropic unter
+[console.anthropic.com](https://console.anthropic.com/settings/keys). Der
+Schlüssel lässt sich auch über die Umgebungsvariablen
+`AUTOAPPLICATION_AI_KEY`, `OPENAI_API_KEY`, `GROQ_API_KEY` oder
+`ANTHROPIC_API_KEY` bereitstellen.
 
 Mit Schlüssel übernimmt die KI vier Aufgaben:
 

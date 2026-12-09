@@ -274,6 +274,54 @@ def test_models_lists_only_chat_models(tmp_path) -> None:
     assert seen["auth"] == "Bearer key"
 
 
+def test_anthropic_defaults_send_the_messages_request(tmp_path) -> None:
+    # Claude hat eine eigene Schnittstelle: /messages, max_tokens, system
+    # getrennt, Antwort in Textbloecken.
+    settings = Settings(tmp_path / "e.json")
+    settings.set("ai.enabled", True)
+    settings.set("ai.provider", "anthropic")
+    settings.set("ai.base_url", "")
+    settings.set("ai.model", "")
+    settings.set("ai.api_key", "sk-ant-test")
+    seen: dict = {}
+
+    def transport(url, payload, headers, timeout):
+        seen["url"] = url
+        seen["payload"] = payload
+        seen["headers"] = headers
+        return {"content": [{"type": "text", "text": "ok"}]}
+
+    client = AiClient(settings, transport=transport)
+    assert client.available() is True
+    assert client.probe_model() == "ok"
+    assert seen["url"] == "https://api.anthropic.com/v1/messages"
+    assert seen["payload"]["model"] == "claude-sonnet-5-5"
+    assert seen["payload"]["max_tokens"] > 0
+    assert seen["payload"]["messages"][0]["role"] == "user"
+    assert "system" in seen["payload"]
+    assert seen["headers"]["Authorization"] == "Bearer sk-ant-test"
+    assert seen["headers"]["anthropic-version"]
+
+
+def test_anthropic_models_use_the_version_header(tmp_path) -> None:
+    settings = Settings(tmp_path / "e.json")
+    settings.set("ai.provider", "anthropic")
+    settings.set("ai.api_key", "sk-ant-test")
+    settings.set("ai.base_url", "")
+    settings.set("ai.model", "")
+    seen: dict = {}
+
+    def lister(url, headers, timeout):
+        seen["url"] = url
+        seen["headers"] = headers
+        return {"data": [{"id": "claude-sonnet-5-5"}, {"id": "claude-haiku-5-5"}]}
+
+    models = AiClient(settings, lister=lister).models()
+    assert seen["url"].startswith("https://api.anthropic.com/v1/models")
+    assert seen["headers"]["anthropic-version"]
+    assert models == ["claude-sonnet-5-5", "claude-haiku-5-5"]
+
+
 def test_models_sends_user_agent(tmp_path) -> None:
     seen: dict = {}
 

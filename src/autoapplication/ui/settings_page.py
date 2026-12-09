@@ -34,7 +34,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.ai import AiClient, GROQ_BASE, GROQ_MODEL, OPENAI_BASE, OPENAI_MODEL
+from ..core.ai import (
+    ANTHROPIC_BASE,
+    ANTHROPIC_MODEL,
+    AiClient,
+    GROQ_BASE,
+    GROQ_MODEL,
+    OPENAI_BASE,
+    OPENAI_MODEL,
+)
 from ..core.config import Settings
 from ..core.documents import (
     ensure_default_letter_template,
@@ -80,7 +88,14 @@ MAIL_PROVIDERS = (
 AI_PROVIDERS = (
     ("OpenAI oder kompatible Schnittstelle", "openai"),
     ("Groq", "groq"),
+    ("Anthropic (Claude)", "anthropic"),
 )
+
+AI_DEFAULTS = {
+    "openai": (OPENAI_BASE, OPENAI_MODEL),
+    "groq": (GROQ_BASE, GROQ_MODEL),
+    "anthropic": (ANTHROPIC_BASE, ANTHROPIC_MODEL),
+}
 
 
 def _model_count(count: int) -> str:
@@ -823,21 +838,22 @@ class SettingsPage(QWidget):
         for label, field in (
             ("", self.ai_enabled),
             ("Anbieter", self.ai_provider),
-            ("Adresse (OpenAI-kompatibel)", self.ai_url),
+            ("Adresse der Schnittstelle", self.ai_url),
             ("Modell", model_row),
             ("", self.ai_status),
             ("Schlüssel", self.ai_key),
         ):
             ai_form.addRow(label, field)
         ai_hint = QLabel(
-            "Groq ist OpenAI-kompatibel: Anbieter wählen, Schlüssel von Groq "
-            "eintragen, fertig. «Verbindung prüfen» fragt beim Anbieter nach "
-            "und trägt die Modelle ein, die dieser Schlüssel nutzen kann – "
-            "daraus das gewünschte auswählen. Ohne KI arbeitet "
-            "AutoApplication mit den Stichworten des Portals und den "
+            "OpenAI und Groq nutzen dieselbe Schnittstelle. Claude von "
+            "Anthropic hat eine eigene: Anbieter «Anthropic (Claude)» wählen "
+            "und den Schlüssel von Anthropic eintragen. «Verbindung prüfen» "
+            "fragt beim Anbieter nach und trägt die Modelle ein, die dieser "
+            "Schlüssel nutzen kann – daraus das gewünschte auswählen. Ohne KI "
+            "arbeitet AutoApplication mit den Stichworten des Portals und den "
             "Stichworten der Vorlagen weiter. Der Schlüssel lässt sich auch "
-            "über die Umgebungsvariable AUTOAPPLICATION_AI_KEY oder "
-            "GROQ_API_KEY setzen."
+            "über die Umgebungsvariable AUTOAPPLICATION_AI_KEY, "
+            "OPENAI_API_KEY, GROQ_API_KEY oder ANTHROPIC_API_KEY setzen."
         )
         ai_hint.setWordWrap(True)
         ai_hint.setObjectName("Hint")
@@ -2105,11 +2121,9 @@ class SettingsPage(QWidget):
 
     def _ai_provider_changed(self) -> None:
         provider = self.ai_provider.currentData() or "openai"
-        base, model = (
-            (GROQ_BASE, GROQ_MODEL) if provider == "groq" else (OPENAI_BASE, OPENAI_MODEL)
-        )
+        base, model = AI_DEFAULTS.get(provider, AI_DEFAULTS["openai"])
         current = self.ai_url.text().strip().rstrip("/")
-        if not current or current in {GROQ_BASE, OPENAI_BASE}:
+        if not current or current in {OPENAI_BASE, GROQ_BASE, ANTHROPIC_BASE}:
             self.ai_url.setText(base)
         self.ai_model.lineEdit().setPlaceholderText(model)
         current_model = self.ai_model.currentText().strip()
@@ -2117,7 +2131,8 @@ class SettingsPage(QWidget):
         # Vorschlag des gewählten Anbieters einsetzen. Eigene Namen bleiben.
         self.ai_model.blockSignals(True)
         self.ai_model.clear()
-        keep = current_model if current_model not in {"", GROQ_MODEL, OPENAI_MODEL} else model
+        known = {"", GROQ_MODEL, OPENAI_MODEL, ANTHROPIC_MODEL}
+        keep = current_model if current_model not in known else model
         self.ai_model.addItem(keep)
         self.ai_model.setCurrentIndex(0)
         self.ai_model.blockSignals(False)
