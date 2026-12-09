@@ -799,6 +799,90 @@ def salary_calculation(
     ]
 
 
+def salary_sources(
+    profile: dict[str, Any],
+    title: str = "",
+    description: str = "",
+    *,
+    today: date | None = None,
+    canton: str = "",
+) -> list[tuple[str, str]]:
+    """Woher der Median kommt: die Angaben aus dem Profil und der Stelle.
+
+    Je Zeile eine Angabe mit Wert. So ist sichtbar, welches Profilfeld den
+    Betrag bestimmt - und warum zwei Stellen denselben Median ergeben können.
+    Dazu der Median allein nach Berufsgruppe der Stelle, als Vergleich.
+    """
+    level = education_level(profile.get("ausbildung"))
+    education_text = str(profile.get("ausbildung") or "").strip()
+    group = occupational_group(title, description)
+    age = age_on(profile.get("geburtsdatum"), today)
+    region = region_of(canton)
+    index = _gender_index(profile)
+    rows: list[tuple[str, str]] = [
+        (
+            "Grundlage",
+            "BFS-Lohnstrukturerhebung 2022, Median des Bruttomonatslohns",
+        ),
+        (
+            "Profil: Ausbildung",
+            (
+                f"«{education_text}» → {_EDUCATION_LABEL.get(level, level)}"
+                if level
+                else "keine Angabe – es zählt die Berufsgruppe der Stelle"
+            ),
+        ),
+        (
+            "Profil: Geschlecht",
+            (
+                _GENDER_LABEL[index]
+                if index is not None
+                else "keine Angabe – Mittel von Frau und Mann"
+            ),
+        ),
+        (
+            "Profil: Geburtsdatum",
+            (
+                f"{str(profile.get('geburtsdatum') or '').strip()} "
+                f"({age} Jahre), Altersband "
+                f"{'40–49' if 40 <= age <= 49 else '50–64' if 50 <= age <= 64 else 'keines'}"
+                if age is not None
+                else "keine Angabe – kein Altersband"
+            ),
+        ),
+        (
+            "Kanton der Stelle",
+            (
+                f"{canton.upper()} → Region {REGION_LABEL[region]}"
+                if region
+                else "nicht gesetzt – Median der ganzen Schweiz"
+            ),
+        ),
+        (
+            "Berufsgruppe der Stelle",
+            (
+                f"{_GROUP_LABEL.get(group, group)}"
+                + (
+                    " – zählt nicht, weil die Ausbildung im Profil steht"
+                    if level
+                    else " – zählt für den Median"
+                )
+            ),
+        ),
+    ]
+    # Derselbe Lohn allein nach Berufsgruppe: damit ist sichtbar, wie stark
+    # zwei Stellen sich unterscheiden, wenn die Ausbildung nicht zählt.
+    compare = _median_monthly(profile, group, age, "", canton)
+    rows.append(
+        (
+            "Vergleich: nur Berufsgruppe",
+            f"CHF {format_chf(compare)} im Monat, "
+            f"CHF {format_chf(compare * 12)} im Jahr",
+        )
+    )
+    return rows
+
+
 def mentions_salary(text: str | None) -> bool:
     """Nennt der Text schon eine Lohnvorstellung oder einen Betrag?"""
     return bool(_SALARY_IN_LETTER.search(str(text or "")))

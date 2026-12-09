@@ -1,3 +1,27 @@
+## AutoApplication 1.2.13
+
+### Neu
+
+- **Das Fenster «Gehalt» zeigt die Herkunft der Zahlen.** Unter der Rechnung
+  stehen neue Zeilen: die Grundlage (BFS-Lohnstrukturerhebung 2022), der
+  Ausbildungstext aus dem Profil mit der erkannten Stufe, Geschlecht,
+  Geburtsdatum mit Alter und Altersband, der Kanton der Stelle mit der Region
+  und die Berufsgruppe der Stelle. So ist sichtbar, welches Profilfeld den
+  Betrag bestimmt.
+- **Vergleich nach Berufsgruppe.** Die Zeile «Vergleich: nur Berufsgruppe»
+  nennt den Median, den die Stelle allein nach ihrer Berufsgruppe ergäbe – als
+  Monats- und Jahresbetrag. Damit ist erkennbar, wie stark sich zwei Stellen
+  unterscheiden.
+
+### Verbessert
+
+- **Gleiche Mediane sind erklärt.** Steht unter **Persönliches → Ausbildung**
+  eine Angabe, gilt der Median dieser Stufe und der Region. Der Beruf der
+  Stelle zählt dann nicht mit; darum haben Stellen mit demselben Profil
+  ähnliche Beträge. Der Hinweis im Fenster sagt das jetzt.
+- **Das Fenster ist grösser** (780 × 560) und bietet Platz für die Rechnung
+  und die Herkunft der Zahlen.
+
 ## AutoApplication 1.2.12
 
 ### Neu

@@ -1231,7 +1231,8 @@ class SalaryDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Gehalt")
-        self.resize(640, 320)
+        # Platz für die Rechnung und die Herkunft der Zahlen.
+        self.resize(780, 560)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)

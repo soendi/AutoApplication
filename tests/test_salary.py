@@ -12,6 +12,7 @@ from autoapplication.core.salary import (
     canton_code,
     rounding_step,
     salary_calculation,
+    salary_sources,
     canton_of_job,
     age_on,
     annual_expectation,
@@ -416,6 +417,34 @@ def test_salary_calculation_ignores_numbers_in_the_ad() -> None:
     assert "aus der Anzeige" not in with_zip[0][1]
     # Kein Lohn von 9'436 Franken.
     assert _chf(with_zip[2][1]) != 9436
+
+
+def test_salary_sources_name_the_profile_and_the_region() -> None:
+    profile = {
+        "ausbildung": "Speditionskaufmann EFZ",
+        "geschlecht": "m",
+        "geburtsdatum": "14.03.1980",
+    }
+
+    rows = dict(salary_sources(profile, "Verkäufer Bahnspedition", "", canton="SG"))
+
+    assert "Speditionskaufmann EFZ" in rows["Profil: Ausbildung"]
+    assert "Berufsausbildung" in rows["Profil: Ausbildung"]
+    assert rows["Profil: Geschlecht"] == "Mann"
+    assert "Altersband 40–49" in rows["Profil: Geburtsdatum"]
+    assert "Region Ostschweiz" in rows["Kanton der Stelle"]
+    assert "Dienstleistung und Verkauf" in rows["Berufsgruppe der Stelle"]
+    assert "zählt nicht" in rows["Berufsgruppe der Stelle"]
+    # Der Vergleich zeigt, was die Stelle allein nach Berufsgruppe ergäbe.
+    assert "CHF" in rows["Vergleich: nur Berufsgruppe"]
+
+
+def test_salary_sources_without_a_profile_use_the_job_group() -> None:
+    rows = dict(salary_sources({}, "Disponent", ""))
+
+    assert "keine Angabe" in rows["Profil: Ausbildung"]
+    assert "zählt für den Median" in rows["Berufsgruppe der Stelle"]
+    assert "ganzen Schweiz" in rows["Kanton der Stelle"]
 
 
 def test_salary_calculation_works_without_a_salary_question() -> None:

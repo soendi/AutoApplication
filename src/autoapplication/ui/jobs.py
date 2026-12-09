@@ -48,7 +48,13 @@ from ..core.matching import (
 )
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
-from ..core.salary import canton_code, raw_text, salary_calculation, salary_hint
+from ..core.salary import (
+    canton_code,
+    raw_text,
+    salary_calculation,
+    salary_hint,
+    salary_sources,
+)
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import (
     choose_template,
@@ -1931,21 +1937,22 @@ class JobsPage(QWidget):
             )
             if part
         )
-        rows = salary_calculation(
-            profile,
-            str(job.get("title") or ""),
-            text,
-            canton=_canton_of(job),
-        )
+        title = str(job.get("title") or "")
+        canton = _canton_of(job)
+        rows = salary_calculation(profile, title, text, canton=canton)
+        # Woher die Zahlen kommen: Profilfeld, Berufsgruppe, Region, Alter.
+        rows += salary_sources(profile, title, text, canton=canton)
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
         note = (
-            "Grundlage sind die Medianlöhne des BFS (LSE 2022) nach "
-            "Ausbildung, Geschlecht, Region und Alter. Der Jahreslohn enthält "
-            "den 13. Monatslohn. Zahlen aus dem Inserat zählen nicht mit: Sie "
-            "sind oft eine PLZ. Die Schrittweite steht unter Einstellungen > "
-            "Persönlich > «Gehalt (aufrunden auf)»."
+            "Grundlage sind die Medianlöhne des BFS (LSE 2022). Steht im "
+            "Profil eine Ausbildung, gilt der Median dieses Niveaus – darum "
+            "haben Stellen mit demselben Profil den gleichen Median. Die Zeile "
+            "«Vergleich: nur Berufsgruppe» zeigt, was die Stelle allein nach "
+            "ihrer Berufsgruppe ergäbe. Zahlen aus dem Inserat zählen nicht "
+            "mit: Sie sind oft eine PLZ. Die Schrittweite steht unter "
+            "Einstellungen > Persönlich > «Gehalt (aufrunden auf)»."
         )
         SalaryDialog(self, heading, rows, note).exec()
 

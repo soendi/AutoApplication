@@ -519,5 +519,15 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
     page.show_salary(job)
 
     assert seen["shown"]
-    assert len(seen["rows"]) == 4
+    labels = [label for label, _value in seen["rows"]]
+    # Vier Zeilen Rechnung, dann die Herkunft der Zahlen.
+    assert labels[:4] == [
+        "Medianlohn",
+        "Aufrundung",
+        "Jahreslohn inkl. 13. Monatslohn",
+        "Monatslohn (Jahreslohn : 13)",
+    ]
+    assert "Profil: Ausbildung" in labels
+    assert "Berufsgruppe der Stelle" in labels
+    assert "Vergleich: nur Berufsgruppe" in labels
     assert "Techniker" in seen["heading"]
