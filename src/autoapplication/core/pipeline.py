@@ -1676,6 +1676,22 @@ class Pipeline:
         return street, zip_code, place
 
     @staticmethod
+    def _fitting_address(
+        city: str, street: str, zip_code: str, found_city: str
+    ) -> tuple[str, str, str]:
+        """Nur eine Adresse, die zur Ortschaft der Stelle passt.
+
+        Nennt die Quelle eine andere Gemeinde, gehoeren Strasse und PLZ zu
+        ihr und nicht zur Stelle (etwa die Adresse des Jobvermittlers). Dann
+        bleibt die Adresse leer, statt Orte zu mischen.
+        """
+        place = clean_place(city)
+        found = clean_place(found_city)
+        if place and found and not addresses.same_place(place, found):
+            return "", "", ""
+        return street, zip_code, found_city
+
+    @staticmethod
     def _postal_address(job: Job) -> str:
         """Anschrift der Firma für Vorschau und Anschreiben."""
         lines = [
@@ -2094,6 +2110,9 @@ class Pipeline:
                 street = street or pdf_street
                 zip_code = zip_code or pdf_zip
                 found_city = found_city or pdf_city
+            street, zip_code, found_city = Pipeline._fitting_address(
+                job.city, street, zip_code, found_city
+            )
             if street and not job.street:
                 updates["street"] = street
             if zip_code and not job.zip:
@@ -2124,6 +2143,29 @@ class Pipeline:
             "Stelle vervollstaendigt: %s (%s)", job.id, ", ".join(sorted(updates))
         )
         return True
+
+    def _home_point(self) -> tuple[float, float] | None:
+        """Eigene Koordinaten; ohne sie der Mittelpunkt des Wohnorts.
+
+        Fehlen Breiten- und Laengengrad in den Einstellungen, gilt das
+        Zentrum der eigenen PLZ. Der Weg ist dann etwas grob, aber jede
+        Stelle bekommt einen Wert.
+        """
+        home = home_coordinates(self.settings)
+        if home is not None:
+            return home
+        profile = self.settings.profile() if hasattr(self.settings, "profile") else {}
+        place = str(profile.get("wohnort") or "").strip()
+        code = str(profile.get("plz") or "").strip()
+        if not (place or code):
+            return None
+        centre = self._address_lookup().town_centre(code, place)
+        if centre is None:
+            return None
+        try:
+            return float(centre.latitude), float(centre.longitude)
+        except (TypeError, ValueError):
+            return None
 
     def _address_lookup(self) -> addresses.AddressLookup:
         """Adressabgleich mit Zwischenspeicher, einmal je Lauf."""
@@ -2166,17 +2208,30 @@ class Pipeline:
         ):
             if value and value != getattr(job, key):
                 updates[key] = value
+        # Eine PLZ, die nicht zum Ort passte, wurde verworfen. Sie muss auch
+        # aus der Zeile verschwinden, sonst bliebe die Mischung stehen.
+        if not done.zip and job.zip and done.city:
+            updates["zip"] = ""
+        # Dasselbe fuer die Strasse: sie gehoerte zur verworfenen PLZ.
+        if not done.street and job.street and done.zip != job.zip:
+            updates["street"] = ""
         # Kanton aus der PLZ: «9000» ergibt «SG», auch wenn das Inserat keinen
         # Kanton nannte. Das gilt bei jeder Ergänzung, auch wenn nur die
         # Strasse nachgetragen wird und die PLZ schon stimmt. Es ist kein
         # Adress-Fortschritt und zählt nicht als Ergänzung, sonst belegt es
         # den knappen Platz je Lauf.
-        code = canton_code(job.canton, done.zip or job.zip)
+        code = canton_code(job.canton, done.zip)
         if code and code != str(job.canton or "").strip().upper():
             self.store.update_job(job.id, canton=code)
         centre = False
-        if job.distance_km is None and (done.zip or done.city):
-            home = home_coordinates(self.settings)
+        # Der Arbeitsweg folgt der Adresse. Hat sie sich gerade geaendert,
+        # wird er neu gerechnet - sonst bliebe der alte Wert aus einer
+        # falschen Ortschaft stehen.
+        address_changed = any(
+            key in updates for key in ("street", "zip", "city")
+        )
+        if (job.distance_km is None or address_changed) and (done.zip or done.city):
+            home = self._home_point()
             lookup = self._address_lookup()
             if home is not None and done.ready:
                 coordinates = lookup.address_coordinates(

@@ -242,36 +242,52 @@ def postal_codes_for_place(
     text = " ".join(str(name or "").split())
     if not text:
         return []
-    params = urllib.parse.urlencode(
-        {
-            "searchText": text,
-            "type": "locations",
-            "origins": "address",
-            "limit": 50,
-        }
-    )
-    results = _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout)
-    codes: list[str] = []
-    for entry in results:
-        attrs = entry.get("attrs") if isinstance(entry, dict) else None
-        if not isinstance(attrs, dict):
-            continue
-        try:
-            if float(entry.get("weight")) > 1000:
+
+    def codes_for(search: str) -> list[str]:
+        """PLZ aus dem Adressverzeichnis fuer einen Suchtext."""
+        params = urllib.parse.urlencode(
+            {
+                "searchText": search,
+                "type": "locations",
+                "origins": "address",
+                "limit": 50,
+            }
+        )
+        results = _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout)
+        codes: list[str] = []
+        for entry in results:
+            attrs = entry.get("attrs") if isinstance(entry, dict) else None
+            if not isinstance(attrs, dict):
                 continue
-        except (TypeError, ValueError):
-            continue
-        label = _plain_label(attrs.get("label"))
-        matches = re.findall(r"(?<![\d.])(\d{4})\s+([^\d]{2,})$", label)
-        if not matches:
-            continue
-        code, place = matches[-1]
-        place = place.strip()
-        if not _place_matches(text, place):
-            continue
-        code = code.strip()
-        if code not in codes:
-            codes.append(code)
+            try:
+                if float(entry.get("weight")) > 1000:
+                    continue
+            except (TypeError, ValueError):
+                continue
+            label = _plain_label(attrs.get("label"))
+            matches = re.findall(r"(?<![\d.])(\d{4})\s+([^\d]{2,})$", label)
+            if not matches:
+                continue
+            code, place = matches[-1]
+            place = place.strip()
+            # Auch ein Schreibfehler («Rapperswi-Jona») gehoert zu seinem Ort;
+            # sonst bliebe die PLZ leer und die Schreibweise falsch.
+            if not places_match(search, place):
+                continue
+            code = code.strip()
+            if code not in codes:
+                codes.append(code)
+        return codes
+
+    codes = codes_for(text)
+    if codes:
+        return codes
+    # Das Adressverzeichnis findet die falsche Schreibweise nicht. Dann gilt
+    # die amtliche: «Rapperswi-Jona» wird zu «Rapperswil-Jona», und dazu gibt
+    # es die PLZ.
+    official = official_place(text, fetch=fetch, timeout=timeout)
+    if official and _fold_text(official) != _fold_text(text):
+        return codes_for(official)
     return codes
 
 

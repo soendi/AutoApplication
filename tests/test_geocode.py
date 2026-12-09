@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import urllib.error
+import urllib.parse
 
 import pytest
 
@@ -11,6 +12,7 @@ from autoapplication.core.geocode import (
     address_text,
     geocode_address,
     place_for_postal_code,
+    postal_codes_for_place,
     postal_codes_for_street,
     town_coordinates,
 )
@@ -192,6 +194,62 @@ def test_postal_codes_collects_every_code_for_street_and_place() -> None:
 
     assert codes == ["8003", "8004"]
     assert calls and "origins=address" in calls[0]
+
+
+def test_postal_codes_for_place_forgives_a_typo() -> None:
+    # «Rapperswi-Jona» fehlt ein «l»: das ist dieselbe Gemeinde, also 8645.
+    def fetch(url: str, timeout: float) -> bytes:
+        return json.dumps(
+            {
+                "results": [
+                    {
+                        "weight": 7,
+                        "attrs": {
+                            "label": "Bahnhofstrasse 1 <b>8645 Rapperswil-Jona</b>"
+                        },
+                    }
+                ]
+            }
+        ).encode("utf-8")
+
+    assert postal_codes_for_place("Rapperswi-Jona", fetch=fetch) == ["8645"]
+
+
+def test_postal_codes_for_place_retries_with_the_official_spelling() -> None:
+    # Das Adressverzeichnis findet den Tippfehler nicht; die amtliche
+    # Schreibweise bringt die PLZ.
+    calls: list[str] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        calls.append(url)
+        text = urllib.parse.unquote(url)
+        # Nur das Adressverzeichnis scheitert am Tippfehler; die Namenssuche
+        # findet die amtliche Schreibweise.
+        if "origins=address" in text and "Rapperswi-Jona" in text:
+            return json.dumps({"results": []}).encode("utf-8")
+        return json.dumps(
+            {
+                "results": [
+                    {
+                        "weight": 5,
+                        "attrs": {
+                            "label": "<b>Rapperswil-Jona (SG)</b>",
+                            "origin": "gg25",
+                        },
+                    },
+                    {
+                        "weight": 7,
+                        "attrs": {
+                            "label": "Bahnhofstrasse 1 <b>8645 Rapperswil-Jona</b>"
+                        },
+                    },
+                ]
+            }
+        ).encode("utf-8")
+
+    assert postal_codes_for_place("Rapperswi-Jona", fetch=fetch) == ["8645"]
+    # Erste Suche, amtliche Schreibweise, zweite Suche.
+    assert len(calls) == 3
 
 
 def test_postal_codes_need_street_and_place() -> None:

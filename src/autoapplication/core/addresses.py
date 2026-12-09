@@ -181,6 +181,25 @@ class AddressLookup:
             self._centres[key] = found
         return self._centres[key]
 
+    def _entry_fits(
+        self, entry: phonebook.PhoneEntry, place: str, code: str
+    ) -> bool:
+        """Gehoert der Telefonbuch-Eintrag zu Ort und PLZ der Stelle?
+
+        Ein Vermittler hat seine eigene Adresse, die Stelle einen anderen Ort.
+        Sein Eintrag gilt nur, wenn beide dieselbe Gemeinde meinen.
+        """
+        entry_place = clean_place(entry.city)
+        if place and entry_place:
+            return same_place(place, entry_place)
+        entry_code = clean_zip(entry.zip)
+        return not (code and entry_code and entry_code != code)
+
+    def foreign_code(self, code: str, place: str) -> bool:
+        """Gehoert die PLZ zu einer anderen Gemeinde als der Ort?"""
+        official = self.place_for_zip(code)
+        return bool(official and place and not same_place(official, place))
+
     def phone_entry(
         self, company: str, place: str = ""
     ) -> phonebook.PhoneEntry | None:
@@ -232,13 +251,28 @@ class AddressLookup:
 
         if not code and place:
             code = self._zip_for_place(company, place, bracketed)
+        # PLZ und Ort muessen zusammenpassen. Passt die PLZ zu einer anderen
+        # Gemeinde, gehoeren PLZ und Strasse zu ihr: beides faellt weg, der
+        # Ort der Anzeige bleibt. Gemischt wird nie.
+        if code and place and self.foreign_code(code, place):
+            code = ""
+            street = ""
+        if not code and place:
+            code = self._zip_for_place(company, place, bracketed)
         if code and place:
             code, place = self._agree(code, place, street, company, fix_spelling)
         elif code and not place:
             place = self.place_for_zip(code)
+        elif place and fix_spelling:
+            # Ohne PLZ bleibt der Ort stehen; die Schreibweise wird trotzdem
+            # amtlich («Rapperswi-Jona» wird zu «Rapperswil-Jona»).
+            place = self.official_place(place) or place
 
         if not street and company:
             entry = self.phone_entry(company, place or code)
+            if entry is not None and not self._entry_fits(entry, place, code):
+                # Der Eintrag gehoert zu einer anderen Ortschaft: untauglich.
+                entry = None
             if entry is not None:
                 street = entry.street or ""
                 if not code and entry.zip:
@@ -280,7 +314,7 @@ class AddressLookup:
             return codes[0]
         if len(codes) > 1 and company:
             entry = self.phone_entry(company, place)
-            if entry is not None and entry.zip:
+            if entry is not None and entry.zip and self._entry_fits(entry, place, ""):
                 return clean_zip(entry.zip)
         return ""
 
@@ -309,7 +343,7 @@ class AddressLookup:
             return codes[0], spelling
         if len(codes) > 1 and company:
             entry = self.phone_entry(company, spelling)
-            if entry is not None and entry.zip:
+            if entry is not None and entry.zip and self._entry_fits(entry, spelling, ""):
                 return clean_zip(entry.zip), clean_place(entry.city) or spelling
         if official:
             # Die PLZ ist die genauere Angabe: der Ort richtet sich danach.

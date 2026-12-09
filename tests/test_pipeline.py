@@ -440,6 +440,106 @@ def test_street_from_the_place_bracket_comes_before_the_lookup(tmp_path) -> None
     assert (row["street"], row["city"]) == ("Neumarkt 4", "St. Gallen")
 
 
+def test_a_foreign_address_is_cleared_from_the_row(tmp_path) -> None:
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    job = _job("42", "Staplerfahrer", "Logistik", ["Logistik"])
+    # Die Adresse des Jobvermittlers in Winterthur steht an der Stelle in
+    # Heerbrugg. Die Pruefung wirft PLZ und Strasse weg und sucht die PLZ
+    # zum Ort der Stelle.
+    job.street = "Untertor 39"
+    job.zip = "8400"
+    job.city = "Heerbrugg"
+    store.upsert_job(job, now="2026-12-08T08:00:00")
+
+    class Lookup:
+        def complete(self, **kwargs):
+            return _Address(street="", zip="9435", city="Heerbrugg")
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    row = store.get_job(job.id)
+    assert (row["street"], row["zip"], row["city"]) == ("", "9435", "Heerbrugg")
+    assert row["canton"] == "SG"
+
+
+def test_an_address_of_another_town_is_not_taken(tmp_path) -> None:
+    # Die Firmenseite nennt Winterthur, die Stelle ist in Heerbrugg.
+    assert Pipeline._fitting_address(
+        "Heerbrugg", "Untertor 39", "8400", "Winterthur"
+    ) == ("", "", "")
+    assert Pipeline._fitting_address("Heerbrugg", "Rheinstrasse 1", "9435", "")
+    assert Pipeline._fitting_address(
+        "Rapperswil-Jona", "Bahnhofstrasse 1", "8645", "Jona"
+    )[1] == "8645"
+
+
+class _Point:
+    latitude = "47.408"
+    longitude = "9.630"
+
+
+def test_the_commute_is_recomputed_after_the_address_changed(tmp_path) -> None:
+    pipeline, store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("search.lat", "47.405067")
+    settings.set("search.lng", "9.606262")
+    job = _job("43", "Logistiker", "Logistik", ["Logistik"])
+    job.street = "Untertor 39"
+    job.zip = "8400"
+    job.city = "Heerbrugg"
+    job.distance_km = 80.0  # aus der falschen Adresse in Winterthur
+    store.upsert_job(job, now="2026-12-08T08:00:00")
+
+    class Lookup:
+        def complete(self, **kwargs):
+            return _Address(street="", zip="9435", city="Heerbrugg")
+
+        def address_coordinates(self, *args):
+            return None
+
+        def town_centre(self, code, city):
+            return _Point()
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    row = store.get_job(job.id)
+    # Die neue PLZ 9435 liegt nah: der alte Wert 80 km ist weg.
+    assert row["distance_km"] is not None
+    assert row["distance_km"] < 5
+
+
+def test_without_own_coordinates_the_home_town_centre_counts(tmp_path) -> None:
+    pipeline, store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("search.lat", "")
+    settings.set("search.lng", "")
+    settings.set("profile.plz", "9436")
+    settings.set("profile.wohnort", "Balgach")
+    job = _job("44", "Logistiker", "Logistik", ["Logistik"])
+    job.street = ""
+    job.zip = "9435"
+    job.city = "Heerbrugg"
+    job.distance_km = None
+    store.upsert_job(job, now="2026-12-08T08:00:00")
+
+    class Lookup:
+        def complete(self, **kwargs):
+            return _Address(street="", zip="9435", city="Heerbrugg")
+
+        def address_coordinates(self, *args):
+            return None
+
+        def town_centre(self, code, city):
+            return _Point()
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    row = store.get_job(job.id)
+    assert row["distance_km"] is not None
+    assert row["distance_km"] < 5
+
+
 def test_auto_apply_audit_also_offers_older_jobs(tmp_path) -> None:
     pipeline, store, _outlook, _settings = _pipeline(tmp_path)
     # Ältere Stelle, die nie als «passend» bewertet wurde.

@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from urllib.parse import parse_qs, urlsplit
 
+from autoapplication.core import phonebook
 from autoapplication.core.addresses import AddressLookup, parse_place, same_place
 
 ZIP_PLACES = {
@@ -293,3 +294,67 @@ def test_the_canton_in_brackets_picks_the_postal_code():
 
     done = _TwoZips().complete(city="Buchs (Sankt Gallen)")
     assert (done.zip, done.city) == ("9470", "Buchs")
+
+
+class _SpellingOnly(AddressLookup):
+    """Ort ohne auffindbare PLZ: nur die Schreibweise ist zu holen."""
+
+    def zips_for_place(self, name: str) -> list[str]:
+        return []
+
+    def official_place(self, name: str) -> str:
+        return "Rapperswil-Jona"
+
+
+class _ForeignCode(AddressLookup):
+    """Die PLZ stammt aus der Adresse des Jobvermittlers."""
+
+    def place_for_zip(self, code: str) -> str:
+        return {"8400": "Winterthur", "9435": "Heerbrugg"}.get(code, "")
+
+    def zips_for_place(self, name: str) -> list[str]:
+        return ["9435"] if same_place(name, "Heerbrugg") else []
+
+    def zips_for_street(self, street: str, city: str) -> list[str]:
+        return []
+
+    def official_place(self, name: str) -> str:
+        return name
+
+
+def test_a_foreign_postal_code_goes_away_with_its_street():
+    # «Untertor 39, 8400» ist die Adresse des Vermittlers in Winterthur.
+    # Die Stelle ist in Heerbrugg: nichts davon darf bleiben.
+    done = _ForeignCode().complete(
+        street="Untertor 39", zip_code="8400", city="Heerbrugg"
+    )
+
+    assert (done.street, done.zip, done.city) == ("", "9435", "Heerbrugg")
+
+
+class _ForeignPhone(AddressLookup):
+    """Das Telefonbuch kennt den Vermittler nur am Sitz in Winterthur."""
+
+    def zips_for_place(self, name: str) -> list[str]:
+        return []
+
+    def place_for_zip(self, code: str) -> str:
+        return ""
+
+    def phone_entry(self, company: str, place: str = ""):
+        return phonebook.PhoneEntry(
+            name=company, street="Untertor 39", zip="8400", city="Winterthur"
+        )
+
+
+def test_a_phonebook_entry_of_another_town_is_not_used():
+    done = _ForeignPhone().complete(company="Universal-Job AG", city="Heerbrugg")
+
+    assert (done.street, done.zip, done.city) == ("", "", "Heerbrugg")
+
+
+def test_a_misspelled_place_without_postal_code_gets_the_official_spelling():
+    # Ohne PLZ bleibt der Ort; der Tippfehler verschwindet trotzdem.
+    done = _SpellingOnly().complete(city="Rapperswi-Jona")
+
+    assert (done.zip, done.city) == ("", "Rapperswil-Jona")

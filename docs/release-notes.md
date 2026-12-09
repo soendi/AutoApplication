@@ -1,3 +1,20 @@
+## AutoApplication 1.2.28
+
+### Behoben
+
+- **Keine gemischten Adressen mehr.** Passt eine PLZ nicht zum Ort der
+  Stelle, fallen PLZ und Strasse weg. Der Ort bleibt, die PLZ wird zum Ort
+  neu gesucht. Ein Eintrag des Jobvermittlers (etwa «8400 Winterthur») wird
+  nie mit dem Ort der Stelle («9435 Heerbrugg») gemischt. Der Kanton kommt
+  nur noch aus der geprüften PLZ.
+- **Schreibfehler im Ort.** «Rapperswi-Jona» ergibt jetzt die PLZ 8645 und
+  die amtliche Schreibweise «Rapperswil-Jona».
+- **Arbeitsweg folgt der Adresse.** Wird Strasse, PLZ oder Ort korrigiert,
+  rechnet das Programm den Weg neu. Bisher blieb ein alter Wert stehen.
+- **Arbeitsweg ohne eigene Koordinaten.** Fehlen bei der eigenen Adresse
+  Breiten- und Längengrad, gilt der Mittelpunkt der eigenen PLZ. Vorher
+  blieb die Spalte «Weg» ganz leer.
+
 ## AutoApplication 1.2.27
 
 ### Neu
