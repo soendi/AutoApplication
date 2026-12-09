@@ -218,6 +218,24 @@ def test_phonebook_is_asked_only_once_per_company():
     assert len(calls) == 1
 
 
+def test_street_in_brackets_fills_a_missing_street():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(city="St. Gallen (Neumarkt 4)")
+
+    assert done.street == "Neumarkt 4"
+    assert done.city == "St. Gallen"
+
+
+def test_a_given_street_wins_over_the_bracket():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        street="Multergasse 3", city="St. Gallen (Neumarkt 4)"
+    )
+
+    assert done.street == "Multergasse 3"
+    assert done.city == "St. Gallen"
+
+
 def test_parse_place_splits_place_canton_and_country():
     assert parse_place("Haag, St. Gallen, CH") == ("Haag", "St. Gallen", "CH")
     assert parse_place("Jona") == ("Jona", "", "")

@@ -1,3 +1,33 @@
+## AutoApplication 1.2.12
+
+### Neu
+
+- **Strasse aus der Klammer des Ortes.** Heisst der Ort «St. Gallen
+  (Neumarkt 4)» und fehlt die Strasse, gilt der Klammerterm als Strasse:
+  Ort «St. Gallen», Strasse «Neumarkt 4». Das wirkt beim Lesen der Anzeige
+  und beim Adressabgleich. Ein Kanton in der Klammer («Buchs (Sankt
+  Gallen)») zählt nicht als Strasse, ebenso ein Zusatz ohne Hausnummer
+  («Buchs (Dorf)»).
+- **Person statt Fachrichtung im Titel.** Steht im Stellentitel nur die
+  Fachrichtung, wird daraus die Person: «Verkauf Bahnspedition 100%» ergibt
+  im Betreff und im Anschreiben «Verkäufer» oder «Verkäuferin». Das gilt auch
+  für Einkauf, Produktion, Montage, Logistik, Lager, Disposition, Beratung,
+  Service, Reinigung, Buchhaltung, Administration, Empfang, Sicherheit und
+  Kasse. Nennt der Titel die Person schon («Verkaufsleiter/in», «Verkauf
+  Sachbearbeiter»), bleibt er stehen.
+
+### Verbessert
+
+- **Jede Genderschreibweise im Titel.** «Disponent/in», «Disponent /in»,
+  «Disponent*in», «Disponent:in», «Disponent/-in» und «Disponent (in)»
+  ergeben je nach Einstellung «Disponent» oder «Disponentin». Das Pensum
+  fällt dabei weg. Auch «Kaufmann/-frau» stimmt: «Kaufmann» oder «Kauffrau».
+  Titel, die schon eine Person nennen, bleiben stehen – «Fachperson
+  Gesundheit» und «Verkaufsberater/in» ergeben keine falsche Bezeichnung.
+- **Rechtsklick «Daten neu aus dem Internet holen» bereinigt die Adresse.**
+  Nach dem Neuabruf läuft der Adressabgleich sofort für diese eine Stelle:
+  PLZ, Ort, Strasse, Kanton und Arbeitsweg.
+
 ## AutoApplication 1.2.11
 
 ### Neu

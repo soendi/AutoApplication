@@ -13,6 +13,7 @@ from autoapplication.core.ostjob import (
     SearchQuery,
     build_url,
     bracket_canton,
+    bracket_street,
     clean_place,
     clean_zip,
     distance_limit_km,
@@ -334,6 +335,19 @@ def test_clean_place_removes_site_count_and_region() -> None:
     assert clean_place("Bern") == "Bern"
     assert clean_place("Buchs SG") == "Buchs SG"
     assert clean_place("   ") == ""
+
+
+def test_street_in_brackets_belongs_to_the_address() -> None:
+    # «St. Gallen (Neumarkt 4)»: der Ort nennt die Strasse in der Klammer.
+    assert bracket_street("St. Gallen (Neumarkt 4)") == "Neumarkt 4"
+    assert bracket_street("St. Gallen (Bahnhofstrasse 12a)") == "Bahnhofstrasse 12a"
+    assert clean_place("St. Gallen (Neumarkt 4)") == "St. Gallen"
+    # Keine Strasse: Kanton, blosser Zusatz, PLZ mit Ort.
+    assert bracket_street("Buchs (SG)") == ""
+    assert bracket_street("Buchs (Sankt Gallen)") == ""
+    assert bracket_street("Buchs (Dorf)") == ""
+    assert bracket_street("St. Gallen (9000)") == ""
+    assert bracket_street("St. Gallen") == ""
 
 
 def test_clean_zip_reads_four_digits() -> None:

@@ -184,7 +184,9 @@ class SettingsPage(QWidget):
         self.gender.addItem("weiblich", "f")
         self.gender.setToolTip(
             "Steuert die Anrede im Betrieb: «Exportleiter/in Seefracht» wird "
-            "zu «Exportleiter Seefracht» oder «Exportleiterin Seefracht»."
+            "zu «Exportleiter Seefracht» oder «Exportleiterin Seefracht». "
+            "Steht im Titel nur die Fachrichtung, etwa «Verkauf "
+            "Bahnspedition», wird daraus «Verkäufer» oder «Verkäuferin»."
         )
         # Geburtsdatum: daraus kommt das Alter für die Lohnvorstellung
         # (Medianlöhne des BFS nach Altersband).

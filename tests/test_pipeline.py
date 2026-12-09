@@ -2322,6 +2322,32 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         ("Verkäuferin/Verkäufer 80-100%", "m", "Verkäufer"),
         ("Projektleiter:in (m/w/d)", "f", "Projektleiterin"),
         ("Projektleiter:in (m/w/d)", "m", "Projektleiter"),
+        # Jede Genderschreibweise: Schrägstrich, Stern, Doppelpunkt, «(in)».
+        ("Disponent/in", "m", "Disponent"),
+        ("Disponent/in", "f", "Disponentin"),
+        ("Disponent /in", "m", "Disponent"),
+        ("Disponent /in", "f", "Disponentin"),
+        ("Disponent*in", "m", "Disponent"),
+        ("Disponent:in", "f", "Disponentin"),
+        ("Disponent/-in", "m", "Disponent"),
+        ("Disponent (in)", "f", "Disponentin"),
+        ("Sachbearbeiter/-in 80%", "f", "Sachbearbeiterin"),
+        # Echte Titel: keine falsche Personenbezeichnung erzeugen.
+        ("Verkaufsberater/in", "f", "Verkaufsberaterin"),
+        ("Kaufmann/-frau", "m", "Kaufmann"),
+        ("Kaufmann/-frau", "f", "Kauffrau"),
+        ("Kauffrau/-mann 100%", "m", "Kaufmann"),
+        ("Fachperson Gesundheit", "m", "Fachperson Gesundheit"),
+        ("Fachperson Gesundheit", "f", "Fachperson Gesundheit"),
+        # Nur die Fachrichtung im Titel: daraus wird die Person.
+        ("Verkauf Bahnspedition 100%", "m", "Verkäufer"),
+        ("Verkauf Bahnspedition 100%", "f", "Verkäuferin"),
+        ("Verkauf", "f", "Verkäuferin"),
+        ("Logistik 100%", "m", "Logistiker"),
+        # Der Titel nennt die Person selbst: bleibt stehen.
+        ("Verkaufsleiter/in 100%", "f", "Verkaufsleiterin"),
+        ("Verkauf Sachbearbeiter 80%", "f", "Verkauf Sachbearbeiter"),
+        ("Verkauf Bahnspedition 100%", "", "Verkauf Bahnspedition"),
     ],
 )
 def test_salutation_title_shortens_for_mail_and_letter(
@@ -2474,6 +2500,34 @@ def test_refresh_job_reads_a_jobscout24_ad(tmp_path) -> None:
     assert "Neue Beschreibung mit Zoll" in row["description"]
     assert row["source"] == "jobscout24"
     assert "Neuer Titel" in result.message
+
+
+def test_refresh_job_cleans_the_address_of_this_job(tmp_path) -> None:
+    # Nach «Daten neu aus dem Internet holen» läuft die Adressbereinigung
+    # für genau diese eine Stelle.
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Neuer Titel",
+            "company": {"name": "Neue Firma AG"},
+            "workplace_city": "St. Gallen",
+            "activity": "<p>Neue Beschreibung</p>",
+        }
+    )
+    seen: list[str] = []
+    original = pipeline._complete_address
+
+    def spy(job):
+        seen.append(job.id)
+        return original(job)
+
+    pipeline._complete_address = spy
+    pipeline.refresh_job("ostjob:7")
+
+    assert seen == ["ostjob:7"]
 
 
 def test_refresh_job_reads_name_and_email_from_the_page(tmp_path) -> None:

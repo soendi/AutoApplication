@@ -210,6 +210,71 @@ _TITLE_PAIR = re.compile(
     r"\b([A-ZÄÖÜ][\wäöüß-]*?)/(in|innen|m|w|f)\b"
 )
 _TITLE_COLON = re.compile(r"\b([A-ZÄÖÜ][\wäöüß-]*?)(?::in|\*in|\(in\))")
+# «Kaufmann/-frau», «Kauffrau/-mann» und «Kaufmann/Kauffrau»: Das Wort endet
+# auf -mann oder -frau; die weibliche Form ist nicht «Kaufmannin».
+_TITLE_MANN_FRAU = re.compile(
+    r"\b([A-ZÄÖÜ][\wäöüß-]*?)(?:mann|frau)\s*/\s*-?\s*"
+    r"(?:[\wäöüß-]*?)(?:mann|frau)\b",
+    re.IGNORECASE,
+)
+# Titel, die nur die Fachrichtung nennen: «Verkauf Bahnspedition 100%» sucht
+# eine Person, keine Abteilung. Die Tabelle nennt die maennliche Form.
+_FIELD_ROLES = (
+    ("verkauf", "Verkäufer"),
+    ("einkauf", "Einkäufer"),
+    ("produktion", "Produktionsmitarbeiter"),
+    ("montage", "Monteur"),
+    ("logistik", "Logistiker"),
+    ("lager", "Lagerist"),
+    ("disposition", "Disponent"),
+    ("beratung", "Berater"),
+    ("service", "Servicemitarbeiter"),
+    ("reinigung", "Reiniger"),
+    ("buchhaltung", "Buchhalter"),
+    ("administration", "Administrator"),
+    ("empfang", "Empfangsmitarbeiter"),
+    ("sicherheit", "Sicherheitsmitarbeiter"),
+    ("kasse", "Kassierer"),
+)
+# Steht eines dieser Woerter im Titel, nennt er die Person schon selbst.
+_ROLE_WORDS = (
+    "leiter", "mitarbeiter", "sachbearbeiter", "manager", "spezialist",
+    "fachmann", "fachfrau", "kaufmann", "kauffrau", "berater", "ingenieur",
+    "techniker", "monteur", "disponent", "logistiker", "lagerist",
+    "verkäufer", "verkaeufer", "assistent", "koordinator", "planer",
+    "polymechaniker", "elektriker", "chef", "meister", "praktiker",
+    "angestellte", "kassierer", "reiniger", "administrator",
+)
+
+
+def _female_role(role: str) -> str:
+    """Weibliche Form: «Verkäufer» wird zu «Verkäuferin», «Monteur» zu «Monteurin»."""
+    return role + "in"
+
+
+def _field_role(title: str, gender: str) -> str:
+    """Reines Fachwort durch die Personenbezeichnung ersetzen.
+
+    «Verkauf Bahnspedition» wird zu «Verkäufer» oder «Verkäuferin».
+    «Verkaufsleiter» und «Verkauf Sachbearbeiter» bleiben stehen: dort nennt
+    der Titel die Person schon. Ohne Einstellung «Geschlecht» bleibt der Titel
+    unveraendert.
+    """
+    if gender not in {"m", "f"}:
+        return title
+    words = title.split()
+    if not words:
+        return title
+    first = words[0].strip(",;:-–()[]").lower()
+    role = next(
+        (male for field, male in _FIELD_ROLES if first == field), ""
+    )
+    if not role:
+        return title
+    rest = " ".join(words[1:]).lower()
+    if any(word in rest for word in _ROLE_WORDS):
+        return title
+    return _female_role(role) if gender == "f" else role
 
 
 def _gender_key(value: str) -> str:
@@ -235,14 +300,36 @@ def salutation_title(title: str, gender: str = "") -> str:
 
     «Exportleiter/in Seefracht 100%» wird zu «Exportleiter Seefracht» oder
     «Exportleiterin Seefracht», je nach Einstellung unter Persönliches →
-    Geschlecht. Pensum, «(m/w/d)» und die Schreibweise beider Geschlechter
-    fallen weg; der volle Titel bleibt in der Stellenliste gespeichert.
+    Geschlecht. Nennt der Titel nur die Fachrichtung («Verkauf
+    Bahnspedition»), wird daraus die Person: «Verkäufer» oder «Verkäuferin».
+    Pensum, «(m/w/d)» und die Schreibweise beider Geschlechter fallen weg;
+    der volle Titel bleibt in der Stellenliste gespeichert.
     """
     value = " ".join(str(title or "").split())
     if not value:
         return ""
     key = _gender_key(gender)
     value = _TITLE_GENDER.sub(" ", value)
+    # Genderschreibweise vereinheitlichen: «Disponent /in», «Disponent*in»,
+    # «Disponent:in», «Disponent/-in» und «Disponent (in)» werden zu
+    # «Disponent/in» – daraus entsteht «Disponent» oder «Disponentin».
+    value = re.sub(
+        r"\s*\(\s*(in|innen)\s*\)", r"/\1", value, flags=re.IGNORECASE
+    )
+    value = re.sub(
+        r"\s*[(/*:]\s*-?\s*(?=in\b|innen\b|m\b|w\b|f\b)",
+        "/",
+        value,
+        flags=re.IGNORECASE,
+    )
+    value = _TITLE_MANN_FRAU.sub(
+        lambda match: (
+            match.group(1) + ("mann" if key == "m" else "frau")
+            if key
+            else match.group(0)
+        ),
+        value,
+    )
     value = _TITLE_WORKLOAD.sub(" ", value)
     value = _TITLE_FEMALE_PAIR.sub(
         lambda match: (
@@ -268,7 +355,8 @@ def salutation_title(title: str, gender: str = "") -> str:
         ),
         value,
     )
-    return re.sub(r"\s+", " ", value).strip(" ,;:-–/")
+    value = re.sub(r"\s+", " ", value).strip(" ,;:-–/")
+    return _field_role(value, key)
 
 
 def _ss(value: str) -> str:
@@ -3312,6 +3400,11 @@ class Pipeline:
         if detail:
             message += f" ({detail})"
         self.store.log("stelle", message)
+        # Direkt nach dem Neuabruf die Adresse dieser einen Stelle bereinigen:
+        # PLZ, Ort, Strasse, Kanton und Arbeitsweg.
+        stored_row = self.store.get_job(job.id)
+        if stored_row is not None:
+            self._complete_address(Job.from_row(stored_row))
         # Was jetzt gespeichert ist, darf das Auswahlfenster anbieten - nicht
         # der alte Stand: eine geloeschte Adresse kommt so nicht zurueck.
         stored = self.store.get_job(job.id) or row

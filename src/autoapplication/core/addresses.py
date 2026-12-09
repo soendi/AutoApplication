@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import geocode, phonebook
-from .ostjob import bracket_canton, clean_place, clean_zip
+from .ostjob import bracket_canton, bracket_street, clean_place, clean_zip
 from .salary import canton_for_zip
 
 
@@ -212,6 +212,10 @@ class AddressLookup:
     ) -> Address:
         """Strasse, PLZ und Ort nach den Regeln des Suchlaufs ergaenzen."""
         street = " ".join(str(street or "").split())
+        # «St. Gallen (Neumarkt 4)»: fehlt die Strasse, steht sie in der
+        # Klammer des Ortes.
+        if not street:
+            street = bracket_street(city)
         code = clean_zip(zip_code)
         place, canton, country = parse_place(city)
         # «Buchs (Sankt Gallen)» nennt den Kanton in der Klammer; er

@@ -99,6 +99,32 @@ def bracket_canton(value: str | None) -> str:
     return ""
 
 
+# Hausnummer in der Klammer: «Neumarkt 4», «Bahnhofstrasse 12a».
+_HOUSE_NUMBER = re.compile(r"^.{2,60}?\s+\d{1,4}\s*[a-zA-Z]?$")
+
+
+def bracket_street(value: str | None) -> str:
+    """Strasse aus der Klammer: «St. Gallen (Neumarkt 4)» ergibt «Neumarkt 4».
+
+    Als Strasse gilt nur, was einen Namen und eine Hausnummer nennt. Ein
+    Kanton («Buchs (SG)»), ein Zusatz ohne Nummer («Buchs (Dorf)») oder eine
+    PLZ mit Ort («(9000 St. Gallen)») zaehlt nicht.
+    """
+    match = _BRACKETS.search(str(value or ""))
+    if match is None:
+        return ""
+    inner = " ".join(match.group(1).replace("\u00a0", " ").split())
+    inner = inner.strip(" ,;-")
+    if not inner or not re.search(r"[A-Za-zÄÖÜäöüß]", inner):
+        return ""
+    if re.match(r"^(?:CH-)?\d{4}\b", inner):
+        # «(9000 St. Gallen)» ist PLZ und Ort, keine Strasse.
+        return ""
+    if _HOUSE_NUMBER.match(inner) is None:
+        return ""
+    return inner
+
+
 def clean_place(value: str | None) -> str:
     """Ort ohne Zusaetze - hoechstens ein Ort, nie eine Region.
 
@@ -115,7 +141,8 @@ def clean_place(value: str | None) -> str:
     text = _PLACE_SUFFIX.sub("", text).strip(" ,-–+;/")
     text = _PLACE_SUFFIX_CANTON.sub("", text).strip(" ,-–+;/")
     # «Buchs (Sankt Gallen)»: der Kanton steht in der Klammer, nicht im Ort.
-    if bracket_canton(text):
+    # «St. Gallen (Neumarkt 4)»: die Klammer nennt die Strasse.
+    if bracket_canton(text) or bracket_street(text):
         text = _BRACKETS.sub("", text).strip(" ,-–+;/")
     # «Region Bern» ist eine Gegend, «Bern» als Ortsangabe dagegen die Stadt.
     # Nur der Regionsname faellt weg, nicht der gleichnamige Ort.
@@ -328,23 +355,26 @@ def parse_vacancy(
                 if isinstance(entry, dict) and entry.get("title")
             ]
 
+    place_raw = str(
+        _pick(item, "workplaceCity", "workplace_city")
+        or company.get("city")
+        or ""
+    )
+    # «St. Gallen (Neumarkt 4)»: der Ort nennt die Strasse in der Klammer.
+    street = _street(company, item) or bracket_street(place_raw)
     return Job(
         id=f"ostjob:{source_id}",
         source="ostjob",
         source_id=source_id,
         title=title,
         company=str(_pick(item, "companyName", "company_name") or company.get("name") or "").strip(),
-        city=clean_place(
-            _pick(item, "workplaceCity", "workplace_city")
-            or company.get("city")
-            or ""
-        ),
+        city=clean_place(place_raw),
         zip=clean_zip(
             _pick(item, "workplaceZip", "workplace_zip")
             or company.get("zip")
             or ""
         ),
-        street=_street(company, item),
+        street=street,
         canton=canton,
         workload=format_workload(
             _pick(item, "typeValueMin", "type_value_min"),
