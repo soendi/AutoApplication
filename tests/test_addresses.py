@@ -12,6 +12,7 @@ ZIP_PLACES = {
     "8004": "Zürich",
     "8645": "Jona",
     "9000": "St. Gallen",
+    "9006": "St. Gallen",
     "9469": "Haag (Rheintal)",
 }
 
@@ -216,6 +217,26 @@ def test_phonebook_is_asked_only_once_per_company():
     lookup.complete(company="Muster AG", zip_code="8001", city="Zürich")
     lookup.complete(company="Muster AG", zip_code="8001", city="Zürich")
     assert len(calls) == 1
+
+
+def test_one_place_out_of_a_list_follows_the_postal_code():
+    # «Horgen / Lyss / St. Gallen» nennt drei Standorte; die PLZ 9006 gehört
+    # zu St. Gallen.
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        zip_code="9006", city="Horgen / Lyss / St. Gallen"
+    )
+
+    assert (done.zip, done.city) == ("9006", "St. Gallen")
+
+
+def test_a_place_list_without_a_match_stays_unchanged():
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        zip_code="8810", city="Horgen / Lyss"
+    )
+
+    assert done.city == "Horgen / Lyss"
 
 
 def test_street_in_brackets_fills_a_missing_street():

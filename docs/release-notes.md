@@ -1,3 +1,11 @@
+## AutoApplication 1.2.18
+
+### Behoben
+
+- **Ortsfeld mit mehreren Standorten.** «Horgen / Lyss / St. Gallen» blieb
+  als Liste im Ortsfeld. Jetzt gilt der Ort, der zur PLZ gehört: mit «9006»
+  wird daraus «St. Gallen». Passt kein Teil zur PLZ, bleibt die Liste stehen.
+
 ## AutoApplication 1.2.17
 
 ### Behoben

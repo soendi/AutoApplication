@@ -19,6 +19,7 @@ Ohne Netz oder ohne Treffer bleibt der bisherige Wert stehen.
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable
 
@@ -222,6 +223,9 @@ class AddressLookup:
         # unterscheidet gleichnamige Orte und wählt die richtige PLZ.
         bracketed = bracket_canton(place)
         place = clean_place(place)
+        # «Horgen / Lyss / St. Gallen» nennt mehrere Standorte. Bei bekannter
+        # PLZ gilt der Ort, zu dem sie gehört.
+        place = self._one_place_for_code(code, place)
         # Bei «Ort, Kanton, Land» bleibt der Ort, wie er dasteht; der Kanton
         # dient nur der Abgrenzung und wird nicht uebernommen.
         fix_spelling = not (canton or country)
@@ -242,6 +246,24 @@ class AddressLookup:
                 if not place and entry.city:
                     place = clean_place(entry.city)
         return Address(street=street, zip=code, city=place)
+
+    def _one_place_for_code(self, code: str, place: str) -> str:
+        """Ort aus einer Liste: der Teil, der zur PLZ gehört.
+
+        «Horgen / Lyss / St. Gallen» mit «9006» ergibt «St. Gallen». Ohne PLZ
+        oder ohne Treffer bleibt die Liste stehen; geraten wird nichts.
+        """
+        parts = [part.strip() for part in re.split(r"[/|]", place or "")]
+        parts = [part for part in parts if part]
+        if len(parts) < 2 or not code:
+            return place
+        official = self.place_for_zip(code)
+        if not official:
+            return place
+        for part in parts:
+            if same_place(part, official):
+                return official
+        return place
 
     # ------------------------------------------------------------------
     def _zip_for_place(
