@@ -17,8 +17,10 @@ from PySide6.QtWidgets import (
     QDateTimeEdit,
     QFileDialog,
     QFormLayout,
+    QFrame,
     QGroupBox,
     QHBoxLayout,
+    QHeaderView,
     QLabel,
     QLineEdit,
     QListWidget,
@@ -27,6 +29,8 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
+    QTableWidget,
+    QTableWidgetItem,
     QVBoxLayout,
 )
 
@@ -1220,33 +1224,55 @@ class DraftPreviewDialog(QDialog):
 
 
 class SalaryDialog(QDialog):
-    """Aufstellung der Lohnvorstellung: Median, Aufrundung, Jahres- und Monatslohn."""
+    """Gehalt: was Sie fordern können, mit Ihrer und mit der Ausbildung der Stelle.
+
+    Oben stehen die Beträge als Karten, darunter die Rechnung je Betrag und
+    zuletzt die Angaben, die den Betrag bestimmen: Geschlecht, Geburtsdatum,
+    Aufrundung und Kanton.
+    """
 
     def __init__(
         self,
         parent: Any,
         heading: str,
-        rows: list[tuple[str, str]],
+        options: list[dict[str, Any]],
+        details: list[tuple[str, str]],
         note: str = "",
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Gehalt")
-        # Platz für die Rechnung und die Herkunft der Zahlen.
-        self.resize(780, 560)
+        # Platz für zwei Beträge, die Rechnung und die Angaben.
+        self.resize(900, 680)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
-        layout.setSpacing(10)
+        layout.setSpacing(12)
 
         title = QLabel(heading)
         title.setObjectName("CardTitle")
         title.setWordWrap(True)
         layout.addWidget(title)
 
+        intro = QLabel(
+            "Was Sie für diese Stelle fordern können – Jahreslohn inklusive "
+            "13. Monatslohn."
+        )
+        intro.setObjectName("Hint")
+        intro.setWordWrap(True)
+        layout.addWidget(intro)
+
+        cards = QHBoxLayout()
+        cards.setSpacing(12)
+        for option in options:
+            cards.addWidget(self._amount_card(option), 1)
+        layout.addLayout(cards)
+
+        layout.addWidget(self._calculation(options))
+
         form = QFormLayout()
         form.setHorizontalSpacing(16)
-        form.setVerticalSpacing(8)
-        for label, value in rows:
+        form.setVerticalSpacing(6)
+        for label, value in details:
             caption = QLabel(label)
             caption.setObjectName("Hint")
             text = QLabel(value)
@@ -1264,6 +1290,57 @@ class SalaryDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+        # Das Fenster wächst mit dem Inhalt, damit keine Zeile abgeschnitten ist.
+        self.resize(900, max(660, self.sizeHint().height()))
+
+    def _amount_card(self, option: dict[str, Any]) -> QFrame:
+        """Eine Karte: Bezeichnung, Betrag gross, darunter die Grundlage."""
+        card = QFrame()
+        card.setObjectName("Card")
+        box = QVBoxLayout(card)
+        box.setContentsMargins(14, 12, 14, 12)
+        box.setSpacing(4)
+        label = QLabel(str(option.get("label") or ""))
+        label.setObjectName("CardTitle")
+        label.setWordWrap(True)
+        box.addWidget(label)
+        amount = QLabel(str(option.get("amount") or ""))
+        amount.setObjectName("CardNumber")
+        box.addWidget(amount)
+        caption = QLabel(str(option.get("caption") or ""))
+        caption.setObjectName("Hint")
+        caption.setWordWrap(True)
+        box.addWidget(caption)
+        return card
+
+    def _calculation(self, options: list[dict[str, Any]]) -> QTableWidget:
+        """Die Rechnung je Betrag: eine Zeile pro Schritt, eine Spalte je Fall."""
+        rows = list(options[0].get("rows") or []) if options else []
+        table = QTableWidget(len(rows), len(options) + 1)
+        table.setHorizontalHeaderLabels(
+            ["Rechnung"] + [str(option.get("label") or "") for option in options]
+        )
+        table.verticalHeader().setVisible(False)
+        table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        table.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        table.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        table.setWordWrap(True)
+        for row, (label, _value) in enumerate(rows):
+            table.setItem(row, 0, QTableWidgetItem(label))
+            for column, option in enumerate(options, start=1):
+                values = dict(option.get("rows") or [])
+                table.setItem(row, column, QTableWidgetItem(str(values.get(label, ""))))
+        header = table.horizontalHeader()
+        # Die linke Spalte nennt nur den Schritt; die Beträge brauchen den Platz.
+        header.setSectionResizeMode(0, QHeaderView.ResizeMode.Fixed)
+        table.setColumnWidth(0, 230)
+        for column in range(1, len(options) + 1):
+            header.setSectionResizeMode(column, QHeaderView.ResizeMode.Stretch)
+        table.resizeRowsToContents()
+        height = header.height() + 4
+        height += sum(table.rowHeight(row) for row in range(table.rowCount()))
+        table.setFixedHeight(height)
+        return table
 
 
 class AutoApplyDialog(QDialog):

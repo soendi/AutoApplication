@@ -11,7 +11,10 @@ from autoapplication.core.salary import (
     canton_for_zip,
     canton_code,
     rounding_step,
+    job_education_level,
     salary_calculation,
+    salary_details,
+    salary_options,
     salary_sources,
     canton_of_job,
     age_on,
@@ -494,6 +497,48 @@ def test_salary_calculation_works_without_a_salary_question() -> None:
         "Jahreslohn inkl. 13. Monatslohn",
         "Monatslohn (Jahreslohn : 13)",
     ]
+
+
+def test_job_education_level_reads_the_ad() -> None:
+    assert job_education_level("Disponent", "Sie haben einen Master-Abschluss.") == "uni"
+    assert job_education_level("Sachbearbeiter", "Abgeschlossene Berufslehre EFZ.") == "efz"
+    # «Abgeschlossene Ausbildung» nennt keine Stufe.
+    assert job_education_level("Techniker", "Abgeschlossene Ausbildung von Vorteil.") == ""
+    assert job_education_level("Techniker", "Nur Aufgaben und ein Team.") == ""
+
+
+def test_salary_options_show_both_educations() -> None:
+    profile = {"ausbildung": "Speditionskaufmann EFZ", "geschlecht": "m"}
+
+    options = salary_options(profile, "Informatiker", "Wir suchen mit Master.", canton="SG")
+
+    assert [option["label"] for option in options] == [
+        "Mit Ihrer Ausbildung",
+        "Mit der Ausbildung der Stelle",
+    ]
+    assert options[0]["amount"] != options[1]["amount"]
+    # Die Grundlage nennt das Niveau und das Geschlecht.
+    assert "Berufsausbildung (EFZ/EBA)" in options[0]["rows"][1][1]
+    assert "Universität/ETH" in options[1]["rows"][1][1]
+    assert "Mann" in options[0]["rows"][1][1]
+    # Die eigene Stufe der Anzeige ergibt nur eine Karte.
+    same = salary_options(profile, "Speditionskaufmann", "Berufslehre EFZ.")
+    assert [option["label"] for option in same] == ["Mit Ihrer Ausbildung"]
+
+
+def test_salary_details_name_gender_birth_and_rounding() -> None:
+    profile = {
+        "geschlecht": "m",
+        "geburtsdatum": "14.03.1980",
+        "gehalt_rundung": "5000",
+    }
+
+    rows = dict(salary_details(profile, today=TODAY, canton="SG"))
+
+    assert rows["Geschlecht"] == "Mann"
+    assert "Altersband 40–49" in rows["Geburtsdatum"]
+    assert "CHF 5'000" in rows["Aufrundung"]
+    assert "Region Ostschweiz" in rows["Kanton der Stelle"]
 
 
 def test_the_rounding_step_comes_from_the_settings() -> None:

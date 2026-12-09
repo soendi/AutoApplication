@@ -1,3 +1,28 @@
+## AutoApplication 1.2.20
+
+### Neu
+
+- **Gehalts-Fenster mit zwei Beträgen.** Oben stehen zwei Karten: «Mit Ihrer
+  Ausbildung» und «Mit der Ausbildung der Stelle». Die zweite Karte zeigt, was
+  Sie fordern könnten, wenn Sie die Ausbildung hätten, die die Anzeige
+  verlangt. Darunter steht die Rechnung als Tabelle: Median, Grundlage, mal
+  zwölf, Aufrundung, Jahreslohn und Monatslohn. Zuletzt folgen Geschlecht,
+  Geburtsdatum, Aufrundung und Kanton.
+
+### Geändert
+
+- **Anforderungen im Anschreiben als Fliesstext.** Der Fähigkeiten-Absatz
+  beginnt neu mit «Die Anforderungen Ihrer Ausschreibung kenne ich aus meinen
+  früheren Stellen, soweit sie zu meinen damaligen Aufgaben gehörten.» Danach
+  folgt ein Satz zur Anzeige, zum Beispiel «Die Anzeige wünscht sich eine
+  aufgeweckte Persönlichkeit mit hoher sozialer Kompetenz …».
+- **Keine Aufzählung und kein Doppelpunkt.** Stichworte aus dem Profil werden
+  zu «Für die Stelle zählen unter anderem Erfahrung in der Logistik und gute
+  Deutschkenntnisse.» Die KI schreibt zu jeder Anforderung einen Satz, wie
+  sie erfüllt ist.
+- **Alle 30 Vorlagen angepasst.** Sie tragen die Fassungsnummer 14. Nur
+  «Nachfassen» bleibt unverändert.
+
 ## AutoApplication 1.2.19
 
 ### Behoben

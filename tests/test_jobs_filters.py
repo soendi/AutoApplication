@@ -502,9 +502,10 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
     seen: dict = {}
 
     class _Dialog:
-        def __init__(self, parent, heading, rows, note="") -> None:
+        def __init__(self, parent, heading, options, details, note="") -> None:
             seen["heading"] = heading
-            seen["rows"] = rows
+            seen["options"] = options
+            seen["details"] = details
             seen["note"] = note
 
         def exec(self) -> None:
@@ -519,15 +520,60 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
     page.show_salary(job)
 
     assert seen["shown"]
-    labels = [label for label, _value in seen["rows"]]
-    # Vier Zeilen Rechnung, dann die Herkunft der Zahlen.
-    assert labels[:4] == [
-        "Medianlohn",
+    # Die Anzeige nennt keine Ausbildung: eine Karte.
+    assert [option["label"] for option in seen["options"]] == ["Mit Ihrer Ausbildung"]
+    rows = [label for label, _value in seen["options"][0]["rows"]]
+    assert rows == [
+        "Median im Monat",
+        "Grundlage",
+        "x 12 Monate",
         "Aufrundung",
         "Jahreslohn inkl. 13. Monatslohn",
         "Monatslohn (Jahreslohn : 13)",
     ]
-    assert "Profil: Ausbildung" in labels
-    assert "Berufsgruppe der Stelle" in labels
-    assert "Vergleich: nur Berufsgruppe" in labels
+    assert [label for label, _value in seen["details"]] == [
+        "Geschlecht",
+        "Geburtsdatum",
+        "Aufrundung",
+        "Kanton der Stelle",
+    ]
     assert "Techniker" in seen["heading"]
+
+
+def test_the_salary_window_shows_the_education_of_the_ad_too(app, tmp_path, monkeypatch) -> None:
+    from autoapplication.ui import jobs as jobs_module
+
+    seen: dict = {}
+
+    class _Dialog:
+        def __init__(self, parent, heading, options, details, note="") -> None:
+            seen["options"] = options
+
+        def exec(self) -> None:
+            seen["shown"] = True
+
+    monkeypatch.setattr(jobs_module, "SalaryDialog", _Dialog)
+    job = _job("ausbildung", "passend")
+    job.update(
+        {
+            "title": "Informatiker",
+            "company": "Muster AG",
+            "description": "Wir suchen eine Person mit Master-Abschluss.",
+            "zip": "9000",
+        }
+    )
+    page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
+    page.window.settings.profile = lambda: {
+        "ausbildung": "Speditionskaufmann EFZ",
+        "geschlecht": "m",
+        "geburtsdatum": "14.03.1980",
+    }
+
+    page.show_salary(job)
+
+    # Zwei Beträge: mit dem Profil und mit der Ausbildung der Anzeige.
+    assert [option["label"] for option in seen["options"]] == [
+        "Mit Ihrer Ausbildung",
+        "Mit der Ausbildung der Stelle",
+    ]
+    assert seen["options"][0]["amount"] != seen["options"][1]["amount"]

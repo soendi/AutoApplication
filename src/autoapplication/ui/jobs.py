@@ -50,10 +50,11 @@ from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.salary import (
     canton_code,
+    job_education_level,
     raw_text,
-    salary_calculation,
+    salary_details,
     salary_hint,
-    salary_sources,
+    salary_options,
 )
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
 from ..core.templates import (
@@ -1943,11 +1944,12 @@ class JobsPage(QWidget):
         return menu, fetch, undo, route, salary
 
     def show_salary(self, job: dict[str, Any]) -> None:
-        """Aufstellung der Lohnvorstellung für eine Stelle zeigen.
+        """Was Sie für eine Stelle fordern können - mit beiden Ausbildungen.
 
-        Grundlage sind die Angaben der Anzeige und die Mediane des BFS. Nennt
-        die Anzeige keinen Lohn und fragt sie nicht danach, sagt ein Hinweis
-        das - gerechnet wird dann nichts.
+        Oben steht der Betrag mit der Ausbildung aus dem Profil; dazu der
+        Betrag, den dieselbe Stelle mit der Ausbildung ergäbe, die die Anzeige
+        verlangt. Grundlage sind immer die Mediane des BFS, nie Zahlen aus dem
+        Inserat.
         """
         profile = self.window.settings.profile()
         text = "\n".join(
@@ -1961,22 +1963,36 @@ class JobsPage(QWidget):
         )
         title = str(job.get("title") or "")
         canton = _canton_of(job)
-        rows = salary_calculation(profile, title, text, canton=canton)
-        # Woher die Zahlen kommen: Profilfeld, Berufsgruppe, Region, Alter.
-        rows += salary_sources(profile, title, text, canton=canton)
+        options = salary_options(profile, title, text, canton=canton)
+        # Geschlecht, Geburtsdatum, Aufrundung und Kanton gelten für beide.
+        details = salary_details(profile, canton=canton)
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
-        note = (
-            "Grundlage sind die Medianlöhne des BFS (LSE 2022). Steht im "
-            "Profil eine Ausbildung, gilt der Median dieses Niveaus – darum "
-            "haben Stellen mit demselben Profil den gleichen Median. Die Zeile "
-            "«Vergleich: nur Berufsgruppe» zeigt, was die Stelle allein nach "
-            "ihrer Berufsgruppe ergäbe. Zahlen aus dem Inserat zählen nicht "
-            "mit: Sie sind oft eine PLZ. Die Schrittweite steht unter "
-            "Einstellungen > Persönlich > «Gehalt (aufrunden auf)»."
-        )
-        SalaryDialog(self, heading, rows, note).exec()
+        asked = job_education_level(title, text)
+        if len(options) > 1:
+            note = (
+                "Grundlage sind die Medianlöhne des BFS (LSE 2022). «Mit der "
+                "Ausbildung der Stelle» zeigt, was die Anzeige verlangt – was "
+                "Sie mit dieser Ausbildung fordern könnten. Zahlen aus dem "
+                "Inserat zählen nicht mit: Sie sind oft eine PLZ."
+            )
+        elif asked:
+            note = (
+                "Grundlage sind die Medianlöhne des BFS (LSE 2022). Die "
+                "Anzeige verlangt dieselbe Ausbildung wie Ihr Profil; darum "
+                "gibt es nur einen Betrag. Zahlen aus dem Inserat zählen "
+                "nicht mit: Sie sind oft eine PLZ."
+            )
+        else:
+            note = (
+                "Grundlage sind die Medianlöhne des BFS (LSE 2022). Die "
+                "Anzeige nennt keine Ausbildung; darum zählt die "
+                "Berufsgruppe der Stelle oder das Niveau aus Ihrem Profil. "
+                "Zahlen aus dem Inserat zählen nicht mit: Sie sind oft eine "
+                "PLZ."
+            )
+        SalaryDialog(self, heading, options, details, note).exec()
 
     def show_route(self, job: dict[str, Any]) -> None:
         """Google Maps mit der Route von der eigenen Adresse zur Stelle öffnen."""

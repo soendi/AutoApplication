@@ -426,6 +426,16 @@ def education_level(value: str | None) -> str:
     return ""
 
 
+def job_education_level(title: str = "", description: str = "") -> str:
+    """Ausbildung, die die Anzeige verlangt («… EFZ», «… Master»).
+
+    «Abgeschlossene Ausbildung» und «angelernt» nennen keine Stufe und bleiben
+    leer. Sonst dieselbe Lesart wie im Profil.
+    """
+    level = education_level(f"{title}\n{description}")
+    return "" if level in ("obligatorisch", "intern") else level
+
+
 def _parse_birth(text: str) -> date | None:
     """Datum aus «TT.MM.JJJJ» oder «JJJJ-MM-TT»; ``None``, wenn unlesbar."""
     for pattern in (r"^(\d{2})\.(\d{2})\.(\d{4})$", r"^(\d{4})-(\d{2})-(\d{2})$"):
@@ -664,6 +674,53 @@ def rounding_step(profile: dict[str, Any]) -> int:
     return value if value > 0 else ROUNDING
 
 
+def salary_offer(
+    profile: dict[str, Any],
+    title: str = "",
+    description: str = "",
+    *,
+    level: str | None = None,
+    today: date | None = None,
+    canton: str = "",
+) -> dict[str, Any]:
+    """Eine Lohnvorstellung: Median, Jahreslohn und Aufrundung.
+
+    ``level`` wählt das Ausbildungsniveau; ohne Angabe gilt das Niveau aus dem
+    Profil. Ohne Niveau zählt die Berufsgruppe der Stelle. Der Betrag kommt
+    nie aus dem Inserat, sondern aus dem Median des BFS.
+    """
+    if level is None:
+        level = education_level(profile.get("ausbildung"))
+    group = "" if level else occupational_group(title, description)
+    age = age_on(profile.get("geburtsdatum"), today)
+    step = rounding_step(profile)
+    median = _median_monthly(profile, group, age, level, canton)
+    # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
+    brutto = median * 12
+    rounded = round_up(brutto, step)
+    region = region_of(canton)
+    if level:
+        basis = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+    else:
+        basis = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+    if region:
+        basis += f", Region {REGION_LABEL[region]}"
+    return {
+        "level": level,
+        "level_label": _EDUCATION_LABEL.get(level, level),
+        "group": group,
+        "group_label": _GROUP_LABEL.get(group, group),
+        "age": age,
+        "gender": _GENDER_LABEL[_gender_index(profile)],
+        "median": median,
+        "brutto": brutto,
+        "rounded": rounded,
+        "step": step,
+        "region": region,
+        "basis": basis,
+    }
+
+
 def annual_expectation(
     profile: dict[str, Any],
     title: str = "",
@@ -685,19 +742,8 @@ def annual_expectation(
         asks = asks_for_salary(description)
     if not asks:
         return None
-    step = rounding_step(profile)
-    # Ausbildung zählt zuerst; ohne Angabe die Berufsgruppe aus dem Titel.
-    level = education_level(profile.get("ausbildung"))
-    group = "" if level else occupational_group(title, description)
-    median = _median_monthly(
-        profile,
-        group,
-        age_on(profile.get("geburtsdatum"), today),
-        level,
-        canton,
-    )
-    # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
-    return round_up(median * 12, step)
+    offer = salary_offer(profile, title, description, today=today, canton=canton)
+    return int(offer["rounded"])
 
 
 def format_chf(amount: int) -> str:
@@ -936,6 +982,125 @@ def salary_sources(
         )
     )
     return rows
+
+
+def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
+    """Die Rechnung einer Lohnvorstellung: je Zeile eine Angabe mit Wert."""
+    rounded = int(offer["rounded"])
+    brutto = int(offer["brutto"])
+    step = int(offer["step"])
+    return [
+        ("Median im Monat", f"CHF {format_chf(int(offer['median']))}"),
+        ("Grundlage", f"{offer['basis']}, {offer['gender']}"),
+        ("x 12 Monate", f"CHF {format_chf(brutto)}"),
+        (
+            "Aufrundung",
+            f"+CHF {format_chf(rounded - brutto)} auf CHF {format_chf(rounded)} "
+            f"(Schritte von CHF {format_chf(step)})",
+        ),
+        ("Jahreslohn inkl. 13. Monatslohn", f"CHF {format_chf(rounded)}"),
+        ("Monatslohn (Jahreslohn : 13)", f"CHF {format_chf(int(round(rounded / 13)))}"),
+    ]
+
+
+def salary_options(
+    profile: dict[str, Any],
+    title: str = "",
+    description: str = "",
+    *,
+    today: date | None = None,
+    canton: str = "",
+) -> list[dict[str, Any]]:
+    """Was Sie fordern können: mit Ihrer Ausbildung und mit der der Stelle.
+
+    Die erste Karte gilt für das Profil. Die zweite zeigt, was dieselbe Stelle
+    ergäbe, wenn Sie die Ausbildung hätten, die die Anzeige verlangt. Sie fehlt,
+    wenn die Anzeige keine Stufe nennt oder die Stufe schon die eigene ist.
+    """
+    own = education_level(profile.get("ausbildung"))
+    asked = job_education_level(title, description)
+    education_text = str(profile.get("ausbildung") or "").strip()
+
+    def card(label: str, caption: str, level: str) -> dict[str, Any]:
+        offer = salary_offer(
+            profile, title, description, level=level, today=today, canton=canton
+        )
+        return {
+            "label": label,
+            "caption": caption,
+            "amount": f"CHF {format_chf(int(offer['rounded']))}",
+            "rows": _offer_rows(offer),
+        }
+
+    options = [
+        card(
+            "Mit Ihrer Ausbildung",
+            (
+                f"Ihr Profil: «{education_text}» – "
+                f"{_EDUCATION_LABEL.get(own, own)}"
+                if own
+                else "Ihr Profil nennt keine Ausbildung – es zählt die "
+                "Berufsgruppe der Stelle"
+            ),
+            own,
+        )
+    ]
+    if asked and asked != own:
+        options.append(
+            card(
+                "Mit der Ausbildung der Stelle",
+                f"Die Anzeige verlangt: {_EDUCATION_LABEL.get(asked, asked)}",
+                asked,
+            )
+        )
+    return options
+
+
+def salary_details(
+    profile: dict[str, Any],
+    *,
+    today: date | None = None,
+    canton: str = "",
+) -> list[tuple[str, str]]:
+    """Die Angaben, die den Betrag bestimmen: Geschlecht, Alter, Aufrundung."""
+    index = _gender_index(profile)
+    birth = str(profile.get("geburtsdatum") or "").strip()
+    age = age_on(birth, today)
+    step = rounding_step(profile)
+    region = region_of(canton)
+    if age is None:
+        birth_text = (
+            f"«{birth}» – kein gültiges Datum, kein Altersband"
+            if birth
+            else "keine Angabe – kein Altersband"
+        )
+    else:
+        band = "40–49" if 40 <= age <= 49 else "50–64" if 50 <= age <= 64 else "keines"
+        birth_text = f"{birth} ({age} Jahre), Altersband {band}"
+    return [
+        (
+            "Geschlecht",
+            (
+                _GENDER_LABEL[index]
+                if index is not None
+                else "keine Angabe – Mittel von Frau und Mann"
+            ),
+        ),
+        ("Geburtsdatum", birth_text),
+        (
+            "Aufrundung",
+            f"auf CHF {format_chf(step)} – Einstellungen > Persönlich > "
+            "«Gehalt (aufrunden auf)»",
+        ),
+        (
+            "Kanton der Stelle",
+            (
+                f"{canton.upper()} – Region {REGION_LABEL[region]}"
+                if region
+                else "nicht gesetzt – Median der ganzen Schweiz"
+            ),
+        ),
+    ]
 
 
 def mentions_salary(text: str | None) -> bool:

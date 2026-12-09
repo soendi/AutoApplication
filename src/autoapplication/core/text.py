@@ -290,6 +290,32 @@ def job_requirements_section(
 _PRONOUN = re.compile(r"\b(?:sie|du|dich|dir|wir|ich|uns|euch)\b", re.IGNORECASE)
 
 
+# Ein Satz aus dem Profil beginnt oft mit «Wir». Für den Brief wird er zu
+# einem Satz über die Anzeige; so bleibt der Textfluss ohne Aufzählung.
+_ASKING_OPENERS = (
+    (
+        re.compile(r"^(?:wir|unser team|unsere firma)\s+w(?:ü|ue)nschen uns\s+", re.I),
+        "Die Anzeige wünscht sich ",
+    ),
+    (
+        re.compile(r"^(?:wir|unser team|unsere firma)\s+erwarten\s+", re.I),
+        "Die Anzeige erwartet ",
+    ),
+    (
+        re.compile(r"^(?:wir|unser team|unsere firma)\s+verlangen\s+", re.I),
+        "Die Anzeige verlangt ",
+    ),
+    (
+        re.compile(r"^(?:wir|unser team|unsere firma)\s+suchen\s+", re.I),
+        "Die Anzeige sucht ",
+    ),
+    (
+        re.compile(r"^(?:sie|du)\s+bringen\s+mit\s*:?\s*", re.I),
+        "Die Anzeige erwartet ",
+    ),
+)
+
+
 def requirement_sentence(requirements: str | None, kind: str = "") -> str:
     """Auszug der Anzeige als fliessender Satz für das Anschreiben.
 
@@ -313,8 +339,30 @@ def requirement_sentence(requirements: str | None, kind: str = "") -> str:
     if not parts:
         return ""
     first = parts[0]
-    if kind != "aufgaben" or _PRONOUN.search(first):
+    # «Wir wünschen uns …» wird zu einem normalen Satz: «Die Anzeige
+    # wünscht sich …». Eine Aufzählung mit Doppelpunkt gehört nicht in
+    # einen Bewerbungsbrief.
+    for pattern, opener in _ASKING_OPENERS:
+        match = pattern.match(first)
+        if match is None:
+            continue
+        rest = first[match.end() :].strip(" ,;:.")
+        if not rest:
+            continue
+        sentences = [f"{opener}{rest}."]
+        sentences.extend(f"{part[0].upper()}{part[1:]}" for part in parts[1:])
+        joined = " ".join(sentences)
+        return joined if joined.endswith((".", "!", "?")) else joined + "."
+    if _PRONOUN.search(first):
+        # «Sie beraten die Kundschaft» lässt sich nicht ohne Umweg zu einem
+        # Satz über die Stelle machen; hier bleibt es beim neutralen Satz.
         return f"Gefragt sind unter anderem: {text}."
+    if kind != "aufgaben":
+        # Reine Stichworte aus dem Profil: «Für die Stelle zählen unter
+        # anderem A und B.» - kein Doppelpunkt, keine Aufzählung.
+        cut = text.rfind(", ")
+        listed = f"{text[:cut]} und {text[cut + 2:]}" if cut > 0 else text
+        return f"Für die Stelle zählen unter anderem {listed}."
     # Die letzte Aufzählung mit «sowie» anschliessen: «A, B, C» wird «A, B
     # sowie C». Steht kein Komma, bleibt es bei einem Punkt.
     cut = first.rfind(", ")

@@ -3209,7 +3209,7 @@ def test_ai_style_leaves_out_the_requirements_excerpt(tmp_path) -> None:
     )
 
     sentence = (
-        "Gefragt sind unter anderem: Erfahrung in der Logistik, "
+        "Für die Stelle zählen unter anderem Erfahrung in der Logistik und "
         "gute Deutschkenntnisse."
     )
     assert ai.styles, "Die KI wurde nicht gefragt"

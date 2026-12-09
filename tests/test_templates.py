@@ -474,7 +474,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 13
+    assert loaded.revision == 14
 
 
 def test_templates_never_use_sharp_s() -> None:
@@ -571,7 +571,7 @@ def test_old_ausbildung_template_is_upgraded_to_the_schema(tmp_path) -> None:
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "ausbildung")
-    assert loaded.revision == 13
+    assert loaded.revision == 14
     assert (
         "Heute arbeite ich als {letzte_stelle}. "
         "Meine bisherigen Stationen: {stationen}."
@@ -605,14 +605,16 @@ def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
     }
     _subject, body = render_mail(template, profile, _job_with_requirements())
     # Der Anforderungs-Auszug steht im Faehigkeits-Absatz, nach den Stationen.
-    # «Ihr Profil» ist kein Aufgaben-Abschnitt: der Satz bleibt neutral.
+    # «Ihr Profil» ist kein Aufgaben-Abschnitt: der Satz nennt die Stelle.
     assert (
-        "Gefragt sind unter anderem: Erfahrung in der Logistik, "
+        "Die Anforderungen Ihrer Ausschreibung kenne ich aus meinen früheren "
+        "Stellen, soweit sie zu meinen damaligen Aufgaben gehörten."
+        " Für die Stelle zählen unter anderem Erfahrung in der Logistik und "
         "gute Deutschkenntnisse. Ich habe Sendungen"
         in body
     )
     assert body.index("Heute arbeite ich als Techniker") < body.index(
-        "Gefragt sind unter anderem"
+        "Für die Stelle zählen unter anderem"
     )
     # Kein zweiter Verweis («Dort heisst es ... In diesen Stellen ...»).
     assert "Dort heisst es" not in body
@@ -643,7 +645,7 @@ def test_every_letter_starts_with_the_intro_and_ends_with_the_invitation() -> No
         assert paragraphs[2].startswith("Heute arbeite ich als"), template.id
         # 3. Faehigkeiten aus frueheren Stellen, mit dem Anforderungs-Auszug.
         assert paragraphs[3].startswith(
-            "Die in Ihrer Ausschreibung geforderten Fähigkeiten"
+            "Die Anforderungen Ihrer Ausschreibung"
         ), template.id
         # Der Satz behauptet nur, was zu den frueheren Aufgaben passte.
         assert (

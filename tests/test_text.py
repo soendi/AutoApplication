@@ -416,7 +416,7 @@ def test_requirement_sentence_keeps_following_sentences() -> None:
     )
 
 
-def test_requirement_sentence_stays_neutral_with_pronouns() -> None:
+def test_requirement_sentence_stays_neutral_with_a_task_pronoun() -> None:
     excerpt = "Sie beraten die Kundschaft, Sie führen das Team"
     assert requirement_sentence(excerpt, "aufgaben") == (
         "Gefragt sind unter anderem: Sie beraten die Kundschaft, Sie führen "
@@ -425,14 +425,38 @@ def test_requirement_sentence_stays_neutral_with_pronouns() -> None:
     assert requirement_sentence("") == ""
 
 
-def test_requirement_sentence_stays_neutral_for_the_profile() -> None:
+def test_requirement_sentence_turns_a_wish_into_a_plain_sentence() -> None:
+    excerpt = (
+        "Wir wünschen uns eine aufgeweckte Persönlichkeit, mit hoher sozialer "
+        "Kompetenz, Verhandlungsgeschick und Durchsetzungsvermögen."
+    )
+    sentence = requirement_sentence(excerpt, "profil")
+
+    assert sentence == (
+        "Die Anzeige wünscht sich eine aufgeweckte Persönlichkeit, mit hoher "
+        "sozialer Kompetenz, Verhandlungsgeschick und Durchsetzungsvermögen."
+    )
+    # Keine Aufzählung mit Doppelpunkt mehr.
+    assert "Gefragt sind unter anderem" not in sentence
+    assert ":" not in sentence
+
+
+def test_requirement_sentence_turns_a_profile_list_into_a_sentence() -> None:
+    excerpt = "Sie bringen mit: Teamfähigkeit, Flexibilität und gute Deutschkenntnisse"
+    assert requirement_sentence(excerpt, "profil") == (
+        "Die Anzeige erwartet Teamfähigkeit, Flexibilität und gute "
+        "Deutschkenntnisse."
+    )
+
+
+def test_requirement_sentence_names_the_job_for_a_profile_list() -> None:
     excerpt = "Erfahrung in der Logistik, gute Deutschkenntnisse"
-    neutral = (
-        "Gefragt sind unter anderem: Erfahrung in der Logistik, "
+    expected = (
+        "Für die Stelle zählen unter anderem Erfahrung in der Logistik und "
         "gute Deutschkenntnisse."
     )
-    assert requirement_sentence(excerpt, "profil") == neutral
-    assert requirement_sentence(excerpt) == neutral
+    assert requirement_sentence(excerpt, "profil") == expected
+    assert requirement_sentence(excerpt) == expected
 
 
 def test_job_requirements_section_reports_where_the_excerpt_comes_from() -> None:
