@@ -1,3 +1,14 @@
+## AutoApplication 1.2.19
+
+### Behoben
+
+- **Falsche Ansprechperson aus dem Firmennamen.** Bei «Stadler Rail AG» setzte
+  die KI «Frau Stadler» ein, obwohl die Anzeige «Marina Schmid» nennt. Jetzt
+  bleibt ein lokaler Fund mit Anrede oder Vornamen stehen; die KI ergänzt nur,
+  wenn lokal nichts Brauchbares da ist.
+- **Firmenname allein genügt nicht.** Heisst der Nachname wie die Firma, gilt
+  er nur, wenn der Text «Frau …» oder «Herr …» ausdrücklich nennt.
+
 ## AutoApplication 1.2.18
 
 ### Behoben

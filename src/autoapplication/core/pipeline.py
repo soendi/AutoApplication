@@ -1443,12 +1443,14 @@ class Pipeline:
             address = ai_address
         # Ein Name, hinter dem eine Strasse steht, gehoert zur Adresse
         # («Heinrich Wild Strasse») und nicht zur Ansprechperson.
-        if (
-            ai_person
-            and self._appears_in(ai_person.split()[-1], text)
-            and not follows_street(text, ai_person.split()[-1])
-        ):
-            person = ai_person
+        if ai_person and self._ai_person_ok(ai_person, text, job):
+            # Ein lokaler Fund mit Anrede oder Vornamen bleibt stehen. Die KI
+            # ergänzt nur, wenn lokal nichts Brauchbares da ist – oder
+            # bestätigt denselben Nachnamen (etwa die Anrede).
+            if not self._name_complete(person) or self._same_surname(
+                person, ai_person
+            ):
+                person = ai_person
         elif not person and address:
             person = name_near_email(text, address)
         return address, person
@@ -1512,6 +1514,44 @@ class Pipeline:
         choice.email = choice.emails[0].value if choice.emails else ""
         choice.name = choice.names[0].value if choice.names else ""
         return choice
+
+    @staticmethod
+    def _same_surname(one: str, other: str) -> bool:
+        """Nennen beide Angaben denselben Nachnamen?"""
+        left = (one or "").split()
+        right = (other or "").split()
+        if not left or not right:
+            return False
+        return left[-1].casefold() == right[-1].casefold()
+
+    @staticmethod
+    def _company_words(job: Job) -> set[str]:
+        """Wörter aus dem Firmennamen, die kein Nachname sind."""
+        words = re.split(r"[^0-9A-Za-zÄÖÜäöüß]+", job.company or "")
+        return {normalize(word) for word in words if len(word) > 2}
+
+    def _ai_person_ok(self, person: str, text: str, job: Job) -> bool:
+        """Taucht die Person der KI wirklich als Ansprechperson auf?
+
+        Der Nachname muss im Text stehen und darf nicht zu einer Strasse
+        gehören. Heisst die Firma gleich («Stadler Rail AG»), gilt der Name
+        nur, wenn der Text «Frau Stadler» oder «Herr Stadler» nennt – sonst
+        wäre «Frau Stadler» aus dem Firmennamen geraten.
+        """
+        surname = (person or "").split()[-1] if (person or "").strip() else ""
+        if not surname or not self._appears_in(surname, text):
+            return False
+        if follows_street(text, surname):
+            return False
+        if normalize(surname) in self._company_words(job):
+            lowered = text.casefold()
+            spelled = surname.casefold()
+            if not any(
+                f"{title} {spelled}" in lowered
+                for title in ("frau", "herr", "herrn")
+            ):
+                return False
+        return True
 
     @staticmethod
     def _appears_in(value: str, text: str) -> bool:

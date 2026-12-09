@@ -163,6 +163,29 @@ def test_ai_name_from_a_street_is_rejected(tmp_path) -> None:
     assert "Wild" not in person
 
 
+def test_ai_name_from_the_company_name_is_rejected(tmp_path) -> None:
+    # Die Anzeige nennt «Marina Schmid». «Frau Stadler» stammt nur aus dem
+    # Firmennamen – so eine Anrede geht nicht in den Brief.
+    class CompanyAI(FakeAI):
+        def contact_from_page(self, value, portal="", company=""):
+            return "marina.schmid@stadlerrail.com", "Frau Stadler"
+
+    job = _image_job(
+        company="Stadler Rail AG",
+        description=(
+            "Stadler Rail AG\nKontakt: Marina Schmid\n"
+            "marina.schmid@stadlerrail.com"
+        ),
+    )
+    pipeline, _store = _pipeline(tmp_path, job)
+    pipeline._ai = CompanyAI()
+
+    address, person = pipeline._find_contact(job)
+
+    assert address == "marina.schmid@stadlerrail.com"
+    assert "Stadler" not in person
+
+
 def test_stored_name_from_a_street_is_dropped(tmp_path) -> None:
     job = _image_job(
         contact_name="Herr Wild",
