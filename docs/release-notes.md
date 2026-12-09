@@ -1,3 +1,14 @@
+## AutoApplication 1.2.23
+
+### Geändert
+
+- **Keine Häkchen-Spalte mehr in der Stellenliste.** Die Zeilen werden mit
+  Ctrl-Klick markiert. «Ignorieren» und «Als Jobvermittler eintragen» nehmen
+  alle markierten Zeilen.
+- **«Alle Filter entfernen» im Filtermenü.** Der durchgestrichene Trichter
+  ganz links ist mit der Häkchen-Spalte entfallen. Die Sammelaktion steht
+  jetzt unten in jedem Filtermenü.
+
 ## AutoApplication 1.2.22
 
 ### Neu

@@ -1,4 +1,4 @@
-# AutoApplication 1.2.22
+# AutoApplication 1.2.23
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -187,7 +187,9 @@ der Spalte **G** ein «G», fragt die Anzeige nach dem Gehalt oder der
 Gehaltsvorstellung; der Mauszeiger über dem G nennt den Satz aus der Anzeige. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
 Jobbörsen → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
-die Firma der markierten oder angehakten Zeilen in diese Liste auf. Für
+die Firmen der markierten Zeilen in diese Liste auf. Mit Ctrl-Klick markieren
+Sie mehrere Zeilen; alle gelten dann für «Ignorieren» und «Als Jobvermittler
+eintragen». Für
 Einträge dieser Liste wird keine Firmenwebsite gelesen – der Brief bleibt die
 Vorlage (siehe unten).
 Ein **Rechtsklick** auf eine Zeile bietet **Daten neu aus dem Internet holen**:
@@ -293,7 +295,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.22-Setup.exe` von der
+`AutoApplication-1.2.23-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

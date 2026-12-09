@@ -22,7 +22,6 @@ from PySide6.QtGui import (
     QColor,
     QFont,
     QPainter,
-    QPen,
     QPolygonF,
 )
 from PySide6.QtWidgets import (
@@ -216,7 +215,6 @@ MIN_FILTER_CHARS = 3
 FILTER_DELAY_MS = 500
 
 COLUMNS = (
-    "",  # Haekchen: mehrere Stellen zusammen ignorieren
     "F",  # Bewerbungsformular
     "G",  # Anzeige fragt nach dem Gehalt
     "Datum",
@@ -239,7 +237,6 @@ COLUMNS = (
     "Quelle",  # ostjob.ch oder JobScout24
 )
 
-CHECK_COLUMN = 0
 HIT_COLUMN = COLUMNS.index("Treffer")
 # Spalten, deren Inhalt mittig steht (Zahlen, Datum, kurze Kennzeichen).
 CENTERED = {
@@ -344,7 +341,6 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
 DEFAULT_WIDTHS = {
-    "": 34,
     "F": 40,
     "G": 40,
     "Datum": 85,
@@ -566,14 +562,9 @@ def _sort_value(
 
 
 class FilterHeader(QHeaderView):
-    """Spaltenkoepfe mit Trichter: Klick auf den Trichter filtert die Spalte.
-
-    Ganz links, in der schmalen Spalte ohne Beschriftung, steht ein
-    durchgestrichener Trichter: er hebt alle gesetzten Spaltenfilter auf.
-    """
+    """Spaltenkoepfe mit Trichter: Klick auf den Trichter filtert die Spalte."""
 
     filter_clicked = Signal(int)
-    clear_clicked = Signal()
 
     ICON_SIZE = 9
     ICON_MARGIN = 4
@@ -628,36 +619,8 @@ class FilterHeader(QHeaderView):
             ]
         )
 
-    def clear_rect(self, column: int = CHECK_COLUMN) -> QRect:
-        """Flaeche des durchgestrichenen Trichters ganz links."""
-        return QRect(
-            self.sectionViewportPosition(column),
-            0,
-            self.sectionSize(column),
-            self.height(),
-        )
-
     def paintSection(self, painter: QPainter, rect: QRect, index: int) -> None:
         super().paintSection(painter, rect, index)
-        if index == CHECK_COLUMN:
-            # Die Spalte ohne Beschriftung traegt den Filter-Aus: ein
-            # durchgestrichener Trichter, blau, solange Filter gesetzt sind.
-            size = 11.0
-            x = rect.center().x() - size / 2
-            y = rect.top() + (rect.height() - size) / 2
-            color = QColor("#4d8dff" if self._active else "#5f6878")
-            painter.save()
-            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(color))
-            painter.drawPolygon(self._funnel(x, y, size))
-            painter.setPen(QPen(color, 1.4))
-            painter.drawLine(
-                QPointF(x - 0.5, y + size + 0.5),
-                QPointF(x + size + 0.5, y - 0.5),
-            )
-            painter.restore()
-            return
         if index not in self._columns:
             return
         size = self.ICON_SIZE
@@ -674,13 +637,6 @@ class FilterHeader(QHeaderView):
     def mousePressEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Name
         position = event.position().toPoint()
         column = self.logicalIndexAt(position)
-        if column == CHECK_COLUMN:
-            # Durchgestrichener Trichter: alle Spaltenfilter aufheben. Am
-            # rechten Rand bleibt der Griff zum Breitenziehen frei.
-            if position.x() <= self.clear_rect(column).right() - 4:
-                self.clear_clicked.emit()
-                event.accept()
-                return
         if (
             column >= 0
             and column in self._columns
@@ -696,15 +652,6 @@ class FilterHeader(QHeaderView):
         if event.type() == QEvent.Type.ToolTip:
             position = event.pos()
             column = self.logicalIndexAt(position)
-            if column == CHECK_COLUMN:
-                QToolTip.showText(
-                    event.globalPos(),
-                    "Alle Spaltenfilter aufheben"
-                    if self._active
-                    else "Keine Spaltenfilter gesetzt",
-                    self,
-                )
-                return True
             if (
                 column >= 0
                 and column in self._columns
@@ -846,7 +793,6 @@ class JobsPage(QWidget):
             COLUMNS.index(name) for name in FILTER_COLUMNS
         )
         self._filter_header.filter_clicked.connect(self._show_filter_menu)
-        self._filter_header.clear_clicked.connect(self._clear_filters_from_header)
         self._column_filters: dict[str, dict[str, Any]] = {}
         # Zeilen ohne den Filter der eigenen Spalte: daraus entstehen die
         # Auswahlwerte (Pensum, Quelle), damit sie zur Tabelle passen.
@@ -877,11 +823,10 @@ class JobsPage(QWidget):
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        # Ctrl-Klick waehlt mehrere Zeilen; sie wirken wie angehakte Zeilen.
+        # Ctrl-Klick waehlt mehrere Zeilen.
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.verticalHeader().setVisible(False)
         self._rows: list[dict[str, Any]] = []
-        self._filling = False
         self._sort_column = -1
         self._sort_ascending = True
         # Breiten von Hand ziehbar. Sortiert wird in refresh(): die eingebaute
@@ -905,13 +850,12 @@ class JobsPage(QWidget):
         self._restore_view_state()
         self.table.setToolTip(
             "Rechtsklick auf eine Zeile: Stelle öffnen, E-Mail vorbereiten, "
-            "Gehalt, Route, Jobvermittler, Ignorieren. Ctrl-Klick wählt mehrere "
-            "Zeilen; sie gelten wie angehakt."
+            "Gehalt, Route, Jobvermittler, Ignorieren. Ctrl-Klick wählt "
+            "mehrere Zeilen."
         )
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_context_menu)
         self.table.itemSelectionChanged.connect(self._update_buttons)
-        self.table.itemChanged.connect(self._item_changed)
         self.table.cellDoubleClicked.connect(lambda *_: self.open_job())
         layout.addWidget(self.table, 1)
 
@@ -939,15 +883,14 @@ class JobsPage(QWidget):
         self.open_button.clicked.connect(self.open_job)
         self.ignore_button = QPushButton("Ignorieren")
         self.ignore_button.setToolTip(
-            "Die markierte - oder alle angehakten - Stellen ausblenden. "
-            "Eine bereits ignorierte Stelle lässt sich damit wieder öffnen."
+            "Die gewählten Stellen ausblenden. Eine bereits ignorierte Stelle "
+            "lässt sich damit wieder öffnen."
         )
         self.ignore_button.clicked.connect(self.toggle_ignore)
         self.broker_button = QPushButton("Als Jobvermittler eintragen")
         self.broker_button.setToolTip(
-            "Firma der markierten Zeile - oder aller angehakten Zeilen - in die "
-            "Liste der Jobvermittler aufnehmen. Doppelte Eintraege werden "
-            "uebersprungen."
+            "Firmen der gewählten Zeilen in die Liste der Jobvermittler "
+            "aufnehmen. Doppelte Einträge werden übersprungen."
         )
         self.broker_button.clicked.connect(self.mark_broker)
         for button in (
@@ -1031,8 +974,6 @@ class JobsPage(QWidget):
 
     def _sort_by_column(self, column: int) -> None:
         """Klick auf den Spaltenkopf: nach dieser Spalte sortieren."""
-        if column == CHECK_COLUMN:
-            return
         if column == self._sort_column:
             self._sort_ascending = not self._sort_ascending
         else:
@@ -1075,7 +1016,7 @@ class JobsPage(QWidget):
             self._filter_header.set_filter_active(COLUMNS.index(name), False)
 
     def _clear_filters_from_header(self) -> None:
-        """Durchgestrichener Trichter ganz links: alle Spaltenfilter weg."""
+        """Alle Spaltenfilter auf einmal entfernen."""
         if not self._column_filters:
             return
         self._clear_all_column_filters()
@@ -1248,9 +1189,16 @@ class JobsPage(QWidget):
         menu.addSeparator()
         clear = menu.addAction("Filter entfernen")
         clear.setEnabled(header in self._column_filters)
+        # Der Trichter «alle Filter aufheben» ist mit der Haekchen-Spalte
+        # entfallen; die Sammelaktion steht darum in jedem Filtermenue.
+        all_off = None
+        if self._column_filters:
+            all_off = menu.addAction("Alle Filter entfernen")
         chosen = menu.exec(self._filter_menu_position(column))
         if chosen is clear:
             self.apply_column_filter(header, None)
+        elif all_off is not None and chosen is all_off:
+            self._clear_filters_from_header()
         elif chosen is not None:
             self._apply_chosen_filter(header, chosen.data())
 
@@ -1669,8 +1617,6 @@ class JobsPage(QWidget):
                 reverse=not self._sort_ascending,
             )
         self._rows = [item[0] for item in decorated]
-        # Waehrend des Fuellens keine Rueckmeldung je Zelle auswerten.
-        self._filling = True
         self.table.setRowCount(len(decorated))
         percents = [item[3] for item in decorated if item[3] is not None]
         lowest = min(percents) if percents else 0
@@ -1686,18 +1632,6 @@ class JobsPage(QWidget):
             skill_total,
             readiness_state,
         ) in enumerate(decorated):
-            check = QTableWidgetItem("")
-            check.setFlags(
-                Qt.ItemFlag.ItemIsEnabled
-                | Qt.ItemFlag.ItemIsUserCheckable
-                | Qt.ItemFlag.ItemIsSelectable
-            )
-            check.setCheckState(Qt.CheckState.Unchecked)
-            check.setToolTip(
-                "Anhaken, um diese Stelle zusammen mit anderen zu ignorieren."
-            )
-            check.setData(Qt.UserRole, job.get("id"))
-            self.table.setItem(row, CHECK_COLUMN, check)
             briefvorlage, vorlage_stichworte = briefvorlage_detail(
                 job, templates, names, min_score
             )
@@ -1733,7 +1667,7 @@ class JobsPage(QWidget):
                 "Register": register_label,
                 "Briefvorlage": briefvorlage or "–",
             }
-            for column in range(CHECK_COLUMN + 1, len(COLUMNS)):
+            for column in range(len(COLUMNS)):
                 header = COLUMNS[column]
                 value = values.get(header, "")
                 item = QTableWidgetItem(str(value))
@@ -1850,7 +1784,6 @@ class JobsPage(QWidget):
                     item.setData(Qt.UserRole, job.get("id"))
                 self.table.setItem(row, column, item)
             self.table.setRowHeight(row, 28)
-        self._filling = False
         self.hint.setText(f"{len(self._rows)} Stellen")
         self._update_buttons()
 
@@ -1859,17 +1792,6 @@ class JobsPage(QWidget):
         if 0 <= row < len(self._rows):
             return self._rows[row]
         return None
-
-    def _checked_jobs(self) -> list[dict[str, Any]]:
-        """Alle angehakten Stellen, in der Reihenfolge der Tabelle."""
-        checked: list[dict[str, Any]] = []
-        for row in range(self.table.rowCount()):
-            item = self.table.item(row, CHECK_COLUMN)
-            if item is None or item.checkState() != Qt.CheckState.Checked:
-                continue
-            if row < len(self._rows):
-                checked.append(self._rows[row])
-        return checked
 
     def _selected_jobs(self) -> list[dict[str, Any]]:
         """Die mit Ctrl-Klick gewaehlten Zeilen, in der Reihenfolge der Tabelle."""
@@ -1882,12 +1804,8 @@ class JobsPage(QWidget):
         return [self._rows[row] for row in rows if 0 <= row < len(self._rows)]
 
     def _targets(self) -> list[dict[str, Any]]:
-        """Angehakte Stellen; ohne Haekchen die gewaehlten Zeilen."""
-        return self._checked_jobs() or self._selected_jobs()
-
-    def _item_changed(self, _item: QTableWidgetItem) -> None:
-        if not self._filling:
-            self._update_buttons()
+        """Die gewaehlten Zeilen; ohne Auswahl die aktuelle Zeile."""
+        return self._selected_jobs()
 
     def _update_buttons(self) -> None:
         job = self._selected()
@@ -1999,9 +1917,8 @@ class JobsPage(QWidget):
         menu.addSeparator()
         broker = menu.addAction("Als Jobvermittler eintragen")
         broker.setToolTip(
-            "Firma der gewählten - oder aller angehakten - Zeilen in die "
-            "Liste der Jobvermittler aufnehmen. Doppelte Einträge werden "
-            "übersprungen."
+            "Firmen der gewählten Zeilen in die Liste der Jobvermittler "
+            "aufnehmen. Doppelte Einträge werden übersprungen."
         )
         actions["broker"] = broker
         # «Nicht mehr ignorieren» gehoert nur zu einer ignorierten Stelle.
@@ -2014,7 +1931,7 @@ class JobsPage(QWidget):
             "bestimmt (passend oder nicht passend); eine vorhandene "
             "Bewerbung bleibt «beworben»."
             if ignored
-            else "Die gewählten - oder alle angehakten - Stellen ausblenden."
+            else "Die gewählten Stellen ausblenden."
         )
         actions["ignore"] = ignore
         menu.addSeparator()
@@ -2245,7 +2162,7 @@ class JobsPage(QWidget):
         return menu
 
     def mark_broker(self) -> None:
-        """Firmen der gewaehlten oder angehakten Stellen als Vermittler merken."""
+        """Firmen der gewaehlten Stellen als Vermittler merken."""
         jobs = self._targets()
         if not jobs:
             return

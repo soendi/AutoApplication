@@ -185,19 +185,24 @@ def app():
     return QApplication.instance() or QApplication([])
 
 
-def test_clear_symbol_in_the_first_head_column_removes_all_filters(
-    app, tmp_path
-) -> None:
+def test_all_filters_can_be_removed_at_once(app, tmp_path) -> None:
     page = _page(tmp_path, [_job("a"), _job("b")])
     page.apply_column_filter("Titel", {"mode": "contains", "value": "zoll"})
     page.apply_column_filter("Firma", {"mode": "contains", "value": "firma"})
-    header = page.table.horizontalHeader()
+
     assert len(page._column_filters) == 2
-    QTest.mouseClick(
-        header.viewport(), Qt.MouseButton.LeftButton, pos=QPoint(4, 4)
-    )
+    page._clear_filters_from_header()
+
     assert page._column_filters == {}
     assert page._filter_header._active == set()
+
+
+def test_list_has_no_checkbox_column(app, tmp_path) -> None:
+    page = _page(tmp_path, [_job("a")])
+
+    # Die Haekchen-Spalte ist entfallen; die erste Spalte zeigt «F».
+    assert COLUMNS[0] == "F"
+    assert page.table.columnCount() == len(COLUMNS)
 
 
 def test_column_heads_sort_and_turn_the_order(app, tmp_path) -> None:
