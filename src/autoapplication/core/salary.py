@@ -265,10 +265,14 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
 )
 
 # Eine Lohnangabe, die schon im Brief steht (etwa von der KI).
+# Nur eine echte Lohnangabe blockiert den Satz. Das blosse Wort
+# «Gehaltsvorstellung» in Titel oder Ausschreibung zählt nicht: sonst fehlte
+# der Satz bei jeder Stelle, die im Titel danach fragt.
 _SALARY_IN_LETTER = re.compile(
     r"(?:lohnvorstellung|gehaltsvorstellung|lohnwunsch|gehaltswunsch|"
     r"jahreslohn|jahresgehalt|bruttolohn|monatslohn)"
-    r"|(?:CHF|Fr\.\s*|Franken\s*)\d",
+    r"[^.\n]{0,60}?(?:CHF|Fr\.|Franken|\d{2}[’'´]\d{3})"
+    r"|(?:CHF|Fr\.\s*|Franken\s*)\s*\d",
     re.IGNORECASE,
 )
 
@@ -334,6 +338,31 @@ def raw_text(raw: Any) -> str:
 
     walk(raw)
     return plain_ad_text("\n".join(parts))
+
+
+def ad_text(job: Any) -> str:
+    """Alle Texte einer Stelle, in denen die Gehaltsfrage stehen kann.
+
+    Beschreibung, Titel, Stichworte und Rohdatensatz - dieselbe Grundlage wie
+    die Spalte «G». `job` ist ein Wörterbuch oder ein `Job`.
+    """
+
+    def value(key: str) -> Any:
+        if isinstance(job, dict):
+            return job.get(key)
+        return getattr(job, key, None)
+
+    parts = [
+        plain_ad_text(str(part))
+        for part in (
+            value("description"),
+            value("title"),
+            value("keywords"),
+            raw_text(value("raw")),
+        )
+        if part
+    ]
+    return "\n".join(parts)
 
 
 def salary_mention(text: str | None) -> str:
@@ -624,15 +653,19 @@ def annual_expectation(
     *,
     today: date | None = None,
     canton: str = "",
+    asks: bool | None = None,
 ) -> int | None:
     """Jahreslohn inkl. 13. Monatslohn, aufgerundet - oder ``None``.
 
     Die Anzeige muss nach dem Lohn fragen. Der Betrag kommt nie aus dem
     Inserat, sondern aus dem Median der BFS-Löhne; eine Zahl im Text kann
     eine PLZ oder eine Telefonnummer sein. ``canton`` ist der Kanton der
-    Stelle und wählt die Grossregion.
+    Stelle und wählt die Grossregion. ``asks`` ist der Befund der KI oder der
+    Spalte «G»; ohne Angabe entscheidet die Wortprüfung.
     """
-    if not asks_for_salary(description):
+    if asks is None:
+        asks = asks_for_salary(description)
+    if not asks:
         return None
     step = rounding_step(profile)
     # Ausbildung zählt zuerst; ohne Angabe die Berufsgruppe aus dem Titel.
@@ -686,10 +719,11 @@ def salary_sentence(
     *,
     today: date | None = None,
     canton: str = "",
+    asks: bool | None = None,
 ) -> str:
     """Satz für das Anschreiben; leer, wenn die Anzeige nicht fragt."""
     amount = annual_expectation(
-        profile, title, description, today=today, canton=canton
+        profile, title, description, today=today, canton=canton, asks=asks
     )
     if amount is None:
         return ""
@@ -706,6 +740,7 @@ def salary_basis(
     *,
     today: date | None = None,
     canton: str = "",
+    asks: bool | None = None,
 ) -> str:
     """Worauf die Lohnvorstellung beruht - eine Zeile für die Vorschau.
 
@@ -713,7 +748,9 @@ def salary_basis(
     den Rechenweg und den gerundeten Betrag. Leer, wenn die Anzeige nicht
     nach dem Lohn fragt.
     """
-    if not asks_for_salary(description):
+    if asks is None:
+        asks = asks_for_salary(description)
+    if not asks:
         return ""
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.

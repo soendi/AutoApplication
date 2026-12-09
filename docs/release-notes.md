@@ -1,3 +1,19 @@
+## AutoApplication 1.2.14
+
+### Behoben
+
+- **Der Satz zur Lohnvorstellung fehlte, obwohl die Spalte «G» stand.**
+  Zwei Ursachen: Der Satz las nur die Beschreibung, das «G» dagegen auch
+  Titel, Stichworte, Rohdaten und den KI-Befund. Und das blosse Wort
+  «Gehaltsvorstellung» im Stellentitel galt als Lohnangabe im Brief – darum
+  wurde der Satz weggelassen.
+- **Jetzt gilt dieselbe Grundlage wie beim «G».** Der Satz prüft Beschreibung,
+  Titel, Stichworte und Rohdaten. Steht der KI-Befund auf «ja», kommt der Satz
+  auch ohne Stichwort; steht er auf «nein», bleibt er weg.
+- **Nur eine echte Zahl blockiert den Satz.** «CHF 85'000» oder «90'000
+  Franken» im Brief verhindern den zweiten Satz weiterhin. Ein Titel mit dem
+  Wort «Gehaltsvorstellung» blockiert ihn nicht mehr.
+
 ## AutoApplication 1.2.13
 
 ### Neu

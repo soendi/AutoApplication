@@ -64,6 +64,7 @@ from .ostjob import (
 from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sender_address
 from .salary import (
     add_salary_line,
+    ad_text,
     canton_code,
     canton_of_job,
     salary_basis,
@@ -357,6 +358,19 @@ def salutation_title(title: str, gender: str = "") -> str:
     )
     value = re.sub(r"\s+", " ", value).strip(" ,;:-–/")
     return _field_role(value, key)
+
+
+def _salary_ask_flag(job: Job) -> bool | None:
+    """Befund der KI zur Gehaltsfrage: ``True``, ``False`` oder offen.
+
+    Das ist dieselbe Angabe, die das «G» in der Stellenliste steuert.
+    """
+    verdict = str(getattr(job, "salary_ask", "") or "").strip().casefold()
+    if verdict == "ja":
+        return True
+    if verdict == "nein":
+        return False
+    return None
 
 
 def _ss(value: str) -> str:
@@ -2297,8 +2311,15 @@ class Pipeline:
         # Der Kanton der Stelle waehlt die BFS-Grossregion; die private
         # Adresse zaehlt dafuer nicht.
         canton = canton_of_job(job.canton, job.zip)
+        # Dieselbe Grundlage wie die Spalte «G»: Beschreibung, Titel,
+        # Stichworte und Rohdatensatz. Sonst fehlt der Satz, obwohl das «G»
+        # steht – etwa wenn nur der Titel nach dem Lohn fragt.
         sentence = salary_sentence(
-            profile, job.title, job.description, canton=canton
+            profile,
+            job.title,
+            ad_text(job),
+            canton=canton,
+            asks=_salary_ask_flag(job),
         )
         return subject, body, add_salary_line(letter, sentence)
 
@@ -3546,13 +3567,15 @@ class Pipeline:
         # beruht: Ausbildung, Median, Altersband und gerundeter Betrag.
         profile = self.settings.profile()
         canton = canton_of_job(job.canton, job.zip)
+        text = ad_text(job)
+        asks = _salary_ask_flag(job)
         sentence = salary_sentence(
-            profile, job.title, job.description, canton=canton
+            profile, job.title, text, canton=canton, asks=asks
         )
         basis = ""
         if sentence and sentence in letter:
             basis = salary_basis(
-                profile, job.title, job.description, canton=canton
+                profile, job.title, text, canton=canton, asks=asks
             )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.

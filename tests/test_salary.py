@@ -167,6 +167,23 @@ def test_no_second_salary_when_the_letter_already_names_one() -> None:
     assert mentions_salary(letter) is True
 
 
+def test_the_word_in_a_job_title_does_not_block_the_sentence() -> None:
+    # Der Titel «… mit Gehaltsvorstellung» ist keine Lohnangabe.
+    letter = (
+        "Sehr geehrte Damen und Herren\n\n"
+        "Über ostjob.ch bin ich auf Ihre Ausschreibung als Disponentin mit "
+        "Gehaltsvorstellung aufmerksam geworden.\n\n"
+        "Freundliche Grüsse\n\nErika Muster"
+    )
+    sentence = (
+        "Meine Lohnvorstellung liegt bei CHF 90'000 "
+        "(Jahreslohn inklusive 13. Monatslohn)."
+    )
+
+    assert mentions_salary(letter) is False
+    assert sentence in add_salary_line(letter, sentence)
+
+
 def test_a_plain_word_salary_does_not_block_the_sentence() -> None:
     letter = (
         "Sehr geehrte Damen und Herren\n\n"

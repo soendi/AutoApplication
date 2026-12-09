@@ -2380,6 +2380,40 @@ def test_mail_uses_the_short_title_in_the_chosen_gender(tmp_path) -> None:
     assert "100%" not in body
 
 
+def test_salary_sentence_follows_the_g_column(tmp_path) -> None:
+    from autoapplication.core.templates import load_defaults
+
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("profile.geschlecht", "f")
+    # Die Beschreibung fragt nicht nach dem Lohn; nur der Titel nennt die
+    # Gehaltsvorstellung. Die Spalte «G» steht trotzdem.
+    job = _job("32", "Disponent/in mit Gehaltsvorstellung", "Disposition", ["Spedition"])
+    digest = JobDigest(title=job.title, description=job.description, contact_name="")
+
+    _subject, _body, letter = pipeline._write_mail(
+        load_defaults()[0], job, digest, attachments=[], day=date(2026, 12, 8)
+    )
+
+    assert "Meine Lohnvorstellung liegt bei CHF" in letter
+
+
+def test_salary_sentence_follows_the_ai_verdict(tmp_path) -> None:
+    from autoapplication.core.templates import load_defaults
+
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path)
+    settings.set("profile.geschlecht", "m")
+    # Kein Wort zur Gehaltsfrage im Text; die KI hat «ja» gespeichert.
+    job = _job("33", "Disponent/in", "Disposition und Zoll", ["Spedition"])
+    job.salary_ask = "ja"
+    digest = JobDigest(title=job.title, description=job.description, contact_name="")
+
+    _subject, _body, letter = pipeline._write_mail(
+        load_defaults()[0], job, digest, attachments=[], day=date(2026, 12, 8)
+    )
+
+    assert "Meine Lohnvorstellung liegt bei CHF" in letter
+
+
 def test_looks_like_broker_recognises_placement_firms() -> None:
     assert looks_like_broker("Adecco Switzerland AG")
     assert looks_like_broker("Muster Personalverleih AG")
