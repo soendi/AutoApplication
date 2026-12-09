@@ -298,6 +298,8 @@ class RunSummary:
     not_matching: int = 0
     # Dieselbe Stelle bei einer zweiten Quelle - nicht doppelt eingetragen.
     duplicates: int = 0
+    # Stellen, deren Adresse oder Kontakt der Lauf nachgezogen hat.
+    corrected: int = 0
     errors: list[str] = field(default_factory=list)
 
     def as_text(self) -> str:
@@ -310,6 +312,8 @@ class RunSummary:
             parts.append(f"{self.skipped} nicht passend")
         if self.duplicates:
             parts.append(f"{self.duplicates} doppelt")
+        if self.corrected:
+            parts.append(f"{self.corrected} Angaben nachgezogen")
         text = ", ".join(parts)
         if self.errors:
             text += " – " + "; ".join(self.errors[:3])
@@ -777,6 +781,8 @@ class Pipeline:
         self._ostjob = ostjob_client
         self._jsc = jobscout24_client
         self.notifier = notifier
+        # Zwischenmeldung fuer die Statusleiste; die Oberflaeche setzt sie.
+        self.progress: Callable[[str], None] | None = None
         self.templates_file = templates_file or templates_path()
         # Anzeigenseite nachlesen; im Test durch eine Attrappe ersetzbar.
         self._page_fetcher = page_fetcher or fetch_page
@@ -994,6 +1000,15 @@ class Pipeline:
                 self.settings.text("imap.password"),
             )
         return OutlookClient(self.auth())
+
+    def _say(self, message: str) -> None:
+        """Zwischenmeldung fuer die Statusleiste; ohne Empfaenger still."""
+        if self.progress is None:
+            return
+        try:
+            self.progress(message)
+        except Exception:  # noqa: BLE001 - eine Meldung stoppt nichts
+            log.debug("Zwischenmeldung nicht angezeigt: %s", message)
 
     def notify(self, title: str, message: str) -> None:
         self.store.log("hinweis", f"{title}: {message}")
@@ -2016,6 +2031,7 @@ class Pipeline:
         Stellen ohne Weg den Arbeitsweg rechnen und zu weite Stellen
         ignorieren - ohne Begrenzung, im Hintergrund ausgefuehrt.
         """
+        self._say("Alle Adressen und Kontakte werden geprüft …")
         checked = 0
         changed = 0
         for row in self.store.list_jobs(limit=100_000):
@@ -2030,6 +2046,8 @@ class Pipeline:
                 job_changed = True
             if job_changed:
                 changed += 1
+            if checked % 10 == 0:
+                self._say(f"Adressen und Kontakte: {checked} Stellen geprüft …")
         ignored = self._ignore_far_jobs()
         message = (
             f"Adressen und Kontakte geprüft: {checked} Stellen, "
@@ -2050,7 +2068,9 @@ class Pipeline:
         ``limit=None`` zieht alle nach (Doppelklick auf «neu suchen»).
         """
         done = 0
-        for row in self.store.list_jobs(limit=100_000 if limit is None else 400):
+        rows = self.store.list_jobs(limit=100_000 if limit is None else 400)
+        total = len(rows)
+        for row in rows:
             if limit is not None and done >= limit:
                 break
             job_id = str(row.get("id") or "")
@@ -2059,6 +2079,8 @@ class Pipeline:
             if str(row.get("status") or "") in {"ignoriert", "archiviert"}:
                 continue
             job = Job.from_row(row)
+            # Ältere Zeilen bekommen den KI-Befund zur Gehaltsfrage nach.
+            self._note_salary_ask(job)
             changed = self._complete_job(job)
             stored = self.store.get_job(job_id)
             if stored is None:
@@ -2070,6 +2092,12 @@ class Pipeline:
                 changed = True
             if changed:
                 done += 1
+                if done % 5 == 0:
+                    self._say(
+                        f"Adressen und Kontakte: {done} Stellen nachgezogen …"
+                    )
+        if total and done:
+            self._say(f"Adressen und Kontakte: {done} von {total} nachgezogen.")
         return done
 
     def _write_mail(
@@ -2849,7 +2877,9 @@ class Pipeline:
         # Aeltere Datensaetze mit Luecken ebenfalls nachziehen; im normalen
         # Lauf begrenzt, damit er nicht an vielen fremden Seiten haengt.
         seen = {job.id for job in jobs}
+        self._say("Adressen und Kontakte der Stellen werden geprüft …")
         completed = self._complete_stored_jobs(seen, limit=None if full else 15)
+        summary.corrected = completed
         if completed:
             self.store.log(
                 "stelle", f"Kontaktdaten ergänzt: {completed} Stellen"
@@ -2889,6 +2919,28 @@ class Pipeline:
             "letzter_lauf_bericht", json.dumps(report, ensure_ascii=False)
         )
 
+    def _note_salary_ask(self, job: Job) -> None:
+        """KI-Befund «Gehaltsvorstellung verlangt?» in der Ablage merken.
+
+        Gefragt wird nur, solange der Befund fehlt. Ohne KI oder bei einem
+        Fehler bleibt das Feld leer; dann entscheidet die Wortprüfung in der
+        Stellenliste.
+        """
+        if str(job.salary_ask or "").strip():
+            return
+        text = "\n".join(part for part in (job.description, job.title) if part)
+        method = getattr(self._ai, "asks_for_salary", None)
+        if not text.strip() or not callable(method):
+            return
+        try:
+            answer = method(text)
+        except Exception as exc:  # noqa: BLE001 - Wortpruefung bleibt
+            log.info("KI-Lohnpruefung fehlgeschlagen (%s): %s", job.id, exc)
+            return
+        if answer is None:
+            return
+        self.store.update_job(job.id, salary_ask="ja" if answer else "nein")
+
     def _classify_job(
         self,
         job: Job,
@@ -2904,6 +2956,8 @@ class Pipeline:
         «ohne_passung» (dann ohne Begruendung).
         """
         keywords = self._ai.keywords(job, terms)
+        # Einmal je Stelle: Verlangt die Anzeige eine Gehaltsvorstellung?
+        self._note_salary_ask(job)
         template, score, matches = choose_template(
             templates, job, keywords, min_score
         )
@@ -3010,6 +3064,8 @@ class Pipeline:
             "url": fresh.url,
             "published": fresh.published,
             "description": fresh.description,
+            # Der Anzeigentext ist neu: die KI prüft die Gehaltsfrage erneut.
+            "salary_ask": "",
         }
         if not email_unsure:
             updates["contact_email"] = digest.contact_email or choice.email

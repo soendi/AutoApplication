@@ -72,12 +72,31 @@ _PLACE_SUFFIX = re.compile(
     r"\s*,?\s*(?:CH-)?\d{4}(?:\s*\([A-Za-z]{2}\))?\s*$"
 )
 _PLACE_SUFFIX_CANTON = re.compile(r"\s*\([A-Za-z]{2}\)\s*$")
+# «Buchs (Sankt Gallen)»: der Kanton steht ausgeschrieben in der Klammer.
+_BRACKETS = re.compile(r"\s*\(([^()]*)\)\s*$")
 _REGION_PREFIX = re.compile(
     r"^(?:region|kanton|bezirk|amt|gemeinde)\s+", re.IGNORECASE
 )
 # «Buchs SG» bleibt stehen: der Kantonszusatz unterscheidet Orte gleichen
 # Namens und ist Teil der Ortsangabe. Nur der Regionsname faellt weg.
 _CANTON_NAMES = {normalize(name) for name in CANTONS.values()}
+
+
+def bracket_canton(value: str | None) -> str:
+    """Kanton aus der Klammer: «Buchs (Sankt Gallen)» ergibt «SG».
+
+    Erkannt werden der ausgeschriebene Name und das Kürzel. Sonst leer.
+    """
+    match = _BRACKETS.search(str(value or ""))
+    if match is None:
+        return ""
+    word = normalize(match.group(1))
+    # «Sankt Gallen» und «St. Gallen» meinen denselben Kanton.
+    words = {word, word.replace("sankt ", "st. "), word.replace("st. ", "sankt ")}
+    for short, name in CANTONS.items():
+        if words & {normalize(name), normalize(short)}:
+            return short
+    return ""
 
 
 def clean_place(value: str | None) -> str:
@@ -95,6 +114,9 @@ def clean_place(value: str | None) -> str:
     # der Ort.
     text = _PLACE_SUFFIX.sub("", text).strip(" ,-–+;/")
     text = _PLACE_SUFFIX_CANTON.sub("", text).strip(" ,-–+;/")
+    # «Buchs (Sankt Gallen)»: der Kanton steht in der Klammer, nicht im Ort.
+    if bracket_canton(text):
+        text = _BRACKETS.sub("", text).strip(" ,-–+;/")
     # «Region Bern» ist eine Gegend, «Bern» als Ortsangabe dagegen die Stadt.
     # Nur der Regionsname faellt weg, nicht der gleichnamige Ort.
     region = bool(_REGION_PREFIX.match(text))

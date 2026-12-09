@@ -23,7 +23,8 @@ from dataclasses import dataclass
 from typing import Callable
 
 from . import geocode, phonebook
-from .ostjob import clean_place, clean_zip
+from .ostjob import bracket_canton, clean_place, clean_zip
+from .salary import canton_for_zip
 
 
 @dataclass(frozen=True)
@@ -213,13 +214,16 @@ class AddressLookup:
         street = " ".join(str(street or "").split())
         code = clean_zip(zip_code)
         place, canton, country = parse_place(city)
+        # «Buchs (Sankt Gallen)» nennt den Kanton in der Klammer; er
+        # unterscheidet gleichnamige Orte und wählt die richtige PLZ.
+        bracketed = bracket_canton(place)
         place = clean_place(place)
         # Bei «Ort, Kanton, Land» bleibt der Ort, wie er dasteht; der Kanton
         # dient nur der Abgrenzung und wird nicht uebernommen.
         fix_spelling = not (canton or country)
 
         if not code and place:
-            code = self._zip_for_place(company, place)
+            code = self._zip_for_place(company, place, bracketed)
         if code and place:
             code, place = self._agree(code, place, street, company, fix_spelling)
         elif code and not place:
@@ -236,9 +240,16 @@ class AddressLookup:
         return Address(street=street, zip=code, city=place)
 
     # ------------------------------------------------------------------
-    def _zip_for_place(self, company: str, place: str) -> str:
-        """PLZ zum Ort; bei mehreren entscheidet das Telefonbuch."""
+    def _zip_for_place(
+        self, company: str, place: str, canton: str = ""
+    ) -> str:
+        """PLZ zum Ort; bei mehreren entscheidet der Kanton, dann das Telefonbuch."""
         codes = self.zips_for_place(place)
+        if len(codes) > 1 and canton:
+            # «Buchs (Sankt Gallen)»: nur die PLZ dieses Kantons gilt.
+            codes = [
+                code for code in codes if canton_for_zip(code) == canton
+            ] or codes
         if len(codes) == 1:
             return codes[0]
         if len(codes) > 1 and company:

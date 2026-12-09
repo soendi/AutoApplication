@@ -44,6 +44,7 @@ JOB_FIELDS = {
     "contact_tried_at",
     "contact_tried_for",
     "has_form",
+    "salary_ask",
     "form_checked",
     "expiry_checked_at",
     "expired_at",
@@ -121,6 +122,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     contact_tried_for TEXT NOT NULL DEFAULT '',
     has_form INTEGER NOT NULL DEFAULT 0,
     form_checked INTEGER NOT NULL DEFAULT 0,
+    salary_ask TEXT NOT NULL DEFAULT '',
     expiry_checked_at TEXT NOT NULL DEFAULT '',
     expired_at TEXT NOT NULL DEFAULT '',
     raw TEXT NOT NULL DEFAULT '{}'
@@ -256,6 +258,12 @@ class Store:
             # 1 = Seite wurde geprueft; 0 = beim naechsten Lauf nachsehen.
             db.execute(
                 "ALTER TABLE jobs ADD COLUMN form_checked INTEGER NOT NULL DEFAULT 0"
+            )
+        if "salary_ask" not in columns:
+            # KI-Befund: verlangt die Anzeige eine Gehaltsvorstellung?
+            # 'ja', 'nein' oder leer, solange sie nicht geprüft wurde.
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN salary_ask TEXT NOT NULL DEFAULT ''"
             )
         if "expiry_checked_at" not in columns:
             # Wann die Seite zuletzt auf «abgelaufen» geprueft wurde.

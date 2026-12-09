@@ -661,3 +661,27 @@ def test_zip_place_and_canton_have_their_own_columns(app, tmp_path) -> None:
     page = _page(tmp_path, [_job("c", city="Balgach")])
     canton = page.table.item(0, COLUMNS.index("Kanton"))
     assert canton is not None and canton.text() == ""
+
+
+def test_the_salary_column_follows_the_ai_verdict(app, tmp_path) -> None:
+    from autoapplication.ui.jobs import _salary_asked
+
+    # Die KI sagt: nicht verlangt. Trotz Lohnwort entsteht kein «G».
+    assert not _salary_asked(
+        {"description": "Was kostet ein Lohn? Nein.", "salary_ask": "nein"}
+    )
+    # Die KI sagt: verlangt, auch wenn die Wortprüfung nichts findet.
+    assert _salary_asked({"description": "Bitte Angaben machen.", "salary_ask": "ja"})
+    # Ohne KI-Befund entscheidet die Wortprüfung.
+    assert _salary_asked({"description": "Bitte mit Gehaltsvorstellung."})
+    assert not _salary_asked({"description": "Aufgaben im Lager."})
+
+    # Die Zelle folgt derselben Regel.
+    page = _page(
+        tmp_path, [_job("a", description="Bitte mit Gehaltsvorstellung.", salary_ask="nein")]
+    )
+    cell = page.table.item(0, COLUMNS.index("G"))
+    assert cell is not None and cell.text() == ""
+    page = _page(tmp_path, [_job("b", description="Aufgaben im Lager.", salary_ask="ja")])
+    cell = page.table.item(0, COLUMNS.index("G"))
+    assert cell is not None and cell.text() == "G"

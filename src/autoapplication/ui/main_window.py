@@ -627,11 +627,20 @@ class MainWindow(QMainWindow):
             # eine der beiden Seiten (ältere Fassung), bleibt es still.
             self._offer_new_brokers(started)
 
+        def work(status: Any = None) -> Any:
+            # Der Lauf meldet seine Stufen, etwa den Adressabgleich.
+            self.pipeline.progress = status
+            try:
+                if full:
+                    return self.pipeline.run_search(full=True)
+                return self.pipeline.run_search()
+            finally:
+                self.pipeline.progress = None
+
         self.run_task(
-            (lambda: self.pipeline.run_search(full=True))
-            if full
-            else self.pipeline.run_search,
+            work,
             done=done,
+            passes_status=True,
             busy=(
                 "Alle gespeicherten Stellen werden geprüft …"
                 if full
@@ -1108,7 +1117,16 @@ class MainWindow(QMainWindow):
             self._daily_running = False
             QMessageBox.warning(self, "Tageslauf", message)
 
-        task = Task(self.pipeline.run_daily, self)
+        def work(status: Any = None) -> Any:
+            # Zwischenmeldungen der Pipeline - etwa der Adressabgleich -
+            # landen in der Statusleiste.
+            self.pipeline.progress = status
+            try:
+                return self.pipeline.run_daily()
+            finally:
+                self.pipeline.progress = None
+
+        task = Task(work, self, passes_status=True)
         self._tasks.add(task)
         task.done.connect(lambda result: (done(result), self._tasks.discard(task)))
         task.failed.connect(lambda message: (failed(message), self._tasks.discard(task)))

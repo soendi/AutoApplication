@@ -5,11 +5,11 @@ Statistik: Median des standardisierten Bruttomonatslohns je Hauptgruppe
 (CH-ISCO-19) und Geschlecht (Tabelle T17) sowie die Altersbänder 40-49 und
 50-64 (Tabelle T9_b). Der Monatslohn enthält 1/12 des 13. Monatslohns.
 
-Nennt die Anzeige einen Monatslohn, gilt dieser mal 13. Sonst dient der
-Median als Grundlage (mal 12, weil der 13. Monatslohn darin schon steckt) -
-zuerst nach Ausbildungsniveau (Tabelle nach Ausbildung und Geschlecht), ohne
-Angabe zur Ausbildung nach Berufsgruppe. Gerundet wird immer auf die nächsten
-10 000 Franken auf.
+Der Betrag kommt nie aus dem Inserat: Zahlen dort sind oft eine PLZ oder eine
+Telefonnummer. Grundlage ist immer der Median (mal 12, weil der 13. Monatslohn
+darin schon steckt) - zuerst nach Ausbildungsniveau (Tabelle nach Ausbildung
+und Geschlecht), ohne Angabe zur Ausbildung nach Berufsgruppe. Gerundet wird
+auf die Schrittweite aus den Einstellungen, ohne Angabe auf 10 000 Franken.
 """
 
 from __future__ import annotations
@@ -195,12 +195,6 @@ _ASK = re.compile(
     r"lohnangabe|salär|salair|entschädigung|vergütung|honorar)",
     re.IGNORECASE,
 )
-# Beträge wie «CHF 5'500», «Fr. 5 500.–» oder «5500 Franken».
-_AMOUNT = re.compile(
-    r"(?:CHF|Fr\.?|SFr\.?)?\s*((?:\d{1,3}(?:['’\s]\d{3})+|\d{4,6}))"
-    r"(?:\.(?:–|-|00))?\s*(?:CHF|Fr\.?|Franken)?",
-    re.IGNORECASE,
-)
 # Berufsgruppen: Stichworte in der Reihenfolge der Hauptgruppen.
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -359,22 +353,6 @@ def salary_mention(text: str | None) -> str:
             return sentence
         return sentence[:397].rsplit(" ", 1)[0] + "…"
     return ""
-
-
-def monthly_from_ad(text: str | None) -> int | None:
-    """Monatslohn aus der Anzeige, wenn sie einen Betrag nennt.
-
-    Nur Beträge zwischen 2 000 und 25 000 gelten als Monatslohn; höhere
-    Zahlen sind Jahreslöhne und werden übergangen.
-    """
-    for match in _AMOUNT.finditer(plain_ad_text(text)):
-        digits = re.sub(r"\D", "", match.group(1))
-        if not digits:
-            continue
-        value = int(digits)
-        if 2_000 <= value <= 25_000:
-            return value
-    return None
 
 
 def occupational_group(*texts: str) -> str:
@@ -649,16 +627,14 @@ def annual_expectation(
 ) -> int | None:
     """Jahreslohn inkl. 13. Monatslohn, aufgerundet - oder ``None``.
 
-    Die Anzeige muss nach dem Lohn fragen. Nennt sie einen Monatslohn, gilt
-    dieser mal 13. Sonst dient der Median als Grundlage; ``canton`` ist der
-    Kanton der Stelle und wählt die Grossregion.
+    Die Anzeige muss nach dem Lohn fragen. Der Betrag kommt nie aus dem
+    Inserat, sondern aus dem Median der BFS-Löhne; eine Zahl im Text kann
+    eine PLZ oder eine Telefonnummer sein. ``canton`` ist der Kanton der
+    Stelle und wählt die Grossregion.
     """
     if not asks_for_salary(description):
         return None
     step = rounding_step(profile)
-    monthly = monthly_from_ad(description)
-    if monthly is not None:
-        return round_up(monthly * 13, step)
     # Ausbildung zählt zuerst; ohne Angabe die Berufsgruppe aus dem Titel.
     level = education_level(profile.get("ausbildung"))
     group = "" if level else occupational_group(title, description)
@@ -740,14 +716,7 @@ def salary_basis(
     if not asks_for_salary(description):
         return ""
     step = rounding_step(profile)
-    monthly = monthly_from_ad(description)
-    if monthly is not None:
-        brutto = monthly * 13
-        return (
-            f"Monatslohn aus der Anzeige CHF {format_chf(monthly)} x 13 = "
-            f"CHF {format_chf(brutto)}, aufgerundet auf "
-            f"CHF {format_chf(round_up(brutto, step))}."
-        )
+    # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
     group = "" if level else occupational_group(title, description)
     age = age_on(profile.get("geburtsdatum"), today)
@@ -786,39 +755,34 @@ def salary_calculation(
     """Aufstellung der Lohnvorstellung: je Zeile eine Angabe mit Wert.
 
     Medianlohn, Aufrundung, Jahreslohn inklusive 13. Monatslohn und der
-    Monatslohn daraus. Leer, wenn die Anzeige nicht nach dem Lohn fragt.
+    Monatslohn daraus. Die Rechnung steht immer zur Verfügung, auch wenn die
+    Anzeige keine Gehaltsvorstellung verlangt.
     """
-    if not asks_for_salary(description):
-        return []
     step = rounding_step(profile)
-    monthly = monthly_from_ad(description)
-    if monthly is not None:
-        median = f"CHF {format_chf(monthly)} im Monat (aus der Anzeige)"
-        brutto = monthly * 13
-    else:
-        level = education_level(profile.get("ausbildung"))
-        group = "" if level else occupational_group(title, description)
-        median_value = _median_monthly(
-            profile,
-            group,
-            age_on(profile.get("geburtsdatum"), today),
-            level,
-            canton,
-        )
-        source = (
-            f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
-            if level
-            else f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
-        )
-        region = region_of(canton)
-        if region:
-            source += f", Region {REGION_LABEL[region]}"
-        median = (
-            f"CHF {format_chf(median_value)} im Monat ({source}, "
-            f"{_GENDER_LABEL[_gender_index(profile)]})"
-        )
-        # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
-        brutto = median_value * 12
+    # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
+    level = education_level(profile.get("ausbildung"))
+    group = "" if level else occupational_group(title, description)
+    median_value = _median_monthly(
+        profile,
+        group,
+        age_on(profile.get("geburtsdatum"), today),
+        level,
+        canton,
+    )
+    source = (
+        f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+        if level
+        else f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+    )
+    region = region_of(canton)
+    if region:
+        source += f", Region {REGION_LABEL[region]}"
+    median = (
+        f"CHF {format_chf(median_value)} im Monat ({source}, "
+        f"{_GENDER_LABEL[_gender_index(profile)]})"
+    )
+    # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
+    brutto = median_value * 12
     rounded = round_up(brutto, step)
     return [
         ("Medianlohn", median),

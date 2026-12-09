@@ -828,3 +828,24 @@ def test_cover_letter_prompt_forbids_an_own_salary(tmp_path) -> None:
     system = calls[0]["messages"][0]["content"]
     assert "Nenne keinen Lohn, kein Gehalt" in system
     assert "setzt das Programm mit der Zahl aus dem Profil selbst ein" in system
+
+
+def test_asks_for_salary_reads_ai_answer(tmp_path) -> None:
+    yes = AiClient(
+        _settings(tmp_path),
+        transport=_portal_transport('{"gehaltsvorstellung": true}'),
+    )
+    assert yes.asks_for_salary("Bitte mit Gehaltsvorstellung.") is True
+    no = AiClient(
+        _settings(tmp_path),
+        transport=_portal_transport('{"gehaltsvorstellung": false}'),
+    )
+    assert no.asks_for_salary("Wir zahlen CHF 6'000 im Monat.") is False
+
+
+def test_asks_for_salary_without_ai_is_open(tmp_path) -> None:
+    client = AiClient(
+        _settings(tmp_path, enabled=False),
+        transport=_portal_transport('{"gehaltsvorstellung": true}'),
+    )
+    assert client.asks_for_salary("Bitte mit Gehaltsvorstellung.") is None

@@ -462,6 +462,20 @@ def _canton_of(job: dict[str, Any]) -> str:
     return canton_code(job.get("canton"), job.get("zip"))
 
 
+def _salary_asked(job: dict[str, Any]) -> bool:
+    """Verlangt die Anzeige eine Gehaltsvorstellung?
+
+    Die KI prüft das je Stelle. Solange ihr Befund fehlt - etwa ohne KI -,
+    entscheidet die Wortprüfung. Ein blosser Lohn im Text gibt kein «G».
+    """
+    verdict = str(job.get("salary_ask") or "").strip().casefold()
+    if verdict == "ja":
+        return True
+    if verdict == "nein":
+        return False
+    return bool(_salary_of(job))
+
+
 def _salary_of(job: dict[str, Any]) -> str:
     """Der Satz zum Gehalt: Beschreibung, Titel, Stichworte, Rohdatensatz."""
     return salary_hint(
@@ -485,7 +499,7 @@ def _sort_value(
     if header == "F":
         return 1 if job.get("has_form") else 0
     if header == "G":
-        return 1 if _salary_of(job) else 0
+        return 1 if _salary_asked(job) else 0
     if header == "Datum":
         # ISO-Datum aus der Ablage sortiert richtig, auch wenn dd.mm. steht.
         return str(job.get("published") or job.get("first_seen") or "")
@@ -1099,7 +1113,7 @@ class JobsPage(QWidget):
             present = bool(job.get("has_form"))
             return present if mode == "with" else not present
         if header == "G":
-            present = bool(_salary_of(job))
+            present = _salary_asked(job)
             return present if mode == "with" else not present
         if header == "Pensum":
             span = workload_range(job.get("workload"))
@@ -1636,9 +1650,10 @@ class JobsPage(QWidget):
             register_label, register_tip = register_detail(job)
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
             salary_tip = _salary_of(job)
+            salary_asked = _salary_asked(job)
             values = {
                 "F": "F" if job.get("has_form") else "",
-                "G": "G" if salary_tip else "",
+                "G": "G" if salary_asked else "",
                 "Datum": format_date(job.get("published") or job.get("first_seen")),
                 "Titel": job.get("title") or "",
                 "Pensum": job.get("workload") or "",
@@ -1672,6 +1687,10 @@ class JobsPage(QWidget):
                 elif header == "G":
                     if salary_tip:
                         item.setToolTip(salary_tip)
+                    elif salary_asked:
+                        item.setToolTip(
+                            "Die Anzeige verlangt eine Gehaltsvorstellung."
+                        )
                 elif header == "Ansprechperson":
                     item.setToolTip(
                         "Ansprechperson aus der Anzeige"
@@ -1909,23 +1928,14 @@ class JobsPage(QWidget):
             text,
             canton=_canton_of(job),
         )
-        if not rows:
-            QMessageBox.information(
-                self,
-                "Gehalt",
-                "Diese Anzeige fragt nicht nach dem Gehalt. Eine "
-                "Lohnvorstellung entsteht nur, wenn im Inserat ein Lohnwort "
-                "steht, etwa «Gehaltsvorstellung».",
-            )
-            return
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
         note = (
             "Grundlage sind die Medianlöhne des BFS (LSE 2022) nach "
             "Ausbildung, Geschlecht, Region und Alter. Der Jahreslohn enthält "
-            "den 13. Monatslohn. Nennt die Anzeige einen Monatslohn, gilt "
-            "dieser mal 13. Die Schrittweite steht unter Einstellungen > "
+            "den 13. Monatslohn. Zahlen aus dem Inserat zählen nicht mit: Sie "
+            "sind oft eine PLZ. Die Schrittweite steht unter Einstellungen > "
             "Persönlich > «Gehalt (aufrunden auf)»."
         )
         SalaryDialog(self, heading, rows, note).exec()

@@ -232,3 +232,25 @@ def test_same_place_forgives_a_typo():
     # «Rapperswi-Jona» ist nur ein fehlendes «l»: derselbe Ort, dieselbe PLZ.
     assert same_place("Rapperswi-Jona", "Rapperswil-Jona")
     assert not same_place("Rapperswil", "Zürich")
+
+
+class _TwoZips(AddressLookup):
+    """Zwei Orte gleichen Namens: Buchs im Aargau und Buchs im Kanton SG."""
+
+    def zips_for_place(self, name: str) -> list[str]:
+        return ["5033", "9470"]
+
+    def place_for_zip(self, code: str) -> str:
+        return {"5033": "Buchs", "9470": "Buchs"}.get(code, "")
+
+    def official_place(self, name: str) -> str:
+        return "Buchs"
+
+
+def test_the_canton_in_brackets_picks_the_postal_code():
+    # Ohne Kanton bleibt die PLZ offen; mit «(Sankt Gallen)» gilt 9470.
+    assert _TwoZips()._zip_for_place("Muster AG", "Buchs") == ""
+    assert _TwoZips()._zip_for_place("Muster AG", "Buchs", "SG") == "9470"
+
+    done = _TwoZips().complete(city="Buchs (Sankt Gallen)")
+    assert (done.zip, done.city) == ("9470", "Buchs")

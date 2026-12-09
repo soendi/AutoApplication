@@ -1,3 +1,31 @@
+## AutoApplication 1.2.10
+
+### Neu
+
+- **Statuszeile zeigt den Adressabgleich.** Nach dem Tageslauf und nach jeder
+  Suche meldet die Statuszeile die Stufen: «Adressen und Kontakte der Stellen
+  werden geprüft …», dann den Fortschritt, am Ende die Zahl der
+  nachgezogenen Stellen. Dasselbe gilt für «Alle Adressen vervollständigen».
+- **Spalte «G» folgt der KI.** Ein «G» erscheint nur noch, wenn die Anzeige
+  ausdrücklich eine Gehaltsvorstellung verlangt. Das prüft die KI je Stelle
+  einmal; der Befund liegt bei der Stelle. Nennt die Anzeige nur einen Lohn,
+  entsteht kein «G». Ohne KI entscheidet weiter die Wortprüfung.
+- **«Gehalt …» rechnet immer.** Das Fenster öffnet auch bei Stellen, die keine
+  Gehaltsvorstellung verlangen.
+
+### Behoben
+
+- **Der Lohn kam aus der Anzeige und verwechselte die PLZ mit dem Lohn.** Aus
+  «9436 Balgach» wurde ein Jahreslohn von CHF 130'000, weil «9436» als
+  Monatslohn galt. Zahlen aus dem Inserat zählen nicht mehr mit; der Betrag
+  kommt immer aus den BFS-Medianen nach Ausbildung, Geschlecht, Region und
+  Alter.
+- **«Buchs (Sankt Gallen)» blieb ohne PLZ und ohne Kanton.** Der Kanton in der
+  Klammer galt nicht als Kanton, darum blieb der Ort «Buchs (Sankt Gallen)»,
+  und die PLZ-Suche fand nichts. «(Sankt Gallen)», «(St. Gallen)» und «(SG)»
+  fallen jetzt aus dem Ortsnamen weg und wählen die richtige PLZ – «Buchs
+  9470 SG» statt eines leeren Feldes.
+
 ## AutoApplication 1.2.9
 
 ### Neu

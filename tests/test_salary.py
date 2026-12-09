@@ -20,7 +20,6 @@ from autoapplication.core.salary import (
     education_level,
     format_chf,
     mentions_salary,
-    monthly_from_ad,
     raw_text,
     region_of,
     salary_hint,
@@ -41,15 +40,19 @@ def test_asks_for_salary() -> None:
     assert not asks_for_salary("Disposition, Transport und Zoll.")
 
 
-def test_monthly_wage_of_the_ad_counts_thirteen_times() -> None:
-    text = "Wir zahlen CHF 5'500.– pro Monat. Gehaltsvorstellung erwünscht."
-    assert monthly_from_ad(text) == 5500
-    assert annual_expectation({"geschlecht": "m"}, "Verkäufer", text) == 80_000
-
-
-def test_yearly_amounts_in_the_ad_are_not_monthly() -> None:
-    text = "Jahreslohn CHF 85'000. Gehaltsvorstellung erwünscht."
-    assert monthly_from_ad(text) is None
+def test_numbers_in_the_ad_never_become_the_wage() -> None:
+    # «9436» ist die PLZ von Balgach, kein Lohn. Der Betrag kommt aus dem Median.
+    plain = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    with_zip = "Arbeitsort 9436 Balgach. Bitte mit Gehaltsvorstellung."
+    profile = {"geschlecht": "m", "ausbildung": "efz"}
+    assert annual_expectation(profile, "Filialleiter", with_zip, canton="SG") == (
+        annual_expectation(profile, "Filialleiter", plain, canton="SG")
+    )
+    # Auch ein genannter Lohn in der Anzeige zählt nicht mit.
+    offered = "Wir zahlen CHF 5'500.– pro Monat. Gehaltsvorstellung erwünscht."
+    assert annual_expectation(profile, "Filialleiter", offered, canton="SG") == (
+        annual_expectation(profile, "Filialleiter", plain, canton="SG")
+    )
 
 
 def test_median_of_the_occupation_gives_the_expectation() -> None:
@@ -399,20 +402,31 @@ def test_salary_calculation_lists_the_four_lines() -> None:
     assert _chf(rows[3][1]) == round(annual / 13)
 
 
-def test_salary_calculation_takes_a_monthly_wage_from_the_ad() -> None:
-    rows = salary_calculation(
-        {"gehalt_rundung": "1000"},
-        "Verkäufer",
-        "Wir zahlen CHF 6'500.– pro Monat. Gehaltsvorstellung erwünscht.",
+def test_salary_calculation_ignores_numbers_in_the_ad() -> None:
+    profile = {"geschlecht": "m", "ausbildung": "efz", "gehalt_rundung": "1000"}
+    with_zip = salary_calculation(
+        profile, "Filialleiter", "Arbeitsort 9436 Balgach. Gehaltsvorstellung.", canton="SG"
     )
-    assert rows[0][1] == "CHF 6'500 im Monat (aus der Anzeige)"
-    # 6 500 x 13 = 84 500, aufgerundet auf 85 000.
-    assert rows[2][1] == "CHF 85'000"
-    assert rows[3][1] == "CHF 6'538"
+    plain = salary_calculation(
+        profile, "Filialleiter", "Bitte mit Gehaltsvorstellung.", canton="SG"
+    )
+    assert with_zip == plain
+    # Die erste Zeile nennt den Median, nie einen Betrag aus der Anzeige.
+    assert with_zip[0][0] == "Medianlohn"
+    assert "aus der Anzeige" not in with_zip[0][1]
+    # Kein Lohn von 9'436 Franken.
+    assert _chf(with_zip[2][1]) != 9436
 
 
-def test_salary_calculation_is_empty_without_a_salary_question() -> None:
-    assert salary_calculation({}, "Techniker", "Nur Aufgaben und ein Team.") == []
+def test_salary_calculation_works_without_a_salary_question() -> None:
+    # «Gehalt …» rechnet immer, auch wenn die Anzeige nichts verlangt.
+    rows = salary_calculation({}, "Techniker", "Nur Aufgaben und ein Team.")
+    assert [label for label, _ in rows] == [
+        "Medianlohn",
+        "Aufrundung",
+        "Jahreslohn inkl. 13. Monatslohn",
+        "Monatslohn (Jahreslohn : 13)",
+    ]
 
 
 def test_the_rounding_step_comes_from_the_settings() -> None:

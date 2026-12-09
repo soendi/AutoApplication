@@ -3256,3 +3256,80 @@ def test_a_new_search_corrects_a_stored_canton_from_the_zip(tmp_path) -> None:
     store.upsert_job(old, now="2026-11-01T08:00:00+00:00")
     pipeline.run_search()
     assert store.get_job(UNRELATED.id)["canton"] == "SG"
+
+
+class SalaryAI(FakeAI):
+    """KI, die die Gehaltsfrage an einem Wort erkennt."""
+
+    def asks_for_salary(self, text: str) -> bool:
+        return "gehaltsvorstellung" in text.casefold()
+
+
+def test_the_ai_verdict_on_the_salary_question_is_stored(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[], ai=SalaryAI())
+    yes = Job(
+        id="ostjob:ja",
+        source="ostjob",
+        source_id="ja",
+        title="Filialleiter",
+        company="Muster AG",
+        description="Bitte mit Gehaltsvorstellung.",
+        published="2026-11-01",
+    )
+    no = Job(
+        id="ostjob:nein",
+        source="ostjob",
+        source_id="nein",
+        title="Lagerist",
+        company="Muster AG",
+        description="Wir zahlen CHF 6'000 im Monat.",
+        published="2026-11-01",
+    )
+    store.upsert_job(yes, now="2026-11-01T08:00:00+00:00")
+    store.upsert_job(no, now="2026-11-01T08:00:00+00:00")
+
+    pipeline._note_salary_ask(yes)
+    pipeline._note_salary_ask(no)
+
+    assert store.get_job("ostjob:ja")["salary_ask"] == "ja"
+    assert store.get_job("ostjob:nein")["salary_ask"] == "nein"
+
+
+def test_the_summary_names_the_corrected_rows(tmp_path) -> None:
+    summary = RunSummary(found=4, new=1, corrected=2)
+    assert "2 Angaben nachgezogen" in summary.as_text()
+
+
+def test_the_address_step_reports_to_the_status_line(tmp_path) -> None:
+    page = "Muster Logistik AG, Bahnhofstrasse 12, 9436 Balgach"
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[UNRELATED], page_fetcher=lambda url: page
+    )
+    old = Job(
+        id="ostjob:alt3",
+        source="ostjob",
+        source_id="alt3",
+        title="Alt",
+        company="Muster Logistik AG",
+        city="Balgach",
+        published="2026-11-01",
+        raw={"company": {"homepage": "https://muster-logistik.ch"}},
+    )
+    store.upsert_job(old, now="2026-11-01T08:00:00+00:00")
+    messages: list[str] = []
+    pipeline.progress = messages.append
+
+    summary = pipeline.run_search()
+
+    assert any("Adressen und Kontakte" in message for message in messages)
+    assert "nachgezogen" in summary.as_text()
+
+
+def test_the_manual_run_reports_the_address_correction(tmp_path) -> None:
+    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[])
+    messages: list[str] = []
+    pipeline.progress = messages.append
+
+    pipeline.complete_all_addresses()
+
+    assert any("Adressen" in message for message in messages)

@@ -494,3 +494,30 @@ def test_context_menu_offers_the_salary_calculation(app, tmp_path) -> None:
     assert salary.isEnabled()
     # Der Mauszeiger nennt, was das Fenster zeigt.
     assert "Medianlohn" in salary.toolTip()
+
+
+def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> None:
+    from autoapplication.ui import jobs as jobs_module
+
+    seen: dict = {}
+
+    class _Dialog:
+        def __init__(self, parent, heading, rows, note="") -> None:
+            seen["heading"] = heading
+            seen["rows"] = rows
+            seen["note"] = note
+
+        def exec(self) -> None:
+            seen["shown"] = True
+
+    monkeypatch.setattr(jobs_module, "SalaryDialog", _Dialog)
+    job = _job("ohne", "passend")
+    job.update({"title": "Techniker", "company": "Muster AG", "description": "Nur Aufgaben."})
+    page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
+
+    # Auch ohne Gehaltsfrage rechnet das Fenster die Aufstellung.
+    page.show_salary(job)
+
+    assert seen["shown"]
+    assert len(seen["rows"]) == 4
+    assert "Techniker" in seen["heading"]

@@ -38,6 +38,9 @@ class Job:
     has_form: bool = False
     # Wurde die Bewerbungsseite schon auf ein Formular geprueft?
     form_checked: bool = False
+    # Verlangt die Anzeige eine Gehaltsvorstellung? «ja», «nein» oder leer,
+    # solange die KI den Text nicht geprüft hat.
+    salary_ask: str = ""
     raw: dict[str, Any] = field(default_factory=dict)
 
     # ------------------------------------------------------------------
@@ -109,6 +112,7 @@ class Job:
             "distance_km": self.distance_km,
             "has_form": int(self.has_form),
             "form_checked": int(self.form_checked),
+            "salary_ask": self.salary_ask,
             "raw": json.dumps(self.raw, ensure_ascii=False),
         }
 
@@ -146,5 +150,6 @@ class Job:
             home_office=bool((raw or {}).get("homeOffice")),
             has_form=bool(row.get("has_form")),
             form_checked=bool(row.get("form_checked")),
+            salary_ask=str(row.get("salary_ask") or ""),
             raw=raw,
         )

@@ -12,6 +12,7 @@ from autoapplication.core.ostjob import (
     PlaceOption,
     SearchQuery,
     build_url,
+    bracket_canton,
     clean_place,
     clean_zip,
     distance_limit_km,
@@ -363,3 +364,16 @@ def test_vacancy_in_a_region_has_no_city() -> None:
     item["workplaceCity"] = "Region St. Gallen"
     job = parse_vacancy(item)
     assert job.city == ""
+
+
+def test_canton_in_brackets_is_not_part_of_the_place() -> None:
+    # «Buchs (Sankt Gallen)» nennt den Kanton in der Klammer.
+    assert clean_place("Buchs (Sankt Gallen)") == "Buchs"
+    assert clean_place("Buchs (St. Gallen)") == "Buchs"
+    assert clean_place("Buchs (SG)") == "Buchs"
+    assert clean_place("Balgach (AR)") == "Balgach"
+    # Eine andere Klammer bleibt stehen.
+    assert clean_place("Buchs (Dorf)") == "Buchs (Dorf)"
+    assert bracket_canton("Buchs (Sankt Gallen)") == "SG"
+    assert bracket_canton("Buchs (SG)") == "SG"
+    assert bracket_canton("Buchs") == ""
