@@ -8,6 +8,7 @@ from typing import Any
 
 from PySide6.QtCore import (
     QEvent,
+    QItemSelectionModel,
     QPoint,
     QPointF,
     QRect,
@@ -15,7 +16,15 @@ from PySide6.QtCore import (
     QTimer,
     Signal,
 )
-from PySide6.QtGui import QActionGroup, QBrush, QColor, QPainter, QPen, QPolygonF
+from PySide6.QtGui import (
+    QActionGroup,
+    QBrush,
+    QColor,
+    QFont,
+    QPainter,
+    QPen,
+    QPolygonF,
+)
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QApplication,
@@ -868,7 +877,8 @@ class JobsPage(QWidget):
         )
         self.table.setEditTriggers(QAbstractItemView.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectRows)
-        self.table.setSelectionMode(QAbstractItemView.SingleSelection)
+        # Ctrl-Klick waehlt mehrere Zeilen; sie wirken wie angehakte Zeilen.
+        self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.verticalHeader().setVisible(False)
         self._rows: list[dict[str, Any]] = []
         self._filling = False
@@ -894,8 +904,9 @@ class JobsPage(QWidget):
         self._view_timer.timeout.connect(self._save_view_state)
         self._restore_view_state()
         self.table.setToolTip(
-            "Rechtsklick auf eine Zeile: Angaben der Stelle neu aus dem "
-            "Internet holen."
+            "Rechtsklick auf eine Zeile: Stelle öffnen, E-Mail vorbereiten, "
+            "Gehalt, Route, Jobvermittler, Ignorieren. Ctrl-Klick wählt mehrere "
+            "Zeilen; sie gelten wie angehakt."
         )
         self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
         self.table.customContextMenuRequested.connect(self.show_context_menu)
@@ -917,6 +928,13 @@ class JobsPage(QWidget):
             "Mailkonto."
         )
         self.auto_apply_button.clicked.connect(self.auto_apply)
+        # Rechtsklick: die globale Automatik ein- oder ausschalten.
+        self.auto_apply_button.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.auto_apply_button.customContextMenuRequested.connect(
+            self._auto_apply_menu
+        )
         self.open_button = QPushButton("Stelle öffnen")
         self.open_button.clicked.connect(self.open_job)
         self.ignore_button = QPushButton("Ignorieren")
@@ -1853,23 +1871,36 @@ class JobsPage(QWidget):
                 checked.append(self._rows[row])
         return checked
 
+    def _selected_jobs(self) -> list[dict[str, Any]]:
+        """Die mit Ctrl-Klick gewaehlten Zeilen, in der Reihenfolge der Tabelle."""
+        rows = sorted(
+            {index.row() for index in self.table.selectionModel().selectedRows()}
+        )
+        if not rows:
+            job = self._selected()
+            return [job] if job is not None else []
+        return [self._rows[row] for row in rows if 0 <= row < len(self._rows)]
+
+    def _targets(self) -> list[dict[str, Any]]:
+        """Angehakte Stellen; ohne Haekchen die gewaehlten Zeilen."""
+        return self._checked_jobs() or self._selected_jobs()
+
     def _item_changed(self, _item: QTableWidgetItem) -> None:
         if not self._filling:
             self._update_buttons()
 
     def _update_buttons(self) -> None:
         job = self._selected()
-        checked = bool(self._checked_jobs())
         exists = (
             job is not None
             and self.window.store.application_by_job(str(job.get("id")))
         )
         self.prepare_button.setEnabled(job is not None and not exists)
         self.open_button.setEnabled(bool(job and job.get("url")))
-        self.broker_button.setEnabled(job is not None or checked)
+        targets = self._targets()
+        self.broker_button.setEnabled(bool(targets))
         # Der Knopf heisst «Nicht mehr ignorieren», sobald die Auswahl nur aus
         # ignorierten Stellen besteht - dann nimmt er die Ignoranz zurueck.
-        targets = self._checked_jobs() or ([job] if job is not None else [])
         all_ignored = bool(targets) and all(
             is_ignored(str(item.get("status") or "")) for item in targets
         )
@@ -1886,36 +1917,76 @@ class JobsPage(QWidget):
 
     # ------------------------------------------------------------------
     def show_context_menu(self, position: Any) -> None:
-        """Rechtsklick auf eine Zeile: Route, Angaben neu holen, Ignoranz."""
+        """Rechtsklick auf eine Zeile: die Aktionen der Stelle."""
         index = self.table.indexAt(position)
-        if not index.isValid():
+        if not index.isValid() or not 0 <= index.row() < len(self._rows):
             return
-        self.table.setCurrentCell(index.row(), 2)
-        job = self._selected()
-        if job is None:
-            return
-        menu, fetch, undo, route, salary = self.context_menu(job)
+        # Eine Zeile aus der Auswahl bleibt gewaehlt; ein Klick daneben waehlt
+        # nur diese Zeile. So gilt «Als Jobvermittler eintragen» fuer alle
+        # gewaehlten Zeilen, aber nie fuer eine alte Auswahl.
+        selected_rows = {
+            item.row() for item in self.table.selectionModel().selectedRows()
+        }
+        if index.row() in selected_rows:
+            self.table.selectionModel().setCurrentIndex(
+                index, QItemSelectionModel.SelectionFlag.NoUpdate
+            )
+        else:
+            self.table.setCurrentCell(index.row(), 2)
+        job = self._rows[index.row()]
+        menu, actions = self.context_menu(job)
         chosen = menu.exec(self.table.viewport().mapToGlobal(position))
-        if chosen is salary:
+        if chosen is None:
+            return
+        if chosen is actions["open"]:
+            self.open_job()
+        elif chosen is actions["prepare"]:
+            self.prepare()
+        elif chosen is actions["salary"]:
             self.show_salary(job)
-        elif chosen is fetch:
-            self.window.refresh_job(str(job.get("id") or ""))
-        elif undo is not None and chosen is undo:
-            self.unignore([job])
-        elif route is not None and chosen is route:
+        elif chosen is actions["route"]:
             self.show_route(job)
+        elif chosen is actions["broker"]:
+            self.mark_broker()
+        elif chosen is actions["ignore"]:
+            targets = self._targets()
+            if all(is_ignored(str(item.get("status") or "")) for item in targets):
+                self.unignore(targets)
+            else:
+                self.ignore()
+        elif chosen is actions["fetch"]:
+            self.window.refresh_job(str(job.get("id") or ""))
 
-    def context_menu(
-        self, job: dict[str, Any]
-    ) -> tuple[QMenu, Any, Any, Any, Any]:
-        """Menue einer Zeile: Gehalt, Route, neu holen, Ignoranz zuruecknehmen."""
+    def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, dict[str, Any]]:
+        """Menue einer Zeile; Rueckgabe: Menue und die Aktionen."""
         menu = QMenu(self)
+        actions: dict[str, Any] = {}
+        # Die Hauptaktion steht oben und fett.
+        open_action = menu.addAction("Stelle öffnen")
+        font = QFont(open_action.font())
+        font.setBold(True)
+        open_action.setFont(font)
+        open_action.setToolTip(
+            "Die Anzeige im Browser öffnen und nachsehen, ob sie noch "
+            "existiert."
+        )
+        open_action.setEnabled(bool(job.get("url")))
+        actions["open"] = open_action
+        prepare = menu.addAction("E-Mail vorbereiten")
+        prepare.setToolTip(
+            "Anschreiben und Mail als Entwurf im Mailkonto anlegen."
+        )
+        prepare.setEnabled(
+            not self.window.store.application_by_job(str(job.get("id") or ""))
+        )
+        actions["prepare"] = prepare
         salary = menu.addAction("Gehalt …")
         salary.setToolTip(
             "Zeigt in einem eigenen Fenster, wie die Lohnvorstellung "
             "berechnet ist: Medianlohn, Aufrundung, Jahreslohn und "
             "Monatslohn."
         )
+        actions["salary"] = salary
         route = menu.addAction("Route anzeigen …")
         route.setToolTip(
             "Google Maps mit der Route von Ihrer Adresse zur Adresse der "
@@ -1924,6 +1995,28 @@ class JobsPage(QWidget):
         if not route_url(self.window.settings.profile(), job):
             # Ohne Adresse der Stelle gibt es keine Route.
             route.setEnabled(False)
+        actions["route"] = route
+        menu.addSeparator()
+        broker = menu.addAction("Als Jobvermittler eintragen")
+        broker.setToolTip(
+            "Firma der gewählten - oder aller angehakten - Zeilen in die "
+            "Liste der Jobvermittler aufnehmen. Doppelte Einträge werden "
+            "übersprungen."
+        )
+        actions["broker"] = broker
+        # «Nicht mehr ignorieren» gehoert nur zu einer ignorierten Stelle.
+        ignored = is_ignored(str(job.get("status") or ""))
+        ignore = menu.addAction(
+            "Nicht mehr ignorieren" if ignored else "Ignorieren"
+        )
+        ignore.setToolTip(
+            "Die Stelle wieder als offen führen. Ihr Status wird neu "
+            "bestimmt (passend oder nicht passend); eine vorhandene "
+            "Bewerbung bleibt «beworben»."
+            if ignored
+            else "Die gewählten - oder alle angehakten - Stellen ausblenden."
+        )
+        actions["ignore"] = ignore
         menu.addSeparator()
         fetch = menu.addAction("Daten neu aus dem Internet holen")
         fetch.setToolTip(
@@ -1931,17 +2024,8 @@ class JobsPage(QWidget):
             "Angaben - Titel, Firma, Ort, Adresse, Pensum, Beschreibung, "
             "Kontakt - durch die neuen ersetzen."
         )
-        # «Nicht mehr ignorieren» gehoert nur zu einer ignorierten Stelle.
-        undo = None
-        if is_ignored(str(job.get("status") or "")):
-            menu.addSeparator()
-            undo = menu.addAction("Nicht mehr ignorieren")
-            undo.setToolTip(
-                "Die Stelle wieder als offen führen. Ihr Status wird neu "
-                "bestimmt (passend oder nicht passend); eine vorhandene "
-                "Bewerbung bleibt «beworben»."
-            )
-        return menu, fetch, undo, route, salary
+        actions["fetch"] = fetch
+        return menu, actions
 
     def show_salary(self, job: dict[str, Any]) -> None:
         """Was Sie für eine Stelle fordern können - mit beiden Ausbildungen.
@@ -2045,6 +2129,56 @@ class JobsPage(QWidget):
             busy=f"AutoBewerbung: {len(job_ids)} Entwurf/Entwürfe werden angelegt …",
         )
 
+    def auto_prepare_enabled(self) -> bool:
+        """Ist die AutoBewerbung global eingeschaltet?"""
+        return self.window.settings.flag("automation.auto_prepare", False)
+
+    def _auto_apply_menu(self, position: QPoint) -> None:
+        """Rechtsklick auf «AutoBewerbung»: global ein- oder ausschalten."""
+        menu = self.auto_menu()
+        chosen = menu.exec(self.auto_apply_button.mapToGlobal(position))
+        if chosen is None:
+            return
+        self.set_auto_prepare(not self.auto_prepare_enabled())
+
+    def auto_menu(self) -> QMenu:
+        """Menue des Knopfes; der Haken zeigt den Stand der Einstellungen."""
+        enabled = self.auto_prepare_enabled()
+        menu = QMenu(self)
+        action = menu.addAction(
+            "AutoBewerbung global ausschalten"
+            if enabled
+            else "AutoBewerbung global einschalten"
+        )
+        action.setCheckable(True)
+        action.setChecked(enabled)
+        action.setToolTip(
+            "Schaltet die Einstellung «Bewerbungen automatisch vorbereiten» "
+            "um. Der Haken zeigt den Stand."
+        )
+        self.auto_action = action
+        return menu
+
+    def set_auto_prepare(self, enabled: bool) -> None:
+        """Die globale Automatik einschalten oder ausschalten."""
+        page = getattr(self.window, "settings_page", None)
+        if page is not None:
+            # Die Seite kennt die Rueckfrage vor dem Einschalten.
+            enabled = page.set_auto_prepare(enabled)
+        else:
+            self.window.settings.set("automation.auto_prepare", enabled)
+            try:
+                self.window.settings.save()
+            except OSError:
+                pass
+            self.window.reload_settings()
+        self.window.statusBar().showMessage(
+            "AutoBewerbung global eingeschaltet."
+            if enabled
+            else "AutoBewerbung global ausgeschaltet.",
+            6000,
+        )
+
     def open_job(self) -> None:
         job = self._selected()
         if job is None:
@@ -2111,13 +2245,10 @@ class JobsPage(QWidget):
         return menu
 
     def mark_broker(self) -> None:
-        """Firmen der markierten oder angehakten Stellen als Vermittler merken."""
-        jobs = self._checked_jobs()
+        """Firmen der gewaehlten oder angehakten Stellen als Vermittler merken."""
+        jobs = self._targets()
         if not jobs:
-            job = self._selected()
-            if job is None:
-                return
-            jobs = [job]
+            return
         self._add_brokers([str(job.get("company") or "") for job in jobs])
 
     def _add_brokers(self, new_names: list[str]) -> tuple[list[str], int]:
@@ -2193,13 +2324,10 @@ class JobsPage(QWidget):
         return len(added)
 
     def toggle_ignore(self) -> None:
-        """Ignorieren - oder die Ignoranz einer markierten Stelle zuruecknehmen."""
-        jobs = self._checked_jobs()
+        """Ignorieren - oder die Ignoranz gewaehlter Stellen zuruecknehmen."""
+        jobs = self._targets()
         if not jobs:
-            job = self._selected()
-            if job is None:
-                return
-            jobs = [job]
+            return
         if all(is_ignored(str(job.get("status") or "")) for job in jobs):
             self.unignore(jobs)
         else:
@@ -2213,13 +2341,10 @@ class JobsPage(QWidget):
         self.window.unignore_jobs(ids)
 
     def ignore(self) -> None:
-        # Angehakte Stellen zuerst; ohne Haekchen gilt die ausgewaehlte Zeile.
-        jobs = self._checked_jobs()
+        # Angehakte Stellen zuerst; ohne Haekchen gelten die gewaehlten Zeilen.
+        jobs = self._targets()
         if not jobs:
-            job = self._selected()
-            if job is None:
-                return
-            jobs = [job]
+            return
         if len(jobs) == 1:
             question = (
                 f"„{jobs[0].get('title')}“ ausblenden? Es wird keine Bewerbung "

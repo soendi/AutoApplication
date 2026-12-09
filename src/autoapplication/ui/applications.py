@@ -40,7 +40,7 @@ from ..core.pipeline import due_label, follow_up_due, reply_summary
 from ..core.text import format_date, format_datetime, now_iso
 from .dialogs import NextStepsDialog
 from .flow_layout import FlowLayout
-from .theme import APPLICATION_COLOR_NAMES, APPLICATION_COLORS
+from .theme import APPLICATION_COLOR_NAMES, application_colors
 
 log = logging.getLogger(__name__)
 
@@ -300,7 +300,8 @@ class ApplicationSection(QWidget):
                 format_datetime(application.get("sent_at")),
                 due,
             )
-            tint = QColor(APPLICATION_COLORS[status]) if status in APPLICATION_COLORS else None
+            colours = application_colors()
+            tint = QColor(colours[status]) if status in colours else None
             for column, value in enumerate(values, start=MAIL_COLUMN + 1):
                 item = QTableWidgetItem(str(value))
                 if tint is not None:

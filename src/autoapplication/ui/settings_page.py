@@ -9,6 +9,7 @@ from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QCheckBox,
     QComboBox,
     QDialog,
@@ -55,9 +56,20 @@ from ..core.geocode import (
 from ..core.imap_mail import GmailImapClient
 from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.readiness import CAPABILITIES
-from ..core.text import parse_date, werdegang_rows, werdegang_text
+from ..core.text import (
+    ausbildung_text,
+    parse_date,
+    station_key,
+    werdegang_rows,
+    werdegang_text,
+)
 from .dialogs import DeviceLoginDialog, PlaceChoiceDialog, PostalCodeChoiceDialog
+from .theme import DEFAULT_THEME, apply_theme, normalised_theme
 from .workers import Task
+
+# Spalten der Werdegang-Tabelle mit einem Kaestchen.
+STATION_AUSBILDUNG = 5
+STATION_ABGESCHLOSSEN = 6
 
 MAIL_PROVIDERS = (
     ("Outlook (Microsoft Graph)", "outlook"),
@@ -151,11 +163,35 @@ class SettingsPage(QWidget):
         self.tabs = QTabWidget()
         outer.addWidget(self.tabs, 1)
         personal = self._tab("Persönliches")
+        view_tab = self._tab("Ansicht")
         ostjob = self._tab("Jobbörsen")
         mail_tab = self._tab("E-Mail und Anhänge (Unterlagen)")
         # «&&» zeigt einen einzelnen «&» an; sonst deutet Qt ihn als Tastenkürzel.
         automation_tab = self._tab("KI && Automatisierung")
         database_tab = self._tab("Datenbank")
+
+        # ------------------------------------------------------------------
+        # Ansicht: Farbschema der ganzen Anwendung.
+        view = QGroupBox("Farbschema")
+        view_form = QFormLayout(view)
+        self.theme = QComboBox()
+        self.theme.addItem("Dunkel", "dark")
+        self.theme.addItem("Hell", "light")
+        self.theme.setToolTip(
+            "Farbschema der ganzen Anwendung. Die Auswahl gilt sofort und "
+            "beim nächsten Start wieder."
+        )
+        self.theme.currentIndexChanged.connect(self._theme_changed)
+        view_form.addRow("Farbschema", self.theme)
+        theme_hint = QLabel(
+            "«Dunkel» ist das bisherige Farbschema. «Hell» zeigt helle "
+            "Flächen mit dunkler Schrift."
+        )
+        theme_hint.setObjectName("Hint")
+        theme_hint.setWordWrap(True)
+        view_form.addRow("", theme_hint)
+        view_tab.addWidget(view)
+        view_tab.addStretch(1)
 
         # ------------------------------------------------------------------
         person = QGroupBox("Person")
@@ -199,11 +235,8 @@ class SettingsPage(QWidget):
         )
         self.verfuegbar = QLineEdit()
         self.verfuegbar.setPlaceholderText("z. B. sofort oder ab 1. März")
-        # Für den Bewerbungsreife-Check: Ausbildung und Ausweise.
-        self.ausbildung = QLineEdit()
-        self.ausbildung.setPlaceholderText(
-            "z. B. Speditionskaufmann EFZ, Kaufmännische Lehre"
-        )
+        # Für den Bewerbungsreife-Check: Ausweise. Die Ausbildung entsteht aus
+        # den Häkchen im Werdegang.
         # Schrittweite der Lohnvorstellung: Der Jahreslohn wird auf diesen
         # Betrag aufgerundet, statt immer auf 10 000 Franken.
         self.gehalt_rundung = QLineEdit()
@@ -251,11 +284,20 @@ class SettingsPage(QWidget):
         self.add_language_button.clicked.connect(self._add_language_row)
         self.remove_language_button = QPushButton("Zeile löschen")
         self.remove_language_button.clicked.connect(self._remove_language_row)
-        # Der Werdegang ist eine Tabelle: Zeitraum, Firma, Jobbezeichnung und
-        # Kernaufgaben je Zeile. Eine Zeile ohne «Bis» ist die aktuelle Stelle.
-        self.werdegang = QTableWidget(0, 5)
+        # Der Werdegang ist eine Tabelle: Zeitraum, Firma, Jobbezeichnung,
+        # Kernaufgaben und zwei Kaestchen je Zeile. Eine Zeile ohne «Bis» ist
+        # die aktuelle Stelle.
+        self.werdegang = QTableWidget(0, 7)
         self.werdegang.setHorizontalHeaderLabels(
-            ["Von", "Bis", "Firma", "Jobbezeichnung", "Kernaufgaben"]
+            [
+                "Von",
+                "Bis",
+                "Firma",
+                "Jobbezeichnung",
+                "Kernaufgaben",
+                "Ausbildung",
+                "Abgeschlossen",
+            ]
         )
         self.werdegang.verticalHeader().setVisible(False)
         for column, tip in enumerate(
@@ -265,17 +307,27 @@ class SettingsPage(QWidget):
                 "Arbeitgeber, z. B. Muster AG",
                 "Funktion, z. B. Techniker",
                 "Was Sie dort gemacht haben, mit Komma getrennt",
+                "Anhaken, wenn diese Station eine Ausbildung war. Ihre "
+                "Jobbezeichnung fliesst dann in das Feld «Ausbildung». "
+                "Ausbildung",
+                "Anhaken, wenn die Ausbildung abgeschlossen ist. Ist das "
+                "Kaestchen leer, steht «(nicht abgeschlossen)» beim Eintrag."
+                " Abgeschlossen",
             )
         ):
             item = self.werdegang.horizontalHeaderItem(column)
             if item is not None:
-                item.setToolTip(tip)
+                item.setToolTip(tip.strip())
         self.werdegang.setSelectionBehavior(
             QAbstractItemView.SelectionBehavior.SelectRows
         )
         self.werdegang.setMinimumHeight(160)
+        # Ein Kaestchen setzt «Ausbildung» mit: «Abgeschlossen» gilt nur fuer
+        # eine Ausbildung.
+        self._station_guard = False
+        self.werdegang.itemChanged.connect(self._station_changed)
         header = self.werdegang.horizontalHeader()
-        for column in (0, 1):
+        for column in (0, 1, STATION_AUSBILDUNG, STATION_ABGESCHLOSSEN):
             header.setSectionResizeMode(
                 column, QHeaderView.ResizeMode.ResizeToContents
             )
@@ -302,7 +354,6 @@ class SettingsPage(QWidget):
             self.email,
             self.geburtstag,
             self.verfuegbar,
-            self.ausbildung,
             self.gehalt_rundung,
         ):
             field.setFixedHeight(line_height)
@@ -342,7 +393,6 @@ class SettingsPage(QWidget):
             ("Geschlecht", self.gender, None),
             ("Geburtsdatum", self.geburtstag, None),
             ("Verfügbar", self.verfuegbar, None),
-            ("Ausbildung", self.ausbildung, None),
             ("Gehalt (aufrunden auf)", self.gehalt_rundung, None),
             ("Interessen (Stichworte)", self.interessen, self.interessen_button),
             ("Fähigkeiten (Stichworte)", self.faehigkeiten, self.faehigkeiten_button),
@@ -446,7 +496,12 @@ class SettingsPage(QWidget):
             "Beispiel: Von 03/2023, Bis 06/2023, Firma Restaurant Leckerei, "
             "Jobbezeichnung Küchenchef, Kernaufgaben Küche, Menüplanung, "
             "Einkauf. Datum als MM/YYYY oder JJJJ; ohne «Bis» gilt die Station "
-            "als aktuelle Stelle."
+            "als aktuelle Stelle.\n"
+            "Die zwei letzten Spalten sind Kästchen: «Ausbildung» markiert "
+            "eine Lehr- oder Studienstation, «Abgeschlossen» sagt, ob sie "
+            "fertig ist. Die Jobbezeichnung der markierten Stationen ist Ihre "
+            "Ausbildung; eine offene Ausbildung erhält den Zusatz "
+            "«(nicht abgeschlossen)»."
         )
         station_examples.setObjectName("Hint")
         station_examples.setWordWrap(True)
@@ -1132,16 +1187,57 @@ class SettingsPage(QWidget):
     def _add_station_row(
         self,
         values: tuple[str, str, str, str, str] | None = None,
+        ausbildung: bool = False,
+        abgeschlossen: bool = False,
     ) -> None:
         """Eine Zeile fuer eine Station anhaengen; ohne Werte leer zum Fuellen."""
         row = self.werdegang.rowCount()
+        self._station_guard = True
         self.werdegang.insertRow(row)
         for column, value in enumerate(values or ("", "", "", "", "")):
             self.werdegang.setItem(
                 row, column, QTableWidgetItem(str(value or ""))
             )
+        # Ohne «Ausbildung» gibt es kein «Abgeschlossen».
+        self.werdegang.setItem(row, STATION_AUSBILDUNG, self._station_box(ausbildung))
+        self.werdegang.setItem(
+            row,
+            STATION_ABGESCHLOSSEN,
+            self._station_box(ausbildung and abgeschlossen),
+        )
+        self._station_guard = False
         if values is None:
             self.werdegang.setCurrentCell(row, 0)
+
+    def _station_box(self, checked: bool) -> QTableWidgetItem:
+        """Kaestchen der Spalten «Ausbildung» und «Abgeschlossen»."""
+        item = QTableWidgetItem("")
+        item.setFlags(
+            Qt.ItemFlag.ItemIsEnabled
+            | Qt.ItemFlag.ItemIsSelectable
+            | Qt.ItemFlag.ItemIsUserCheckable
+        )
+        item.setCheckState(
+            Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        )
+        item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+        return item
+
+    def _station_checked(self, row: int, column: int) -> bool:
+        item = self.werdegang.item(row, column)
+        return bool(item and item.checkState() == Qt.CheckState.Checked)
+
+    def _station_changed(self, item: QTableWidgetItem) -> None:
+        """«Abgeschlossen» setzt «Ausbildung» mit; ohne Ausbildung gilt es nicht."""
+        if self._station_guard or item.column() != STATION_ABGESCHLOSSEN:
+            return
+        if item.checkState() != Qt.CheckState.Checked:
+            return
+        self._station_guard = True
+        box = self.werdegang.item(item.row(), STATION_AUSBILDUNG)
+        if box is not None:
+            box.setCheckState(Qt.CheckState.Checked)
+        self._station_guard = False
 
     def _remove_station_row(self) -> None:
         """Markierte Zeilen entfernen; bleibt keine, bleibt eine leere."""
@@ -1209,23 +1305,39 @@ class SettingsPage(QWidget):
         if self.sprachen.rowCount() == 0:
             self._add_language_row()
 
-    def _station_rows(self) -> list[dict[str, str]]:
-        """Alle Zeilen der Tabelle als Stationen."""
-        rows: list[dict[str, str]] = []
+    def _station_rows(self) -> list[dict[str, Any]]:
+        """Alle Zeilen der Tabelle als Stationen mit ihren Kaestchen."""
+        rows: list[dict[str, Any]] = []
         for index in range(self.werdegang.rowCount()):
             values = []
-            for column in range(self.werdegang.columnCount()):
+            for column in range(STATION_AUSBILDUNG):
                 item = self.werdegang.item(index, column)
                 values.append(item.text().strip() if item else "")
-            rows.append(
-                dict(zip(("von", "bis", "firma", "job", "aufgaben"), values))
+            row: dict[str, Any] = dict(
+                zip(("von", "bis", "firma", "job", "aufgaben"), values)
             )
+            row["ausbildung"] = self._station_checked(index, STATION_AUSBILDUNG)
+            row["abgeschlossen"] = self._station_checked(
+                index, STATION_ABGESCHLOSSEN
+            )
+            row["key"] = station_key(row)
+            rows.append(row)
         return rows
 
     def _load_stations(self, werdegang: str) -> None:
         """Tabelle mit den gespeicherten Stationen fuellen."""
+        settings = self.window.settings
+        marked = {
+            str(key)
+            for key in settings.get("profile.werdegang_ausbildung", []) or []
+        }
+        done = {
+            str(key)
+            for key in settings.get("profile.werdegang_abgeschlossen", []) or []
+        }
         self.werdegang.setRowCount(0)
         for entry in werdegang_rows(werdegang):
+            key = station_key(entry)
             self._add_station_row(
                 (
                     entry["von"],
@@ -1233,7 +1345,9 @@ class SettingsPage(QWidget):
                     entry["firma"],
                     entry["job"],
                     entry["aufgaben"],
-                )
+                ),
+                ausbildung=key in marked,
+                abgeschlossen=key in done,
             )
         if self.werdegang.rowCount() == 0:
             self._add_station_row()
@@ -1698,6 +1812,11 @@ class SettingsPage(QWidget):
 
     def load(self) -> None:
         settings = self.window.settings
+        theme = normalised_theme(settings.text("ansicht.theme", DEFAULT_THEME))
+        self.theme.blockSignals(True)
+        index = self.theme.findData(theme)
+        self.theme.setCurrentIndex(index if index >= 0 else 0)
+        self.theme.blockSignals(False)
         self.vorname.setText(settings.text("profile.vorname"))
         self.nachname.setText(settings.text("profile.nachname"))
         self.strasse.setText(settings.text("profile.strasse"))
@@ -1710,7 +1829,6 @@ class SettingsPage(QWidget):
 
         self.geburtstag.setText(settings.text("profile.geburtsdatum"))
         self.verfuegbar.setText(settings.text("profile.verfuegbar"))
-        self.ausbildung.setText(settings.text("profile.ausbildung"))
         self.gehalt_rundung.setText(settings.text("profile.gehalt_rundung"))
         merkmale = settings.capabilities()
         for key, box in self.merkmale_boxes.items():
@@ -1829,6 +1947,7 @@ class SettingsPage(QWidget):
             self.geburtstag.setFocus()
             return
         settings = self.window.settings
+        settings.set("ansicht.theme", self.theme.currentData() or DEFAULT_THEME)
         settings.set("profile.vorname", self.vorname.text().strip())
         settings.set("profile.nachname", self.nachname.text().strip())
         settings.set("profile.strasse", self.strasse.text().strip())
@@ -1839,7 +1958,6 @@ class SettingsPage(QWidget):
         settings.set("profile.geschlecht", self.gender.currentData() or "")
         settings.set("profile.geburtsdatum", self.geburtstag.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
-        settings.set("profile.ausbildung", self.ausbildung.text().strip())
         settings.set(
             "profile.gehalt_rundung",
             re.sub(r"\D", "", self.gehalt_rundung.text()) or "10000",
@@ -1853,9 +1971,27 @@ class SettingsPage(QWidget):
             "profile.faehigkeiten", _split_terms(self.faehigkeiten.toPlainText())
         )
         settings.set("profile.sprachen", self._language_rows())
-        settings.set(
-            "profile.werdegang", werdegang_text(self._station_rows()).strip()
+        stations = self._station_rows()
+        settings.set("profile.werdegang", werdegang_text(stations).strip())
+        # Die Haekchen stehen als Schluessel je Station, nicht als Zeilennummer:
+        # eine verschobene Zeile behaelt ihr Haekchen.
+        from_stations = bool(
+            settings.get("profile.werdegang_ausbildung", []) or []
         )
+        settings.set(
+            "profile.werdegang_ausbildung",
+            [row["key"] for row in stations if row["ausbildung"]],
+        )
+        settings.set(
+            "profile.werdegang_abgeschlossen",
+            [row["key"] for row in stations if row["abgeschlossen"]],
+        )
+        # Die markierten Ausbildungen ergeben die Ausbildung. Ohne Haekchen
+        # bleibt ein alter Freitext stehen, solange er nicht aus dem Werdegang
+        # stammt; sonst wird die Ausbildung leer.
+        learned = ausbildung_text(stations)
+        if learned or from_stations:
+            settings.set("profile.ausbildung", learned)
 
         terms = [
             part.strip()
@@ -2204,6 +2340,38 @@ class SettingsPage(QWidget):
         "Jobvermittler oder auf Stellen, bei denen ein Online "
         "Bewerbungsformular entdeckt wurde, werden nicht erstellt."
     )
+
+    def _theme_changed(self, *_args: Any) -> None:
+        """Farbschema sofort anwenden und gleich merken."""
+        theme = normalised_theme(self.theme.currentData() or DEFAULT_THEME)
+        app = QApplication.instance()
+        if app is not None:
+            apply_theme(app, theme)
+        self.window.settings.set("ansicht.theme", theme)
+        try:
+            self.window.settings.save()
+        except OSError:
+            # Eine nicht schreibbare Datei darf die Ansicht nicht blockieren.
+            pass
+
+    def set_auto_prepare(self, enabled: bool) -> bool:
+        """Haken «Bewerbungen automatisch vorbereiten» von aussen setzen.
+
+        Der Rechtsklick auf den Knopf «AutoBewerbung» schaltet damit die
+        Automatik global ein oder aus. Beim Einschalten fragt die Seite wie
+        beim Anhaken nach; ein Nein laesst den Haken aus. Rueckgabe: der
+        Stand danach.
+        """
+        self.auto_prepare.setChecked(enabled)
+        if self.auto_prepare.isChecked() != enabled:
+            return bool(self.auto_prepare.isChecked())
+        self.window.settings.set("automation.auto_prepare", enabled)
+        try:
+            self.window.settings.save()
+        except OSError:
+            pass
+        self.window.reload_settings()
+        return enabled
 
     def _confirm_auto_prepare(self, checked: bool) -> None:
         """Einschalten nur nach ausdrücklicher Bestätigung des Hinweises."""

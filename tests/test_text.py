@@ -14,6 +14,8 @@ from autoapplication.core.text import (
     person_name,
     requirement_sentence,
     strip_html,
+    ausbildung_text,
+    station_key,
     werdegang_rows,
     werdegang_text,
     werdegang_values,
@@ -196,6 +198,50 @@ def test_experience_years_count_overlaps_once() -> None:
         )
         == 13
     )
+
+
+def test_station_flags_give_the_education_text() -> None:
+    rows = [
+        {
+            "von": "2014",
+            "bis": "2018",
+            "firma": "Muster AG",
+            "job": "Speditionskaufmann EFZ",
+            "ausbildung": True,
+            "abgeschlossen": True,
+        },
+        {
+            "von": "2019",
+            "bis": "",
+            "firma": "Andere AG",
+            "job": "Studium Betriebswirtschaft",
+            "ausbildung": True,
+            "abgeschlossen": False,
+        },
+        {
+            "von": "2020",
+            "bis": "",
+            "firma": "Dritte AG",
+            "job": "Lagerist",
+            "ausbildung": False,
+            "abgeschlossen": False,
+        },
+    ]
+
+    # Nur markierte Ausbildungen, die offene mit Zusatz.
+    assert ausbildung_text(rows) == (
+        "Speditionskaufmann EFZ, Studium Betriebswirtschaft "
+        "(nicht abgeschlossen)"
+    )
+    assert ausbildung_text([]) == ""
+
+
+def test_station_key_follows_the_content() -> None:
+    row = {"von": "2014", "bis": "2018", "firma": "Muster AG", "job": "Techniker"}
+
+    assert station_key(row) == "2014|2018|Muster AG|Techniker"
+    # Eine verschobene Zeile behaelt denselben Schluessel.
+    assert station_key(dict(row)) == station_key(row)
 
 
 def test_werdegang_values_for_templates() -> None:

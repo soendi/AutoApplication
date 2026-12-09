@@ -232,7 +232,7 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationVersion(APP_VERSION)
     app.setOrganizationName(APP_NAME)
     app.setWindowIcon(app_icon())
-    apply_theme(app)
+    apply_theme(app, settings.text("ansicht.theme", "dark"))
 
     pipeline = Pipeline(settings, store)
     log.info("%s %s startet", APP_NAME, APP_VERSION)

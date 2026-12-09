@@ -1,3 +1,27 @@
+## AutoApplication 1.2.22
+
+### Neu
+
+- **Ansicht mit hellem Farbschema.** Unter Einstellungen → Ansicht wählen Sie
+  «Dunkel» (bisher) oder «Hell». Die Wahl gilt sofort und beim nächsten Start
+  wieder. Auch die Farben der Bewerbungen passen sich an.
+- **Zwei Kästchen im Werdegang.** Die Spalten «Ausbildung» und «Abgeschlossen»
+  stehen hinter «Kernaufgaben». Die Jobbezeichnung der markierten Stationen
+  ergibt Ihre Ausbildung; eine offene Ausbildung erhält den Zusatz «(nicht
+  abgeschlossen)». Das Textfeld «Ausbildung» in den Einstellungen fällt weg.
+- **Mehrere Zeilen markieren.** Mit Ctrl-Klick wählen Sie mehrere Stellen. Sie
+  gelten wie angehakt: «Ignorieren» und «Als Jobvermittler eintragen» nehmen
+  alle markierten Zeilen.
+
+### Geändert
+
+- **Rechtsklick auf eine Stelle.** Oben steht fett «Stelle öffnen», danach
+  «E-Mail vorbereiten», «Gehalt …» und «Route anzeigen …». Darunter folgen
+  «Als Jobvermittler eintragen», «Ignorieren» und zuletzt «Daten neu aus dem
+  Internet holen».
+- **Rechtsklick auf «AutoBewerbung».** Ein Menü schaltet die Automatik global
+  ein oder aus. Der Haken zeigt den Stand der Einstellungen.
+
 ## AutoApplication 1.2.21
 
 ### Geändert

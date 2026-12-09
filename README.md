@@ -1,4 +1,4 @@
-# AutoApplication 1.2.21
+# AutoApplication 1.2.22
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -293,7 +293,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.21-Setup.exe` von der
+`AutoApplication-1.2.22-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

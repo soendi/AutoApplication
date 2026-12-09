@@ -11,10 +11,15 @@ from __future__ import annotations
 import pytest
 
 try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
+    from PySide6.QtCore import Qt
     from PySide6.QtWidgets import QApplication
 
     from autoapplication.core.config import Settings
-    from autoapplication.ui.settings_page import SettingsPage
+    from autoapplication.ui.settings_page import (
+        STATION_ABGESCHLOSSEN,
+        STATION_AUSBILDUNG,
+        SettingsPage,
+    )
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
@@ -219,3 +224,83 @@ def test_the_salary_rounding_is_saved_as_a_number(app, tmp_path) -> None:
     page.gehalt_rundung.setText("")
     page.save()
     assert Settings(path).load().text("profile.gehalt_rundung") == "10000"
+
+
+def test_theme_choice_is_saved(app, tmp_path) -> None:
+    from autoapplication.ui.theme import apply_theme
+
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+
+    labels = [page.theme.itemText(index) for index in range(page.theme.count())]
+    assert labels == ["Dunkel", "Hell"]
+
+    page.theme.setCurrentIndex(page.theme.findData("light"))
+    page.save()
+    assert Settings(path).load().text("ansicht.theme") == "light"
+
+    # Zurueck auf dunkel, damit die weiteren Tests wie gewohnt aussehen.
+    apply_theme(QApplication.instance(), "dark")
+
+
+def test_station_checkboxes_give_the_education(app, tmp_path) -> None:
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+    page.werdegang.setRowCount(0)
+    page._add_station_row(
+        ("2014", "2018", "Muster AG", "Speditionskaufmann EFZ", "Zoll"),
+        ausbildung=True,
+        abgeschlossen=True,
+    )
+    page._add_station_row(("2019", "", "Andere AG", "Lagerist", ""))
+    page.save()
+
+    # Das Textfeld «Ausbildung» gibt es nicht mehr.
+    assert not hasattr(page, "ausbildung")
+
+    reloaded = Settings(path).load()
+    # Die abgeschlossene Ausbildung kommt aus dem Häkchen.
+    assert reloaded.text("profile.ausbildung") == "Speditionskaufmann EFZ"
+    assert reloaded.get("profile.werdegang_ausbildung") == [
+        "2014|2018|Muster AG|Speditionskaufmann EFZ"
+    ]
+
+    # Nach dem Neuladen stehen die Haekchen an derselben Station.
+    again = SettingsPage(_Window(reloaded))
+    assert again._station_checked(0, STATION_AUSBILDUNG) is True
+    assert again._station_checked(0, STATION_ABGESCHLOSSEN) is True
+    assert again._station_checked(1, STATION_AUSBILDUNG) is False
+
+
+def test_completed_station_counts_as_education(app, tmp_path) -> None:
+    page = _page(tmp_path / "einstellungen.json", app)
+    page.werdegang.setRowCount(0)
+    page._add_station_row(("2020", "2021", "Muster AG", "Lagerist", ""))
+
+    # Ein Haken bei «Abgeschlossen» setzt «Ausbildung» mit.
+    page.werdegang.item(0, STATION_ABGESCHLOSSEN).setCheckState(
+        Qt.CheckState.Checked
+    )
+
+    assert page._station_checked(0, STATION_AUSBILDUNG) is True
+
+
+def test_removing_the_mark_clears_the_education(app, tmp_path) -> None:
+    path = tmp_path / "einstellungen.json"
+    page = _page(path, app)
+    page.werdegang.setRowCount(0)
+    page._add_station_row(
+        ("2014", "2018", "Muster AG", "Speditionskaufmann EFZ", ""),
+        ausbildung=True,
+        abgeschlossen=True,
+    )
+    page.save()
+    assert Settings(path).load().text("profile.ausbildung") == "Speditionskaufmann EFZ"
+
+    again = SettingsPage(_Window(Settings(path).load()))
+    for column in (STATION_AUSBILDUNG, STATION_ABGESCHLOSSEN):
+        again.werdegang.item(0, column).setCheckState(Qt.CheckState.Unchecked)
+    again.save()
+
+    # Kein Häkchen mehr: die Ausbildung ist leer.
+    assert Settings(path).load().text("profile.ausbildung") == ""

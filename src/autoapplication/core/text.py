@@ -1142,6 +1142,39 @@ def werdegang_text(rows: list[dict[str, str]]) -> str:
     return "\n".join(lines)
 
 
+def station_key(row: dict[str, Any]) -> str:
+    """Schluessel einer Werdegang-Zeile fuer die Haekchen.
+
+    Aus Zeitraum, Firma und Jobbezeichnung. Eine verschobene Zeile behaelt
+    damit ihr Haekchen, auch wenn sie eine andere Nummer hat.
+    """
+    return "|".join(
+        " ".join(str(row.get(key) or "").split())
+        for key in ("von", "bis", "firma", "job")
+    )
+
+
+def ausbildung_text(rows: list[dict[str, Any]]) -> str:
+    """Ausbildung aus den markierten Werdegang-Zeilen.
+
+    Nur Zeilen mit dem Haekchen «Ausbildung» zaehlen. Eine abgeschlossene
+    Ausbildung steht mit ihrer Bezeichnung; eine nicht abgeschlossene erhaelt
+    den Zusatz «(nicht abgeschlossen)».
+    """
+    names: list[str] = []
+    for row in rows:
+        if not row.get("ausbildung"):
+            continue
+        job = " ".join(str(row.get("job") or "").split())
+        if not job:
+            continue
+        if not row.get("abgeschlossen"):
+            job = f"{job} (nicht abgeschlossen)"
+        if job not in names:
+            names.append(job)
+    return ", ".join(names)
+
+
 def experience_years(werdegang: str, today: date | None = None) -> int | None:
     """Berufserfahrung aus den Zeitraeumen im Werdegang, in ganzen Jahren.
 

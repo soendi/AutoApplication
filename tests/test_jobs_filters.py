@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
+    from PySide6.QtCore import QItemSelectionModel
     from PySide6.QtWidgets import QApplication
 
     from autoapplication.ui.jobs import (
@@ -122,6 +123,9 @@ class _Window:
         return _Bar()
 
     def refresh_all(self):
+        pass
+
+    def reload_settings(self):
         pass
 
     def run_search(self):
@@ -305,16 +309,34 @@ def test_context_menu_offers_undo_only_for_ignored_jobs(app, tmp_path) -> None:
     window = _Window(jobs, tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, undo, _route, _salary = page.context_menu(jobs[0])
+    menu, actions = page.context_menu(jobs[0])
     assert "Nicht mehr ignorieren" in [action.text() for action in menu.actions()]
-    assert undo is not None
     page.unignore([jobs[0]])
     assert window.unignored == ["ignoriert"]
 
-    # Bei einer offenen Stelle steht der Punkt gar nicht im Menue.
-    menu, _fetch, undo, _route, _salary = page.context_menu(jobs[1])
-    assert "Nicht mehr ignorieren" not in [action.text() for action in menu.actions()]
-    assert undo is None
+    # Bei einer offenen Stelle heisst der Punkt «Ignorieren».
+    menu, actions = page.context_menu(jobs[1])
+    assert actions["ignore"].text() == "Ignorieren"
+    assert "Nicht mehr ignorieren" not in [
+        action.text() for action in menu.actions()
+    ]
+
+
+def test_context_menu_starts_with_the_bold_open_action(app, tmp_path) -> None:
+    job = _job("ort", "passend")
+    job["url"] = "https://example.test/stelle"
+    page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
+
+    menu, actions = page.context_menu(job)
+    texts = [action.text() for action in menu.actions() if action.text()]
+
+    assert texts[:2] == ["Stelle öffnen", "E-Mail vorbereiten"]
+    assert "Als Jobvermittler eintragen" in texts
+    assert texts.index("Als Jobvermittler eintragen") > texts.index("Gehalt …")
+    assert texts.index("Ignorieren") > texts.index("Als Jobvermittler eintragen")
+    assert actions["open"].font().bold()
+    assert actions["open"].isEnabled()
+    assert actions["broker"].isEnabled()
 
 
 # --------------------------------------------------------------------------
@@ -461,7 +483,8 @@ def test_context_menu_opens_the_route(app, tmp_path) -> None:
     window = _Window([job], tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, _undo, route, _salary = page.context_menu(job)
+    menu, actions = page.context_menu(job)
+    route = actions["route"]
 
     assert "Route anzeigen …" in [action.text() for action in menu.actions()]
     assert route.isEnabled()
@@ -475,9 +498,9 @@ def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
     job = _job("leer", "passend")
     page = JobsPage(_Window([job], tmp_path / "vorlagen.json"))
 
-    _menu, _fetch, _undo, route, _salary = page.context_menu(job)
+    _menu, actions = page.context_menu(job)
 
-    assert not route.isEnabled()
+    assert not actions["route"].isEnabled()
 
 
 def test_context_menu_offers_the_salary_calculation(app, tmp_path) -> None:
@@ -486,11 +509,12 @@ def test_context_menu_offers_the_salary_calculation(app, tmp_path) -> None:
     window = _Window([job], tmp_path / "vorlagen.json")
     page = JobsPage(window)
 
-    menu, _fetch, _undo, _route, salary = page.context_menu(job)
+    menu, actions = page.context_menu(job)
+    salary = actions["salary"]
 
     texts = [action.text() for action in menu.actions()]
-    # «Gehalt …» steht oben im Menue und ist wählbar.
-    assert texts[0] == "Gehalt …"
+    # «Gehalt …» steht im Menue und ist wählbar.
+    assert "Gehalt …" in texts
     assert salary.isEnabled()
     # Der Mauszeiger nennt, was das Fenster zeigt.
     assert "Medianlohn" in salary.toolTip()
@@ -577,3 +601,74 @@ def test_the_salary_window_shows_the_education_of_the_ad_too(app, tmp_path, monk
         "Mit der Ausbildung der Stelle",
     ]
     assert seen["options"][0]["amount"] != seen["options"][1]["amount"]
+
+
+# --------------------------------------------------------------------------
+# Mehrfachauswahl mit Ctrl-Klick und der Rechtsklick auf «AutoBewerbung»
+
+class _ToggleSettings(_Settings):
+    """Einstellungen, die das Schreiben mitschreiben."""
+
+    def __init__(self, enabled: bool = True) -> None:
+        self.values = {"automation.auto_prepare": enabled}
+
+    def flag(self, key, default=False):
+        return bool(self.values.get(key, default))
+
+    def set(self, key, value):
+        self.values[key] = value
+
+
+def _multi_select(page, *rows: int) -> None:
+    selection = page.table.selectionModel()
+    for row in rows:
+        selection.select(
+            page.table.model().index(row, 0),
+            QItemSelectionModel.SelectionFlag.Select
+            | QItemSelectionModel.SelectionFlag.Rows,
+        )
+
+
+def test_ctrl_click_selection_marks_every_selected_company(app, tmp_path) -> None:
+    jobs = [_job("a", "passend"), _job("b", "passend"), _job("c", "passend")]
+    for job, company in zip(jobs, ("A AG", "B AG", "C AG")):
+        job["company"] = company
+    page = JobsPage(_Window(jobs, tmp_path / "vorlagen.json"))
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+
+    _multi_select(page, 0, 2)
+    added: list[str] = []
+    page._add_brokers = lambda names: added.extend(names)
+    page.mark_broker()
+
+    # Nur die zwei gewaehlten Zeilen, nicht die dritte.
+    assert added == ["A AG", "C AG"]
+
+
+def test_ctrl_click_selection_counts_as_checked(app, tmp_path) -> None:
+    jobs = [_job("a", "passend"), _job("b", "ignoriert")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+
+    _multi_select(page, 0, 1)
+    assert [job["id"] for job in page._targets()] == ["a", "b"]
+    assert page.broker_button.isEnabled()
+
+
+def test_auto_menu_switches_the_global_automation(app, tmp_path) -> None:
+    window = _Window([], tmp_path / "vorlagen.json")
+    window.settings = _ToggleSettings(enabled=True)
+    page = JobsPage(window)
+
+    action = page.auto_menu().actions()[0]
+    assert action.text() == "AutoBewerbung global ausschalten"
+    assert action.isCheckable() and action.isChecked()
+
+    page.set_auto_prepare(False)
+    assert window.settings.values["automation.auto_prepare"] is False
+    action = page.auto_menu().actions()[0]
+    assert action.text() == "AutoBewerbung global einschalten"
+    assert not action.isChecked()
