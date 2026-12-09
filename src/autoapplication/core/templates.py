@@ -511,7 +511,10 @@ def context_for(
         # Der Satz nennt die Anzeige selbst, ohne mit einem Verweis wie «Dort»
         # auf die Einleitung zu zeigen - der Brief nennt sie schon einmal.
         requirements, kind = job_requirements_section(job.description)
-        sentence = requirement_sentence(requirements, kind)
+        # Die Fähigkeiten aus dem Profil beziehen sich auf die Anforderungen.
+        sentence = requirement_sentence(
+            requirements, kind, profile.get("faehigkeiten", "")
+        )
         values["anforderungen"] = f" {sentence}" if sentence else ""
     else:
         values["anforderungen"] = ""

@@ -316,7 +316,39 @@ _ASKING_OPENERS = (
 )
 
 
-def requirement_sentence(requirements: str | None, kind: str = "") -> str:
+def _skill_names(skills: str | None) -> str:
+    """Bis zu drei Fähigkeiten aus dem Profil als «A, B und C». Sonst leer."""
+    items = [
+        item.strip(" .")
+        for item in re.split(r"[,;\n]", str(skills or ""))
+        if item.strip(" .")
+    ]
+    if not items:
+        return ""
+    items = items[:3]
+    if len(items) == 1:
+        return items[0]
+    return f"{', '.join(items[:-1])} und {items[-1]}"
+
+
+def _with_skills(sentences: list[str], skills: str | None) -> str:
+    """Zwei Sätze, die die Fähigkeiten aus dem Profil auf die Anforderungen beziehen."""
+    names = _skill_names(skills)
+    if names:
+        sentences.append(
+            f"Meine Stärken in {names} habe ich dort täglich gebraucht."
+        )
+    else:
+        sentences.append("Diese Anforderungen gehörten dort zum Alltag.")
+    sentences.append(
+        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen."
+    )
+    return " ".join(sentences)
+
+
+def requirement_sentence(
+    requirements: str | None, kind: str = "", skills: str | None = ""
+) -> str:
     """Auszug der Anzeige als fliessender Satz für das Anschreiben.
 
     «Führung und Koordination des Teams, Beratung der Kundschaft» aus dem
@@ -324,11 +356,13 @@ def requirement_sentence(requirements: str | None, kind: str = "") -> str:
     Führung und Koordination des Teams sowie Beratung der Kundschaft.» Ganze
     Sätze im Auszug folgen nach diesem Satz.
 
-    Stammt der Auszug aus dem Profil («Erfahrung in der Logistik, gute
-    Deutschkenntnisse») oder beginnt er mit «Sie», «du» oder «wir», bleibt der
-    neutrale Satz «Gefragt sind unter anderem: …».
+    Jeder Auszug wird zu normalem Fliesstext: kein Doppelpunkt, keine
+    Aufzählung. Danach folgen zwei Sätze, die die Fähigkeiten aus dem Profil
+    auf diese Anforderungen beziehen. «skills» ist die Liste aus dem Profil.
     """
     text = re.sub(r"\s+", " ", str(requirements or "")).strip(" ,;:.")
+    # «Persönlichkeit, mit …» und «A, und B» lesen sich ohne Komma besser.
+    text = re.sub(r",\s+(und|sowie|oder)\b", r" \1", text)
     if not text:
         return ""
     parts = [
@@ -350,27 +384,33 @@ def requirement_sentence(requirements: str | None, kind: str = "") -> str:
         if not rest:
             continue
         sentences = [f"{opener}{rest}."]
-        sentences.extend(f"{part[0].upper()}{part[1:]}" for part in parts[1:])
-        joined = " ".join(sentences)
-        return joined if joined.endswith((".", "!", "?")) else joined + "."
+        sentences.extend(f"{part[0].upper()}{part[1:]}." for part in parts[1:])
+        return _with_skills(sentences, skills)
     if _PRONOUN.search(first):
-        # «Sie beraten die Kundschaft» lässt sich nicht ohne Umweg zu einem
-        # Satz über die Stelle machen; hier bleibt es beim neutralen Satz.
-        return f"Gefragt sind unter anderem: {text}."
+        # «Sie beraten die Kundschaft» ist eine Aussage über die Person, die
+        # sich bewirbt. Als Satz über die Stelle wäre sie falsch; darum nennt
+        # der Brief nur, dass die Aufgaben zu den bisherigen passen - ohne
+        # Doppelpunkt und ohne Aufzählung.
+        return _with_skills(
+            [
+                "Die Anzeige nennt Aufgaben, die ich aus meinen bisherigen "
+                "Stellen kenne."
+            ],
+            skills,
+        )
     if kind != "aufgaben":
-        # Reine Stichworte aus dem Profil: «Für die Stelle zählen unter
-        # anderem A und B.» - kein Doppelpunkt, keine Aufzählung.
+        # Reine Stichworte aus dem Profil: «A und B sind für die Stelle
+        # wichtig.» - kein Doppelpunkt, keine Aufzählung.
         cut = text.rfind(", ")
         listed = f"{text[:cut]} und {text[cut + 2:]}" if cut > 0 else text
-        return f"Für die Stelle zählen unter anderem {listed}."
+        return _with_skills([f"Für die Stelle wichtig sind {listed}."], skills)
     # Die letzte Aufzählung mit «sowie» anschliessen: «A, B, C» wird «A, B
     # sowie C». Steht kein Komma, bleibt es bei einem Punkt.
     cut = first.rfind(", ")
     listed = f"{first[:cut]} sowie {first[cut + 2:]}" if cut > 0 else first
     sentences = [f"Zum vielseitigen Aufgabenbereich gehören {listed}."]
-    for part in parts[1:]:
-        sentences.append(f"{part[0].upper()}{part[1:]}.")
-    return " ".join(sentences)
+    sentences.extend(f"{part[0].upper()}{part[1:]}." for part in parts[1:])
+    return _with_skills(sentences, skills)
 
 
 def normalize(value: str | None) -> str:

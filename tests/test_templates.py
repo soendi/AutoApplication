@@ -609,12 +609,14 @@ def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
     assert (
         "Die Anforderungen Ihrer Ausschreibung kenne ich aus meinen früheren "
         "Stellen, soweit sie zu meinen damaligen Aufgaben gehörten."
-        " Für die Stelle zählen unter anderem Erfahrung in der Logistik und "
-        "gute Deutschkenntnisse. Ich habe Sendungen"
+        " Für die Stelle wichtig sind Erfahrung in der Logistik und gute "
+        "Deutschkenntnisse. Diese Anforderungen gehörten dort zum Alltag. "
+        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen. "
+        "Ich habe Sendungen"
         in body
     )
     assert body.index("Heute arbeite ich als Techniker") < body.index(
-        "Für die Stelle zählen unter anderem"
+        "Für die Stelle wichtig sind"
     )
     # Kein zweiter Verweis («Dort heisst es ... In diesen Stellen ...»).
     assert "Dort heisst es" not in body

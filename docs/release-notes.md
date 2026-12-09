@@ -1,3 +1,19 @@
+## AutoApplication 1.2.21
+
+### Geändert
+
+- **Kein «Gefragt sind unter anderem:» mehr.** Auch Sätze mit «Sie …» oder
+  «wir …» ergeben jetzt normalen Fliesstext: «Die Anzeige nennt Aufgaben, die
+  ich aus meinen bisherigen Stellen kenne.» Die rohe Aufzählung der Anzeige
+  fällt weg.
+- **Bezug zu den eigenen Fähigkeiten.** Nach dem Anforderungssatz folgen zwei
+  Sätze: «Meine Stärken in A, B und C habe ich dort täglich gebraucht.» und
+  «So kann ich die Erwartungen der Stelle von Anfang an erfüllen.» Die
+  Fähigkeiten kommen aus dem Profil.
+- **Stichworte aus dem Profil.** Sie werden zu «Für die Stelle wichtig sind A
+  und B.» Früher hiess es «Für die Stelle zählen unter anderem …».
+- **Komma vor «und», «sowie» und «oder» fällt weg.**
+
 ## AutoApplication 1.2.20
 
 ### Neu
