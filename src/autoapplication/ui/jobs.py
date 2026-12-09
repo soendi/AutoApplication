@@ -73,6 +73,7 @@ from ..core.templates import (
 )
 from ..core.text import format_date, normalize
 from .dialogs import AutoApplyDialog, BrokerCandidatesDialog, SalaryDialog
+from .theme import active_theme
 
 # Google Maps mit der Route von der eigenen Adresse zur Stelle.
 MAPS_ROUTE = "https://www.google.com/maps/dir/?api=1"
@@ -336,14 +337,17 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
     span = highest - lowest
     ratio = (percent - lowest) / span if span > 0 else percent / 100
     ratio = max(0.0, min(1.0, ratio))
-    # Von Rot (0) ueber Gelb nach Gruen (0.38 im HSV-Farbkreis).
+    # Von Rot (0) ueber Gelb nach Gruen (0.38 im HSV-Farbkreis). Im hellen
+    # Farbschema bleiben die Toene dunkel, sonst waeren sie auf Weiss blass.
+    if active_theme() == "light":
+        return QColor.fromHsvF(0.38 * ratio, 0.95, 0.55)
     return QColor.fromHsvF(0.38 * ratio, 0.55, 0.95)
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
 DEFAULT_WIDTHS = {
     "F": 40,
     "G": 40,
-    "Datum": 85,
+    "Datum": 96,
     "Titel": 210,
     "Pensum": 80,
     "Firma": 160,

@@ -269,7 +269,7 @@ QPushButton#Primary {
 }
 QPushButton#Primary:hover { background: #4b84e8; }
 QPushButton#Primary:pressed { background: #2359b8; }
-QPushButton#Primary:disabled { background: #c9d7f0; border-color: #d5e0f3; color: #7d8ba0; }
+QPushButton#Primary:disabled { background: #d5e1f5; border-color: #c7d5ec; color: #55617a; }
 QPushButton#Ghost { background: transparent; border: 1px solid #d3d8e0; color: #4b5563; }
 QPushButton#Ghost:hover { background: #eef0f4; color: #1c2128; }
 QPushButton#BigButton {
@@ -323,8 +323,11 @@ QGroupBox::title {
 QTableWidget {
     background: #ffffff; border: 1px solid #dfe3ea; border-radius: 8px;
     gridline-color: #e8ecf1; selection-background-color: #dfe8f8;
+    selection-color: #10141a;
 }
 QTableWidget::item { padding: 4px 6px; }
+/* Markierte Zeile: hellblau unterlegt, darum dunkle Schrift. */
+QTableWidget::item:selected { background: #dfe8f8; color: #10141a; }
 QListWidget {
     background: #ffffff; border: 1px solid #dfe3ea; border-radius: 8px;
     padding: 4px; outline: none;
@@ -413,6 +416,20 @@ _PALETTES = {
         "disabled": "#9aa3b2",
     },
 }
+
+
+# Farbtoene fuer Hinweise, die in beiden Schemata lesbar bleiben: gut,
+# schlecht und blass. Im hellen Schema sind sie dunkel, sonst waeren sie auf
+# Weiss kaum zu sehen.
+_TONES = {
+    "dark": {"good": "#7dd48a", "bad": "#e0837a", "hint": "#8a919c"},
+    "light": {"good": "#1e8449", "bad": "#c0392b", "hint": "#6b7280"},
+}
+
+
+def tone(name: str) -> str:
+    """Farbwert fuer «good», «bad» oder «hint» im aktiven Schema."""
+    return _TONES.get(_ACTIVE, _TONES[DEFAULT_THEME]).get(name, "")
 
 
 def normalised_theme(name: str) -> str:

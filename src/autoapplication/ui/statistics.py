@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.stats import EffectStats, GroupStat, effect_rows, effect_stats
+from .theme import tone
 
 
 def _percent(value: float | None) -> str:
@@ -159,7 +160,9 @@ class StatisticsPage(QWidget):
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
                 if column == 4:
                     if not row.enough:
-                        item.setForeground(QBrush(QColor("#8a919c")))
+                        # Blasser Hinweis: im hellen Schema dunkler, sonst
+                        # waere die Zahl auf Weiss kaum lesbar.
+                        item.setForeground(QBrush(QColor(tone("hint"))))
                         item.setToolTip(row.note)
                 table.setItem(index, column, item)
             if row.note:

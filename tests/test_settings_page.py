@@ -243,6 +243,33 @@ def test_theme_choice_is_saved(app, tmp_path) -> None:
     apply_theme(QApplication.instance(), "dark")
 
 
+def test_light_theme_keeps_marked_table_rows_readable(app) -> None:
+    from autoapplication.ui.theme import apply_theme
+
+    apply_theme(QApplication.instance(), "light")
+    sheet = QApplication.instance().styleSheet()
+
+    # Die markierte Zeile ist hellblau unterlegt; weisse Schrift waere dort
+    # nicht lesbar.
+    assert "selection-color: #10141a" in sheet
+    assert "QTableWidget::item:selected" in sheet
+
+    apply_theme(QApplication.instance(), "dark")
+
+
+def test_light_tones_are_dark(app) -> None:
+    from autoapplication.ui.theme import apply_theme, tone
+
+    apply_theme(QApplication.instance(), "light")
+    # Hinweis, gut und schlecht: auf Weiss nur dunkel lesbar.
+    assert tone("hint") == "#6b7280"
+    assert tone("good") == "#1e8449"
+    assert tone("bad") == "#c0392b"
+
+    apply_theme(QApplication.instance(), "dark")
+    assert tone("hint") == "#8a919c"
+
+
 def test_station_checkboxes_give_the_education(app, tmp_path) -> None:
     path = tmp_path / "einstellungen.json"
     page = _page(path, app)

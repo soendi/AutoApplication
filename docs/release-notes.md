@@ -1,3 +1,20 @@
+## AutoApplication 1.2.24
+
+### Geändert
+
+- **Markierte Zeilen mit dunkler Schrift.** Im hellen Farbschema war die
+  Schrift einer markierten Zeile weiss und auf dem hellblauen Grund kaum zu
+  lesen. Sie ist jetzt in allen Tabellen dunkel: Stellen, Bewerbungen,
+  Protokoll, Statistik und Werdegang.
+- **Lesbare Farben im hellen Farbschema.** Die Trefferquote war blass und ist
+  jetzt dunkelgrün bis dunkelrot. Die Bedingungen im Fenster «AutoBewerbung»
+  waren hellgrün und hellrot; sie sind jetzt dunkelgrün und dunkelrot. Die
+  blasse Quote in der Statistik ist dunkler.
+- **Gesperrter blauer Knopf.** Der Text war auf dem hellen Blau schwer zu
+  lesen. Er ist jetzt dunkler.
+- **Spalte «Datum» in der Stellenliste.** Sie ist breiter, damit das Jahr
+  nicht abgeschnitten wird.
+
 ## AutoApplication 1.2.23
 
 ### Geändert

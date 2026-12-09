@@ -35,6 +35,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.appointments import NextSteps
+from .theme import tone
 from .workers import Task, wait_for_tasks
 
 
@@ -1396,9 +1397,7 @@ class AutoApplyDialog(QDialog):
             if value:
                 text += f"\n     {value}"
             item = QListWidgetItem(text)
-            colour = (
-                "#7dd48a" if ok is True else ("#e0837a" if ok is False else "#9aa3b2")
-            )
+            colour = tone("good" if ok is True else ("bad" if ok is False else "hint"))
             item.setForeground(QBrush(QColor(colour)))
             self.rules.addItem(item)
         left_layout.addWidget(self.rules, 1)
