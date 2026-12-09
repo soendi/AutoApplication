@@ -87,11 +87,15 @@ jobs:
           set -euo pipefail
           if [ -n "${INPUT_VERSION}" ]; then TAG="v${INPUT_VERSION}"; else TAG="${TAG_REF}"; fi
           echo "Tag: ${TAG}"
+          # Nur der oberste Abschnitt kommt ins Release: die ganze Datei ist
+          # laenger als die 125 000 Zeichen, die GitHub annimmt.
+          awk '/^## /{count++} count==1' docs/release-notes.md > /tmp/notes.md
+          wc -c /tmp/notes.md
           if ! gh release view "${TAG}" >/dev/null 2>&1; then
             gh release create "${TAG}" \
               --title "AutoApplication ${TAG#v}" \
               --target "${HEAD_SHA}" \
-              --notes-file docs/release-notes.md
+              --notes-file /tmp/notes.md
           fi
           gh release upload "${TAG}" dist/*Setup.exe --clobber
-          gh release edit "${TAG}" --notes-file docs/release-notes.md
+          gh release edit "${TAG}" --notes-file /tmp/notes.md
