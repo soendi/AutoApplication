@@ -21,6 +21,7 @@ from .text import (
     normalize,
     requirement_sentence,
     salutation,
+    short_job_title,
     source_label,
     split_terms,
     werdegang_values,
@@ -529,7 +530,7 @@ def context_for(
         # Stationen aus dem Werdegang: {stationen}, {werdegang}, {letzte_stelle}.
         **werdegang_values(profile),
         # Ausbildung aus den Haekchen im Werdegang: {ausbildung}.
-        "ausbildung": ausbildung_sentence(profile),
+        "ausbildung": ausbildung_sentence(profile, job),
         "verfuegbar": profile.get("verfuegbar", ""),
         "interessen": profile.get("interessen", ""),
         "faehigkeiten": profile.get("faehigkeiten", ""),
@@ -555,7 +556,9 @@ def context_for(
         values.update(
             {
                 "firma": job.company,
-                "titel": job.title,
+                # Pensum und Gendermarken («(m/w/d)», «(alle)», «80-100%»)
+                # stehen nie in Mail oder Anschreiben.
+                "titel": short_job_title(job.title),
                 "ort": job.city,
                 "pensum": job.workload,
                 "stellen_id": job.source_id,

@@ -8,6 +8,7 @@ from autoapplication.core.readiness import (
     check_readiness,
     readiness_badge,
     requirements,
+    wants_commercial_education,
 )
 
 ANZEIGE = {
@@ -26,6 +27,33 @@ ANZEIGE = {
         "Wohnsitz in der Region\n"
     ),
 }
+
+
+def test_commercial_education_comes_from_the_requirement() -> None:
+    # Die Pruefung folgt der Anforderungserkennung.
+    assert wants_commercial_education(ANZEIGE)
+    assert wants_commercial_education(
+        {"description": "Abgeschlossene kaufmännische Lehre"}
+    )
+    # Mit Fachrichtung steht sie im Detail, der Zusatz in der Beschriftung.
+    assert wants_commercial_education(
+        {"description": "Abgeschlossene kaufmännische Ausbildung als Kaufmann"}
+    )
+    # «kaufmännisch» und «Ausbildung» in verschiedenen Saetzen zaehlen nicht.
+    assert not wants_commercial_education(
+        {
+            "title": "Sachbearbeiter",
+            "description": (
+                "Kaufmännisches Denken ist wichtig.\n"
+                "Wir bieten eine gründliche Einarbeitung."
+            ),
+        }
+    )
+    # «von Vorteil» ist keine Pflicht.
+    assert not wants_commercial_education(
+        {"description": "Kaufmännische Ausbildung von Vorteil."}
+    )
+    assert not wants_commercial_education({"description": "Disposition und Zoll"})
 
 
 def _profile(**changes: object) -> dict[str, object]:

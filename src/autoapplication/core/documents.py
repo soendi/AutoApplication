@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import app_home
-from .text import ausbildung_sentence, werdegang_values
+from .text import ausbildung_sentence, short_job_title, werdegang_values
 
 log = logging.getLogger(__name__)
 
@@ -436,7 +436,11 @@ def letter_flow(
         Text(f"{origin}, {stamp}" if origin else stamp, FONT_SIZE, align="right", gap=14)
     )
 
-    subject = " ".join(part for part in ("Bewerbung als", job_title.strip()) if part).strip()
+    subject = " ".join(
+        part
+        for part in ("Bewerbung als", short_job_title(job_title))
+        if part
+    ).strip()
     if subject:
         flow.append(Text(subject, 11.5, bold=True, gap=22))
 
@@ -642,6 +646,7 @@ def write_cover_letter(
     """
     target = Path(folder) if folder else cover_letter_folder()
     target.mkdir(parents=True, exist_ok=True)
+    job_title = short_job_title(job_title)
     stem = re.sub(r"[^\w\-. ]+", "", f"Anschreiben {company} {job_title}").strip()
     stem = re.sub(r"\s{2,}", " ", stem)[:70] or "Anschreiben"
     stamp = (day or date.today()).isoformat()
@@ -784,7 +789,8 @@ def template_values(
     stamp = day.strftime("%d.%m.%Y")
     place = _text(profile.get("wohnort"))
     subject = " ".join(
-        part for part in ("Bewerbung als", _text(job_title)) if part
+        part for part in ("Bewerbung als", short_job_title(_text(job_title)))
+        if part
     ).strip()
     return {
         "vorname": _text(profile.get("vorname")),
@@ -801,7 +807,7 @@ def template_values(
             part for part in (_text(zip_code), _text(city)) if part
         ),
         "ort": _text(city),
-        "titel": _text(job_title),
+        "titel": short_job_title(_text(job_title)),
         "betreff": subject,
         "datum": stamp,
         "ort_datum": f"{place}, {stamp}" if place else stamp,

@@ -2471,6 +2471,12 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         ("Verkaufsleiter/in 100%", "f", "Verkaufsleiterin"),
         ("Verkauf Sachbearbeiter 80%", "f", "Verkauf Sachbearbeiter"),
         ("Verkauf Sachbearbeiter 80%", "", "Verkauf Sachbearbeiter"),
+        # Gendermarken und Pensum fallen ganz weg.
+        ("Sachbearbeiter Einkauf (m/w/d) 80-100%", "m", "Sachbearbeiter Einkauf"),
+        ("Speditionskaufmann (alle)", "f", "Speditionskaufmann"),
+        ("Logistiker (all genders) 100 %", "m", "Logistiker"),
+        ("Lagermitarbeiter (a) 60%", "f", "Lagermitarbeiter"),
+        ("Verkäuferin/Verkäufer (m/w/d), 60-80 %", "f", "Verkäuferin"),
     ],
 )
 def test_salutation_title_shortens_for_mail_and_letter(

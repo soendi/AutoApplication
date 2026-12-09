@@ -1175,50 +1175,67 @@ def ausbildung_text(rows: list[dict[str, Any]]) -> str:
     return ", ".join(names)
 
 
-def ausbildung_sentence(profile: dict[str, Any]) -> str:
-    """Ein Satz zur Ausbildung aus dem Profil.
+# Ein Ausbildungsname, der das Wort schon enthaelt: «Ausbildung zum Koch».
+_EDUCATION_NAME = re.compile(r"^(ausbildung|lehre|berufsausbildung)\b")
+
+
+def _and_list(items: list[str]) -> str:
+    """Aufzaehlung mit Komma und «und» vor dem letzten Glied."""
+    if len(items) <= 2:
+        return " und ".join(items)
+    return ", ".join(items[:-1]) + " und " + items[-1]
+
+
+def _education_entry(name: str) -> str:
+    """«meine Lehre als X» oder «meine Ausbildung zum X»."""
+    if _EDUCATION_NAME.match(normalize(name)):
+        return f"meine {name}"
+    return f"meine Lehre als {name}"
+
+
+def _education_list(names: list[str]) -> str:
+    """Die abgeschlossenen Ausbildungen, mit «meine» am Anfang."""
+    named = [_EDUCATION_NAME.match(normalize(name)) for name in names]
+    if len(names) > 1 and not any(named):
+        return f"meine Ausbildungen als {_and_list(names)}"
+    return " und ".join(_education_entry(name) for name in names)
+
+
+def ausbildung_sentence(profile: dict[str, Any], job: Any = None) -> str:
+    """Ein Satz zur abgeschlossenen Ausbildung aus dem Profil.
 
     Die Haekchen im Werdegang schreiben die Ausbildung als Text ins Profil;
     eine offene Ausbildung traegt dort den Zusatz «(nicht abgeschlossen)».
-    Der Brief nennt damit die eigene Ausbildung statt der festen Angabe,
-    keine Ausbildung zu haben. Ohne Eintrag im Profil bleibt es beim alten
-    Satz mit der Bereitschaft, eine Ausbildung zu machen.
+    Eine offene Ausbildung nennt der Brief nie. Fordert die Anzeige eine
+    kaufmaennische Ausbildung, nimmt der Satz darauf Bezug. Ohne Abschluss
+    im Profil bleibt es beim Satz mit der Bereitschaft, eine Ausbildung zu
+    machen.
     """
     text = " ".join(str(profile.get("ausbildung") or "").split())
-    if not text:
+    done: list[str] = []
+    for part in text.split(", "):
+        if "nicht abgeschlossen" in part:
+            continue
+        name = part.strip(" .;,")
+        if name and name not in done:
+            done.append(name)
+    if not done:
         return (
             "Eine Ausbildung in diesem Bereich habe ich nicht; ist sie für "
             "diese Stelle erforderlich, bin ich gerne bereit, eine "
             "entsprechende Ausbildung zu absolvieren."
         )
-    done: list[str] = []
-    started: list[str] = []
-    for part in text.split(", "):
-        name = part.replace("(nicht abgeschlossen)", "").strip(" .;,")
-        if not name:
-            continue
-        if "nicht abgeschlossen" in part:
-            started.append(name)
-        else:
-            done.append(name)
-    parts: list[str] = []
-    if done:
-        parts.append(
-            f"Meine Ausbildung als {', '.join(done)} habe ich abgeschlossen."
+    listed = _education_list(done)
+    # Die Anforderungserkennung liegt in readiness; der Import kommt hierher,
+    # weil readiness dieses Modul schon liest.
+    from .readiness import wants_commercial_education
+
+    if wants_commercial_education(job):
+        return (
+            "Die geforderte kaufmännische Ausbildung bringe ich mit – "
+            f"{listed}."
         )
-    if started:
-        sentence = (
-            f"Meine Ausbildung als {', '.join(started)} habe ich begonnen, "
-            "aber nicht abgeschlossen"
-        )
-        if done:
-            parts.append(f"{sentence}.")
-        else:
-            parts.append(
-                f"{sentence}; ist sie für diese Stelle erforderlich, bin ich "
-                "gerne bereit, sie zu beenden."
-            )
-    return " ".join(parts) if parts else ausbildung_sentence({})
+    return f"{listed[0].upper()}{listed[1:]} habe ich abgeschlossen."
 
 
 def experience_years(werdegang: str, today: date | None = None) -> int | None:
@@ -1689,6 +1706,38 @@ def masculine_form(value: str | None) -> str:
         lambda match: _masculine_word(match.group(0)),
         str(value),
     )
+
+
+# Gendermarken in Klammern: «(m/w/d)», «(alle)», «(all genders)», «(a)».
+_TITLE_MARK = re.compile(
+    r"\s*[(\[]\s*(?:m\s*/\s*w(?:\s*/\s*[dx])?|w\s*/\s*m(?:\s*/\s*[dx])?|"
+    r"m\.?\s*/\s*w\.?\s*/\s*d\.?|gn\*?|div|divers|alle|all\s+genders?|"
+    r"any\s+gender|m|w|f|d|x|a)"
+    r"[^)\]]*[)\]]",
+    re.IGNORECASE,
+)
+# Pensum im Titel: «80-100%», «100 %», «(60 – 80 %)».
+_TITLE_PENSUM = re.compile(
+    r"\s*[,(–\-]*\s*\b(?:\d{1,3}\s*[-–]\s*)?\d{1,3}\s*%\s*\)?"
+)
+
+
+def short_job_title(value: str | None) -> str:
+    """Stellentitel ohne Pensum und Gendermarken für Mail und Anschreiben.
+
+    «Sachbearbeiter Einkauf (m/w/d) 80-100%» wird zu «Sachbearbeiter
+    Einkauf». Die Schreibweise der Person bleibt, wie sie ist; die Form nach
+    der Einstellung «Geschlecht» setzt ``pipeline.salutation_title``. Der volle
+    Titel bleibt in der Stellenliste gespeichert.
+    """
+    text = " ".join(str(value or "").split())
+    if not text:
+        return ""
+    text = _TITLE_MARK.sub(" ", text)
+    text = _TITLE_PENSUM.sub(" ", text)
+    text = re.sub(r"[(\[]\s*[)\]]", " ", text)
+    text = re.sub(r"\s+", " ", text).strip(" ,;:–-|")
+    return text or " ".join(str(value or "").split())
 
 
 def clean_job_title(value: str | None) -> str:

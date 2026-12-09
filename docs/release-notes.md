@@ -1,3 +1,22 @@
+## AutoApplication 1.2.26
+
+### Geändert
+
+- **Titel in Mail und Anschreiben.** Gendermarken wie «(m/w/d)», «(alle)»
+  und «(all genders)» sowie das Pensum wie «80-100 %» fallen weg. Es bleibt
+  die Berufsbezeichnung in der gewählten Form: «Speditionskaufmann» oder
+  «Speditionskauffrau» gemäss Einstellung unter Persönliches → Geschlecht.
+  Der volle Titel bleibt in der Stellenliste gespeichert.
+- **Ausbildung im Brief.** Eine nicht abgeschlossene Ausbildung nennt der
+  Brief nicht mehr. Eine abgeschlossene Ausbildung steht als kurzer Satz:
+  «Meine Lehre als … habe ich abgeschlossen.» Mehrere Ausbildungen werden
+  sauber aufgezählt.
+- **Bezug auf eine geforderte kaufmännische Ausbildung.** Fordert die Anzeige
+  eine kaufmännische Ausbildung, steht im Brief: «Die geforderte
+  kaufmännische Ausbildung bringe ich mit – meine Lehre als …». Erkannt wird
+  das über die Anforderungserkennung der Bewerbungsreife, nicht über einzelne
+  Wörter im Anzeigentext.
+
 ## AutoApplication 1.2.25
 
 ### Behoben

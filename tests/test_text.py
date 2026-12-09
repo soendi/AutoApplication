@@ -13,6 +13,7 @@ from autoapplication.core.text import (
     contact_person,
     person_name,
     requirement_sentence,
+    short_job_title,
     strip_html,
     ausbildung_sentence,
     ausbildung_text,
@@ -237,22 +238,76 @@ def test_station_flags_give_the_education_text() -> None:
     assert ausbildung_text([]) == ""
 
 
+def test_short_title_drops_pensum_and_gender_marks() -> None:
+    assert (
+        short_job_title("Sachbearbeiter Einkauf (m/w/d) 80-100%")
+        == "Sachbearbeiter Einkauf"
+    )
+    assert short_job_title("Speditionskaufmann (alle)") == "Speditionskaufmann"
+    assert short_job_title("Logistiker (all genders) 100 %") == "Logistiker"
+    assert short_job_title("Lagermitarbeiter (a)") == "Lagermitarbeiter"
+    assert (
+        short_job_title("Verkäuferin/Verkäufer (m/w/d), 60-80 %")
+        == "Verkäuferin/Verkäufer"
+    )
+    # Eine Klammer ohne Gendermarke bleibt stehen.
+    assert short_job_title("Buchhalter (Teilzeit)") == "Buchhalter (Teilzeit)"
+
+
 def test_education_sentence_comes_from_the_profile() -> None:
     assert ausbildung_sentence(
         {"ausbildung": "Speditionskaufmann EFZ"}
-    ) == "Meine Ausbildung als Speditionskaufmann EFZ habe ich abgeschlossen."
+    ) == "Meine Lehre als Speditionskaufmann EFZ habe ich abgeschlossen."
+    # Den Namen, der die Ausbildung schon nennt, wiederholt der Satz nicht.
+    assert ausbildung_sentence(
+        {"ausbildung": "Ausbildung zum Koch"}
+    ) == "Meine Ausbildung zum Koch habe ich abgeschlossen."
+    # Mehrere abgeschlossene Ausbildungen stehen als Aufzaehlung im Satz.
+    assert ausbildung_sentence(
+        {"ausbildung": "Kaufmann EFZ, Logistiker EFZ"}
+    ) == "Meine Ausbildungen als Kaufmann EFZ und Logistiker EFZ habe ich abgeschlossen."
+    assert ausbildung_sentence(
+        {"ausbildung": "Ausbildung zum Koch, Kaufmann EFZ"}
+    ) == (
+        "Meine Ausbildung zum Koch und meine Lehre als Kaufmann EFZ habe ich "
+        "abgeschlossen."
+    )
+    # Eine offene Ausbildung faellt weg, die abgeschlossene bleibt.
+    assert ausbildung_sentence(
+        {"ausbildung": "Kaufmann EFZ, Koch (nicht abgeschlossen)"}
+    ) == "Meine Lehre als Kaufmann EFZ habe ich abgeschlossen."
+    # Eine offene Ausbildung nennt der Brief nie.
     started = ausbildung_sentence(
         {"ausbildung": "Kaufmann EFZ (nicht abgeschlossen)"}
     )
-    assert started.startswith(
-        "Meine Ausbildung als Kaufmann EFZ habe ich begonnen, aber nicht "
-        "abgeschlossen"
-    )
-    assert "gerne bereit, sie zu beenden" in started
+    assert "Kaufmann EFZ" not in started
+    assert "nicht abgeschlossen" not in started
     # Ohne Eintrag im Profil bleibt die Bereitschaft, eine Ausbildung zu machen.
     assert "Eine Ausbildung in diesem Bereich habe ich nicht" in (
         ausbildung_sentence({})
     )
+
+
+def test_education_sentence_names_the_requested_commercial_education() -> None:
+    profile = {"ausbildung": "Kaufmann für nationale und internationale Spedition"}
+    job = {
+        "title": "Sachbearbeiter Einkauf",
+        "description": "Wir erwarten eine abgeschlossene kaufmännische Ausbildung.",
+    }
+    assert ausbildung_sentence(profile, job) == (
+        "Die geforderte kaufmännische Ausbildung bringe ich mit – meine Lehre "
+        "als Kaufmann für nationale und internationale Spedition."
+    )
+    # Ohne Forderung bleibt es beim einfachen Satz.
+    assert ausbildung_sentence(
+        profile, {"title": "Speditionskaufmann", "description": "Zoll"}
+    ) == (
+        "Meine Lehre als Kaufmann für nationale und internationale Spedition "
+        "habe ich abgeschlossen."
+    )
+    # Eine offene Ausbildung bleibt auch bei einer Forderung unerwähnt.
+    open_profile = {"ausbildung": "Kaufmann EFZ (nicht abgeschlossen)"}
+    assert "Kaufmann EFZ" not in ausbildung_sentence(open_profile, job)
 
 
 def test_station_key_follows_the_content() -> None:

@@ -600,6 +600,25 @@ def requirements(job: dict[str, Any]) -> list[Requirement]:
     return list(found.values())
 
 
+def wants_commercial_education(job: Any) -> bool:
+    """Fordert die Anzeige eine kaufmaennische Ausbildung?
+
+    Gelesen wird die Anforderungserkennung. Es zaehlt nur eine Ausbildung mit
+    dem Zusatz «kaufmaennisch», nicht ein beliebiges Vorkommen der beiden
+    Woerter irgendwo in der Anzeige.
+    """
+    row = job.to_row() if hasattr(job, "to_row") else job
+    if not isinstance(row, dict):
+        return False
+    for requirement in requirements(row):
+        if requirement.kind != "ausbildung":
+            continue
+        folded = _fold(f"{requirement.label} {requirement.detail}")
+        if "kaufmannisch" in folded or "kaufmaennisch" in folded:
+            return True
+    return False
+
+
 # ----------------------------------------------------------------------
 # Anforderungen gegen das Profil pruefen
 # ----------------------------------------------------------------------

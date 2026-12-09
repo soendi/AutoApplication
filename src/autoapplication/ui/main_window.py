@@ -951,7 +951,7 @@ class MainWindow(QMainWindow):
                 if isinstance(item, dict)
             ],
             letter_pdf="Anschreiben" in (preview.get("attachments") or []),
-            title=str(row.get("title") or ""),
+            title=str(preview.get("title") or row.get("title") or ""),
             company=str(row.get("company") or ""),
             company_source=str(preview.get("company_source") or ""),
             salary_basis=str(preview.get("salary_basis") or ""),

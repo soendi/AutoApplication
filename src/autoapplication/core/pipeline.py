@@ -87,6 +87,7 @@ from .text import (
     application_email,
     clean_email,
     clean_job_title,
+    short_job_title,
     contact_name,
     contact_person,
     contact_person_by_name,
@@ -193,16 +194,6 @@ _ZIP_CITY_RE = re.compile(r"\b([1-9]\d{3})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\
 _STREET_RE = re.compile(
     r"\b([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40}?"
     r"(?:strasse|str\.|weg|platz|gasse|allee|ring|hof|rain)\s*\d+\s*[a-zA-Z]?)\b"
-)
-# Geschlechtsangaben in Klammern: «(m/w/d)», «(w/m/d)», «(gn)».
-_TITLE_GENDER = re.compile(
-    r"\s*[(\[]\s*(?:m|w|f|d|gn\*?|div|m\s*/\s*w|w\s*/\s*m|m/w/d|w/m/d)"
-    r"[^)\]]*[)\]]",
-    re.IGNORECASE,
-)
-# Pensum am Ende des Titels: «Exportleiter/in Seefracht 100%».
-_TITLE_WORKLOAD = re.compile(
-    r"[\s,(–\-]*\b(?:\d{1,3}\s*[-–]\s*)?\d{1,3}\s*%(?!\d)\s*\)?"
 )
 # Weibliche Form zuerst: «Verkäuferin/Verkäufer».
 _TITLE_FEMALE_PAIR = re.compile(
@@ -380,7 +371,9 @@ def salutation_title(title: str, gender: str = "") -> str:
     if not value:
         return ""
     key = _gender_key(gender)
-    value = _TITLE_GENDER.sub(" ", value)
+    # Pensum und Gendermarken («(m/w/d)», «(alle)», «(all genders)»,
+    # «80-100%») fallen vor der Anredeform weg.
+    value = short_job_title(value)
     # Genderschreibweise vereinheitlichen: «Disponent /in», «Disponent*in»,
     # «Disponent:in», «Disponent/-in», «Disponent (in)» und «DisponentIn»
     # werden zu «Disponent/in» – daraus entsteht «Disponent» oder
@@ -408,7 +401,6 @@ def salutation_title(title: str, gender: str = "") -> str:
         ),
         value,
     )
-    value = _TITLE_WORKLOAD.sub(" ", value)
     value = _TITLE_FEMALE_PAIR.sub(
         lambda match: (
             match.group(1) if key == "f"
@@ -3773,6 +3765,11 @@ class Pipeline:
             "address": self._postal_address(job),
             "warnings": warnings,
             "salutation": salutation(digest.contact_name or job.contact_name),
+            # Titel für Anschreiben und PDF: kurz, ohne Pensum und
+            # Gendermarken, in der gewählten Anredeform.
+            "title": salutation_title(
+                job.title, self.settings.text("profile.geschlecht")
+            ),
             "subject": subject,
             "body": body,
             "letter": letter,

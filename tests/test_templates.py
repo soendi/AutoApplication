@@ -599,14 +599,38 @@ def test_letter_names_the_completed_education() -> None:
     }
     _subject, body = render_mail(template, profile, _job())
     assert (
-        "Meine Ausbildung als Kaufmann für nationale und internationale "
+        "Meine Lehre als Kaufmann für nationale und internationale "
         "Spedition habe ich abgeschlossen."
         in body
     )
     assert "Ausbildung habe ich nicht abgeschlossen" not in body
 
 
-def test_letter_names_an_open_education() -> None:
+def test_letter_refers_to_a_requested_commercial_education() -> None:
+    # Fordert die Anzeige eine kaufmaennische Ausbildung, nimmt der Brief
+    # Bezug darauf.
+    template = next(item for item in load_defaults() if item.id == "einkauf")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 2024: Einkäufer, Muster AG",
+        "ausbildung": "Kaufmann für nationale und internationale Spedition",
+    }
+    job = _job(
+        description=(
+            "Wir erwarten eine abgeschlossene kaufmännische Ausbildung "
+            "und Erfahrung in der Disposition."
+        )
+    )
+    _subject, body = render_mail(template, profile, job)
+    assert (
+        "Die geforderte kaufmännische Ausbildung bringe ich mit – meine Lehre "
+        "als Kaufmann für nationale und internationale Spedition."
+        in body
+    )
+
+
+def test_letter_never_names_an_open_education() -> None:
+    # Eine offene Ausbildung nennt der Brief nicht.
     template = next(item for item in load_defaults() if item.id == "einkauf")
     profile = {
         "erfahrung_jahre": "zwölf",
@@ -614,9 +638,12 @@ def test_letter_names_an_open_education() -> None:
         "ausbildung": "Kaufmann EFZ (nicht abgeschlossen)",
     }
     _subject, body = render_mail(template, profile, _job())
+    assert "Kaufmann EFZ" not in body
+    assert "nicht abgeschlossen" not in body
     assert (
-        "Meine Ausbildung als Kaufmann EFZ habe ich begonnen, aber nicht "
-        "abgeschlossen"
+        "Eine Ausbildung in diesem Bereich habe ich nicht; ist sie für diese "
+        "Stelle erforderlich, bin ich gerne bereit, eine entsprechende "
+        "Ausbildung zu absolvieren."
         in body
     )
 
@@ -631,6 +658,21 @@ def test_letter_without_education_offers_to_train() -> None:
         "Ausbildung zu absolvieren."
         in body
     )
+
+
+def test_mail_and_letter_leave_out_gender_marks_and_pensum() -> None:
+    # Der volle Titel bleibt in der Stellenliste; Mail und Anschreiben nennen
+    # nur die Berufsbezeichnung.
+    template = next(item for item in load_defaults() if item.id == "spedition")
+    job = _job(title="Speditionskaufmann (m/w/d) 80-100 %")
+    subject, body = render_mail(
+        template, {"vorname": "Erika", "nachname": "Muster"}, job
+    )
+    assert "Speditionskaufmann" in subject
+    assert "Speditionskaufmann" in body
+    for mark in ("(m/w/d)", "80-100", "%"):
+        assert mark not in subject
+        assert mark not in body
 
 
 def test_old_no_education_sentence_is_upgraded(tmp_path) -> None:
