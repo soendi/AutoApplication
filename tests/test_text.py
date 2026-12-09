@@ -14,6 +14,7 @@ from autoapplication.core.text import (
     person_name,
     requirement_sentence,
     strip_html,
+    ausbildung_sentence,
     ausbildung_text,
     station_key,
     werdegang_rows,
@@ -234,6 +235,24 @@ def test_station_flags_give_the_education_text() -> None:
         "(nicht abgeschlossen)"
     )
     assert ausbildung_text([]) == ""
+
+
+def test_education_sentence_comes_from_the_profile() -> None:
+    assert ausbildung_sentence(
+        {"ausbildung": "Speditionskaufmann EFZ"}
+    ) == "Meine Ausbildung als Speditionskaufmann EFZ habe ich abgeschlossen."
+    started = ausbildung_sentence(
+        {"ausbildung": "Kaufmann EFZ (nicht abgeschlossen)"}
+    )
+    assert started.startswith(
+        "Meine Ausbildung als Kaufmann EFZ habe ich begonnen, aber nicht "
+        "abgeschlossen"
+    )
+    assert "gerne bereit, sie zu beenden" in started
+    # Ohne Eintrag im Profil bleibt die Bereitschaft, eine Ausbildung zu machen.
+    assert "Eine Ausbildung in diesem Bereich habe ich nicht" in (
+        ausbildung_sentence({})
+    )
 
 
 def test_station_key_follows_the_content() -> None:

@@ -1175,6 +1175,52 @@ def ausbildung_text(rows: list[dict[str, Any]]) -> str:
     return ", ".join(names)
 
 
+def ausbildung_sentence(profile: dict[str, Any]) -> str:
+    """Ein Satz zur Ausbildung aus dem Profil.
+
+    Die Haekchen im Werdegang schreiben die Ausbildung als Text ins Profil;
+    eine offene Ausbildung traegt dort den Zusatz «(nicht abgeschlossen)».
+    Der Brief nennt damit die eigene Ausbildung statt der festen Angabe,
+    keine Ausbildung zu haben. Ohne Eintrag im Profil bleibt es beim alten
+    Satz mit der Bereitschaft, eine Ausbildung zu machen.
+    """
+    text = " ".join(str(profile.get("ausbildung") or "").split())
+    if not text:
+        return (
+            "Eine Ausbildung in diesem Bereich habe ich nicht; ist sie für "
+            "diese Stelle erforderlich, bin ich gerne bereit, eine "
+            "entsprechende Ausbildung zu absolvieren."
+        )
+    done: list[str] = []
+    started: list[str] = []
+    for part in text.split(", "):
+        name = part.replace("(nicht abgeschlossen)", "").strip(" .;,")
+        if not name:
+            continue
+        if "nicht abgeschlossen" in part:
+            started.append(name)
+        else:
+            done.append(name)
+    parts: list[str] = []
+    if done:
+        parts.append(
+            f"Meine Ausbildung als {', '.join(done)} habe ich abgeschlossen."
+        )
+    if started:
+        sentence = (
+            f"Meine Ausbildung als {', '.join(started)} habe ich begonnen, "
+            "aber nicht abgeschlossen"
+        )
+        if done:
+            parts.append(f"{sentence}.")
+        else:
+            parts.append(
+                f"{sentence}; ist sie für diese Stelle erforderlich, bin ich "
+                "gerne bereit, sie zu beenden."
+            )
+    return " ".join(parts) if parts else ausbildung_sentence({})
+
+
 def experience_years(werdegang: str, today: date | None = None) -> int | None:
     """Berufserfahrung aus den Zeitraeumen im Werdegang, in ganzen Jahren.
 

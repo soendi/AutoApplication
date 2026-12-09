@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 13
+    assert payload["version"] == 14
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -474,7 +474,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 14
+    assert loaded.revision == 15
 
 
 def test_templates_never_use_sharp_s() -> None:
@@ -571,7 +571,7 @@ def test_old_ausbildung_template_is_upgraded_to_the_schema(tmp_path) -> None:
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "ausbildung")
-    assert loaded.revision == 14
+    assert loaded.revision == 15
     assert (
         "Heute arbeite ich als {letzte_stelle}. "
         "Meine bisherigen Stationen: {stationen}."
@@ -586,6 +586,76 @@ def _job_with_requirements() -> Job:
             "- gute Deutschkenntnisse"
         )
     )
+
+
+def test_letter_names_the_completed_education() -> None:
+    # Die Haekchen im Werdegang schreiben die Ausbildung ins Profil. Der Brief
+    # nennt sie, statt faelschlich zu sagen, es gebe keine Ausbildung.
+    template = next(item for item in load_defaults() if item.id == "einkauf")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 2024: Einkäufer, Muster AG",
+        "ausbildung": "Kaufmann für nationale und internationale Spedition",
+    }
+    _subject, body = render_mail(template, profile, _job())
+    assert (
+        "Meine Ausbildung als Kaufmann für nationale und internationale "
+        "Spedition habe ich abgeschlossen."
+        in body
+    )
+    assert "Ausbildung habe ich nicht abgeschlossen" not in body
+
+
+def test_letter_names_an_open_education() -> None:
+    template = next(item for item in load_defaults() if item.id == "einkauf")
+    profile = {
+        "erfahrung_jahre": "zwölf",
+        "werdegang": "seit 2024: Einkäufer, Muster AG",
+        "ausbildung": "Kaufmann EFZ (nicht abgeschlossen)",
+    }
+    _subject, body = render_mail(template, profile, _job())
+    assert (
+        "Meine Ausbildung als Kaufmann EFZ habe ich begonnen, aber nicht "
+        "abgeschlossen"
+        in body
+    )
+
+
+def test_letter_without_education_offers_to_train() -> None:
+    template = next(item for item in load_defaults() if item.id == "einkauf")
+    profile = {"erfahrung_jahre": "zwölf", "werdegang": "seit 2024: A, B"}
+    _subject, body = render_mail(template, profile, _job())
+    assert (
+        "Eine Ausbildung in diesem Bereich habe ich nicht; ist sie für diese "
+        "Stelle erforderlich, bin ich gerne bereit, eine entsprechende "
+        "Ausbildung zu absolvieren."
+        in body
+    )
+
+
+def test_old_no_education_sentence_is_upgraded(tmp_path) -> None:
+    # Eigene Kopien mit dem alten festen Satz bekommen den Platzhalter.
+    path = tmp_path / "vorlagen.json"
+    payload = {
+        "version": 13,
+        "templates": [
+            {
+                "id": "eigene",
+                "name": "Eigene",
+                "keywords": ["Einkauf"],
+                "subject": "S",
+                "body": (
+                    "{anrede}\n\nText. Ist für die Stelle eine Ausbildung oder "
+                    "ein Kurs erforderlich, bin ich gerne bereit, diese zu "
+                    "absolvieren."
+                ),
+                "revision": 15,
+            }
+        ],
+    }
+    path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    loaded = next(item for item in load_templates(path) if item.id == "eigene")
+    assert "Text. {ausbildung}" in loaded.body
 
 
 def test_anforderungen_placeholder_is_in_every_application_template() -> None:

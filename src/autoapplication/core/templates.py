@@ -14,6 +14,7 @@ from typing import Any
 from .matching import required_languages
 from .models import Job
 from .text import (
+    ausbildung_sentence,
     format_date,
     has_term,
     job_requirements_section,
@@ -30,7 +31,7 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 13
+TEMPLATES_VERSION = 14
 
 
 def _ss(value: str) -> str:
@@ -218,9 +219,64 @@ def _upgrade(templates: list[Template]) -> bool:
         "Büroarbeit, Korrespondenz in Deutsch, Englisch und Französisch "
         "sowie der sichere Umgang mit IT-Systemen gehören zu meinem Alltag."
     )
+    # Frueher stand im Brief fest, es gebe keine Ausbildung. Jetzt nennt
+    # {ausbildung} die Ausbildung aus dem Profil - auch in alten Kopien.
+    no_education = (
+        "Eine kaufmännische Ausbildung habe ich nicht abgeschlossen; ist sie "
+        "für diese Stelle erforderlich, bin ich gerne bereit, eine "
+        "entsprechende Ausbildung zu absolvieren.",
+        "Eine abgeschlossene kaufmännische Ausbildung habe ich nicht; "
+        "verlangt die Stelle eine Ausbildung oder Weiterbildung, bin ich "
+        "jederzeit bereit, diese zu absolvieren.",
+        "Eine Ausbildung im Personalbereich habe ich nicht; ist sie "
+        "erforderlich, bin ich bereit, eine entsprechende Ausbildung zu "
+        "absolvieren.",
+        "Ist eine Ausbildung erforderlich, absolviere ich sie gerne.",
+        "Eine Ausbildung in diesem Bereich habe ich nicht; verlangt die "
+        "Stelle eine, bin ich jederzeit bereit, eine zu absolvieren.",
+        "Eine handwerkliche Ausbildung habe ich nicht; verlangt die Stelle "
+        "eine Ausbildung oder einen Kurs, bin ich bereit, diese zu "
+        "absolvieren und mich voll einzusetzen.",
+        "Ist eine Ausbildung oder ein Kurs erforderlich, absolviere ich ihn "
+        "gerne.",
+        "Eine Ausbildung im Sicherheitsbereich habe ich nicht; wird sie für "
+        "die Stelle verlangt, bin ich gerne bereit, eine Ausbildung zu "
+        "absolvieren und die erforderlichen Ausweise zu erwerben.",
+        "In Küche und Service arbeite ich mich gründlich ein; ist eine "
+        "Ausbildung oder ein Kurs erforderlich, bin ich bereit, diese zu "
+        "absolvieren.",
+        "Eine Ausbildung im Gastgewerbe habe ich nicht; wird sie verlangt, "
+        "bin ich bereit, eine zu absolvieren.",
+        "Eine landwirtschaftliche Ausbildung habe ich nicht; verlangt die "
+        "Stelle eine Ausbildung oder einen Kurs, bin ich jederzeit bereit, "
+        "diese zu absolvieren.",
+        "Eine Ausbildung im Gesundheitsbereich habe ich nicht; wird sie für "
+        "diese Stelle verlangt, bin ich jederzeit bereit, eine Ausbildung zu "
+        "absolvieren und mich mit vollem Einsatz einzubringen.",
+        "Eine Ausbildung im sozialen Bereich habe ich nicht; verlangt die "
+        "Stelle eine, bin ich gerne bereit, eine Ausbildung zu absolvieren.",
+        "Eine pädagogische Ausbildung habe ich nicht; wird sie verlangt, bin "
+        "ich bereit, eine Ausbildung zu absolvieren.",
+        "Eine Ausbildung im Marketing habe ich nicht; wird sie verlangt, bin "
+        "ich bereit, eine zu absolvieren.",
+        "Ist für die Stelle eine Ausbildung oder Weiterbildung erforderlich, "
+        "bin ich jederzeit bereit, diese zu absolvieren.",
+        "Ist für die Stelle eine Ausbildung oder ein Kurs erforderlich, bin "
+        "ich gerne bereit, diese zu absolvieren.",
+        "Neue Werkzeuge, Maschinen und Abläufe eigne ich mir schnell an; ist "
+        "eine Ausbildung oder ein Kurs erforderlich, bin ich bereit, diese zu "
+        "absolvieren.",
+        "In neue Anlagen und Steuerungen arbeite ich mich gründlich ein; eine "
+        "entsprechende Ausbildung oder Schulung absolviere ich gerne.",
+        "Ist eine Ausbildung oder ein Kurs in Qualitätssicherung "
+        "erforderlich, bin ich bereit, diese zu absolvieren.",
+    )
     changed = False
     for template in templates:
         body = template.body
+        if template.id != "ausbildung":
+            for sentence in no_education:
+                body = body.replace(sentence, "{ausbildung}")
         body = body.replace(
             training,
             "Ich bin geduldig und gut organisiert.{sprachkenntnisse}",
@@ -472,6 +528,8 @@ def context_for(
         "erfahrung": profile.get("erfahrung_jahre", ""),
         # Stationen aus dem Werdegang: {stationen}, {werdegang}, {letzte_stelle}.
         **werdegang_values(profile),
+        # Ausbildung aus den Haekchen im Werdegang: {ausbildung}.
+        "ausbildung": ausbildung_sentence(profile),
         "verfuegbar": profile.get("verfuegbar", ""),
         "interessen": profile.get("interessen", ""),
         "faehigkeiten": profile.get("faehigkeiten", ""),

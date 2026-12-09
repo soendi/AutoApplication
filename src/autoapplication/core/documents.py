@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import Any
 
 from .config import app_home
-from .text import werdegang_values
+from .text import ausbildung_sentence, werdegang_values
 
 log = logging.getLogger(__name__)
 
@@ -807,6 +807,7 @@ def template_values(
         "ort_datum": f"{place}, {stamp}" if place else stamp,
         "verfuegbar": _text(profile.get("verfuegbar")),
         "erfahrung": _text(profile.get("erfahrung_jahre")),
+        "ausbildung": ausbildung_sentence(profile),
         "text": letter,
         **{
             key: _text(value)

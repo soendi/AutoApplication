@@ -1,3 +1,18 @@
+## AutoApplication 1.2.25
+
+### Behoben
+
+- **Ausbildung im Brief.** Der Brief behauptete, eine kaufmännische Ausbildung
+  sei nicht abgeschlossen, auch wenn im Werdegang eine Ausbildung markiert und
+  als abgeschlossen gekennzeichnet war. Der Brief nennt jetzt die Ausbildung
+  aus dem Werdegang:
+  - abgeschlossen: «Meine Ausbildung als … habe ich abgeschlossen.»
+  - offen: «Meine Ausbildung als … habe ich begonnen, aber nicht abgeschlossen; …»
+  - keine Ausbildung: die bisherige Ausbildungsbereitschaft.
+- **Neuer Platzhalter `{ausbildung}`.** Er liefert immer den ganzen Satz und
+  steht in allen Standardvorlagen an der Stelle der festen Sätze. Eigene
+  Vorlagen mit dem alten Satz werden automatisch umgestellt.
+
 ## AutoApplication 1.2.24
 
 ### Geändert
