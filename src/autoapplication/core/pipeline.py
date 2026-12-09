@@ -57,6 +57,8 @@ from .names import split_person_name
 from .ostjob import (
     OstjobClient,
     OstjobError,
+    bracket_street,
+    clean_place,
     home_coordinates,
     parse_vacancy,
     search_jobs,
@@ -237,6 +239,27 @@ _FIELD_ROLES = (
     ("sicherheit", "Sicherheitsmitarbeiter"),
     ("kasse", "Kassierer"),
 )
+# Fachwort mit Zusatz: «Verkauf Bahnspedition» wird zu «Mitarbeiter im Verkauf
+# Bahnspedition». Die Präposition richtet sich nach dem Fachwort.
+_FIELD_PHRASES = {
+    "verkauf": "im Verkauf",
+    "einkauf": "im Einkauf",
+    "produktion": "in der Produktion",
+    "montage": "in der Montage",
+    "logistik": "in der Logistik",
+    "lager": "im Lager",
+    "disposition": "in der Disposition",
+    "beratung": "in der Beratung",
+    "service": "im Service",
+    "reinigung": "in der Reinigung",
+    "buchhaltung": "in der Buchhaltung",
+    "administration": "in der Administration",
+    "empfang": "im Empfang",
+    "sicherheit": "in der Sicherheit",
+    "kasse": "an der Kasse",
+}
+
+
 # Steht eines dieser Woerter im Titel, nennt er die Person schon selbst.
 _ROLE_WORDS = (
     "leiter", "mitarbeiter", "sachbearbeiter", "manager", "spezialist",
@@ -253,39 +276,86 @@ def _female_role(role: str) -> str:
     return role + "in"
 
 
+def _person_with_field(words: list[str], gender: str) -> str:
+    """«Mitarbeiter Technischer Einkauf» → «Mitarbeiter im technischen Einkauf».
+
+    Nur wenn in den folgenden Wörtern eine Fachrichtung steht. Das Adjektiv
+    davor bekommt die Dativ-Endung («-en») und wird klein geschrieben.
+    """
+    rest = [word for word in words[1:]]
+    lowered = [word.strip("&,;-–()[]").lower() for word in rest]
+    field = next(
+        (key for key in _FIELD_PHRASES if key in lowered),
+        "",
+    )
+    if not field:
+        return ""
+    preposition = _FIELD_PHRASES[field].rsplit(" ", 1)[0]
+    person = "Mitarbeiterin" if gender == "f" else "Mitarbeiter"
+    tail = list(rest)
+    head = tail[0].strip("&,;-–()[]")
+    if head.lower() != field:
+        # «Technischer Einkauf» wird zu «technischen Einkauf»: Adjektiv im
+        # Dativ, klein geschrieben. Die Endung «-er», «-es» oder «-e» fällt
+        # weg, «-en» kommt dazu.
+        for ending in ("es", "er", "e"):
+            if head.lower().endswith(ending):
+                tail[0] = head[: -len(ending)] + "en"
+                break
+        tail[0] = tail[0][:1].lower() + tail[0][1:]
+    return " ".join([person, preposition, " ".join(tail)]).strip()
+
+
 def _field_role(title: str, gender: str) -> str:
     """Reines Fachwort durch die Personenbezeichnung ersetzen.
 
-    «Verkauf Bahnspedition» wird zu «Verkäufer» oder «Verkäuferin».
-    «Verkaufsleiter» und «Verkauf Sachbearbeiter» bleiben stehen: dort nennt
-    der Titel die Person schon. Ohne Einstellung «Geschlecht» bleibt der Titel
-    unveraendert.
+    «Verkauf Bahnspedition» wird zu «Mitarbeiter im Verkauf Bahnspedition»
+    oder «Mitarbeiterin im Verkauf Bahnspedition»; der Rest des Titels bleibt
+    stehen. Steht nur das Fachwort da («Verkauf»), heisst die Person
+    «Verkäufer» oder «Verkäuferin».
+    «Verkaufsleiter» und «Verkauf Sachbearbeiter» bleiben unveraendert: dort
+    nennt der Titel die Person schon. Ohne Einstellung «Geschlecht» gilt die
+    maennliche Form - im Brief steht nie «Verkauf» oder «Disponent/in».
     """
-    if gender not in {"m", "f"}:
-        return title
     words = title.split()
     if not words:
         return title
     first = words[0].strip(",;:-–()[]").lower()
-    role = next(
-        (male for field, male in _FIELD_ROLES if first == field), ""
-    )
+    # «Mitarbeiter Technischer Einkauf & Disposition»: die Person steht schon
+    # da, die Fachrichtung folgt. Daraus wird «Mitarbeiter im technischen
+    # Einkauf & Disposition».
+    if first in {"mitarbeiter", "mitarbeiterin", "mitarbeitende", "mitarbeitender"}:
+        built = _person_with_field(words, gender)
+        if built:
+            return built
+    role = next((male for field, male in _FIELD_ROLES if first == field), "")
     if not role:
         return title
-    rest = " ".join(words[1:]).lower()
+    rest_words = words[1:]
+    rest = " ".join(rest_words).lower()
     if any(word in rest for word in _ROLE_WORDS):
         return title
-    return _female_role(role) if gender == "f" else role
+    # «Verkauf Bahnspedition»: «Mitarbeiter im Verkauf Bahnspedition». Mit
+    # Zusatz ist das die genauere Bezeichnung; ohne Zusatz genügt die
+    # Personenbezeichnung («Verkäufer», «Verkäuferin»).
+    tail = " ".join(rest_words).strip(" ,;:-–()[]")
+    if not tail:
+        return _female_role(role) if gender == "f" else role
+    phrase = _FIELD_PHRASES.get(first, f"im {words[0].strip(' ,;:-–()[]')}")
+    person = "Mitarbeiterin" if gender == "f" else "Mitarbeiter"
+    return f"{person} {phrase} {tail}".strip()
 
 
 def _gender_key(value: str) -> str:
-    """Einstellung «Geschlecht» als «m» oder «f»; leer, wenn unklar."""
+    """Einstellung «Geschlecht» als «m» oder «f».
+
+    Ohne Angabe gilt «m». So steht in Brief und Mail immer eine
+    Personenbezeichnung («Disponent»), nie die Form «Disponent/in».
+    """
     text = (value or "").strip().lower()
     if text in {"f", "frau", "weiblich", "female"}:
         return "f"
-    if text in {"m", "herr", "männlich", "maennlich", "male"}:
-        return "m"
-    return ""
+    return "m"
 
 
 def _male_form(word: str) -> str:
@@ -1927,6 +1997,29 @@ class Pipeline:
         row_after = self.store.get_job(job_id)
         return row_after is None or bool(row_after.get("expired_at"))
 
+    def _place_hints(self, job: Job) -> bool:
+        """Strasse aus der Klammer des Ortes holen, bevor die Adresse geprüft wird.
+
+        «St. Gallen (Neumarkt 4)»: «Neumarkt 4» ist die Strasse, der Ort ist
+        «St. Gallen». Das läuft vor jeder Netzabfrage, damit eine bekannte
+        Strasse im Feld steht und das Telefonbuch keine fremde ergänzt.
+        """
+        updates: dict[str, Any] = {}
+        current = (job.street or "").strip()
+        if not current:
+            street = bracket_street(job.city)
+            if street:
+                updates["street"] = street
+        place = clean_place(job.city)
+        if place and place != (job.city or "").strip():
+            updates["city"] = place
+        if not updates:
+            return False
+        self.store.update_job(job.id, **updates)
+        for key, value in updates.items():
+            setattr(job, key, value)
+        return True
+
     def _complete_job(self, job: Job) -> bool:
         """Name, E-Mail und Adresse nachschauen, solange sie fehlen.
 
@@ -1939,6 +2032,9 @@ class Pipeline:
         missing = self._missing_contact_fields(job)
         if not missing:
             return False
+        # Zuerst die Angaben aus der Anzeige selbst: Strasse aus der Klammer
+        # des Ortes, Ort ohne Klammer. Erst danach fragt das Programm Netze.
+        self._place_hints(job)
         updates: dict[str, Any] = {}
         # Fehlt die Anrede oder der Vorname, zaehlt der Name als unvollstaendig
         # und die Anzeige wird noch einmal danach abgesucht.
@@ -2016,6 +2112,9 @@ class Pipeline:
         aber nur, solange noch keiner gespeichert ist. Erfunden wird nichts:
         was keine Quelle hergibt, bleibt leer.
         """
+        # Zuerst die Strasse aus der Klammer des Ortes setzen. Sonst sucht
+        # das Telefonbuch eine Strasse, obwohl die Anzeige sie schon nennt.
+        self._place_hints(job)
         try:
             done = self._address_lookup().complete(
                 company=job.company,

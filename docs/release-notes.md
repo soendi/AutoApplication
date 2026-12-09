@@ -1,3 +1,26 @@
+## AutoApplication 1.2.17
+
+### Behoben
+
+- **Titelnormalisierung: Person und Fachrichtung.** «Verkauf Bahnspedition»
+  wird zu «Mitarbeiter im Verkauf Bahnspedition» oder «Mitarbeiterin im
+  Verkauf Bahnspedition». Die Präposition folgt dem Fachwort: «im Einkauf»,
+  «in der Buchhaltung», «an der Kasse».
+- **Person am Anfang mit Fachrichtung.** «Mitarbeiter Technischer Einkauf &
+  Disposition» wird zu «Mitarbeiter im technischen Einkauf & Disposition» oder
+  «Mitarbeiterin im technischen Einkauf & Disposition». Das Adjektiv bekommt
+  die Dativ-Endung.
+- **Genderschreibweisen ohne Einstellung «Geschlecht».** «Disponent /in
+  Geothermie», «Disponent*in», «Disponent:in» und «DisponentIn» ergeben immer
+  «Disponent» oder «Disponentin». Ohne Einstellung gilt die männliche Form;
+  «Disponent/in» steht nicht mehr in Mail und Brief.
+- **Schrägstrich führt ins Suchfeld.** «/» setzt den Cursor in das Suchfeld
+  der Stellenliste. In einem Eingabefeld schreibt «/» ganz normal weiter.
+- **Strasse aus der Klammer des Ortes.** «St. Gallen (Neumarkt 4)» setzt
+  «Neumarkt 4» ins Adressfeld, bevor die Adressprüfung läuft. So ergänzt das
+  Telefonbuch keine fremde Strasse. JobScout24 behält die Strasse schon beim
+  Einlesen.
+
 ## AutoApplication 1.2.16
 
 ### Behoben

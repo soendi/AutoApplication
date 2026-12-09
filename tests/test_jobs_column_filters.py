@@ -663,6 +663,38 @@ def test_zip_place_and_canton_have_their_own_columns(app, tmp_path) -> None:
     assert canton is not None and canton.text() == ""
 
 
+def test_slash_jumps_into_the_search_field(app, tmp_path) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    page = _page(tmp_path, [_job("a")])
+    page.show()
+    page.activateWindow()
+    page.table.setFocus()
+
+    QTest.keyClick(page.table, Qt.Key.Key_Slash)
+
+    assert page.focusWidget() is page.search
+    # Der Schrägstrich landet nicht im Suchtext.
+    assert page.search.text() == ""
+    page.hide()
+
+
+def test_slash_typed_in_the_search_field_stays_text(app, tmp_path) -> None:
+    from PySide6.QtCore import Qt
+    from PySide6.QtTest import QTest
+
+    page = _page(tmp_path, [_job("a")])
+    page.show()
+    page.activateWindow()
+    page.search.setFocus()
+
+    QTest.keyClick(page.search, Qt.Key.Key_Slash)
+
+    assert page.search.text() == "/"
+    page.hide()
+
+
 def test_the_salary_column_follows_the_ai_verdict(app, tmp_path) -> None:
     from autoapplication.ui.jobs import _salary_asked
 

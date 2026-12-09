@@ -399,6 +399,47 @@ def test_auto_prepare_needs_an_email_address(tmp_path) -> None:
     assert store.list_applications() == []
 
 
+class _Address:
+    """Ergebnis der Adressprüfung, wie es der Suchlauf erwartet."""
+
+    def __init__(self, street: str, zip: str, city: str) -> None:
+        self.street = street
+        self.zip = zip
+        self.city = city
+        self.ready = True
+
+
+def test_street_from_the_place_bracket_comes_before_the_lookup(tmp_path) -> None:
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    job = _job("41", "Sachbearbeiter", "Immobilienbewirtschaftung", ["Immobilien"])
+    # Der Ort nennt die Strasse; das Adressfeld ist noch leer.
+    job.city = "St. Gallen (Neumarkt 4)"
+    job.street = ""
+    job.zip = "9000"
+    store.upsert_job(job, now="2026-12-08T08:00:00")
+    calls: list[dict] = []
+
+    class Lookup:
+        """Adressprüfung: würde ohne Strasse «Ebnatstrasse 91a» einsetzen."""
+
+        def complete(self, **kwargs):
+            calls.append(kwargs)
+            return _Address(
+                street=kwargs["street"] or "Ebnatstrasse 91a",
+                zip=kwargs["zip_code"],
+                city=kwargs["city"],
+            )
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    # Die Adressprüfung sieht die Strasse aus der Klammer, nicht eine leere.
+    assert calls[0]["street"] == "Neumarkt 4"
+    assert calls[0]["city"] == "St. Gallen"
+    row = store.get_job(job.id)
+    assert (row["street"], row["city"]) == ("Neumarkt 4", "St. Gallen")
+
+
 def test_auto_apply_audit_also_offers_older_jobs(tmp_path) -> None:
     pipeline, store, _outlook, _settings = _pipeline(tmp_path)
     # Ältere Stelle, die nie als «passend» bewertet wurde.
@@ -2331,7 +2372,8 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
     [
         ("Exportleiter/in Seefracht 100%", "m", "Exportleiter Seefracht"),
         ("Exportleiter/in Seefracht 100%", "f", "Exportleiterin Seefracht"),
-        ("Exportleiter/in Seefracht 100%", "", "Exportleiter/in Seefracht"),
+        # Ohne Einstellung «Geschlecht» gilt die männliche Form.
+        ("Exportleiter/in Seefracht 100%", "", "Exportleiter Seefracht"),
         ("Verkäuferin/Verkäufer 80-100%", "f", "Verkäuferin"),
         ("Verkäuferin/Verkäufer 80-100%", "m", "Verkäufer"),
         ("Projektleiter:in (m/w/d)", "f", "Projektleiterin"),
@@ -2348,7 +2390,7 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         # Binnenmajuskel ohne Trennzeichen.
         ("DisponentIn", "m", "Disponent"),
         ("DisponentIn", "f", "Disponentin"),
-        ("DisponentIn", "", "Disponent/in"),
+        ("DisponentIn", "", "Disponent"),
         ("DisponentInnen", "f", "Disponentin"),
         ("LogistikerIn 100%", "m", "Logistiker"),
         ("SachbearbeiterIn", "f", "Sachbearbeiterin"),
@@ -2362,15 +2404,73 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         ("Kauffrau/-mann 100%", "m", "Kaufmann"),
         ("Fachperson Gesundheit", "m", "Fachperson Gesundheit"),
         ("Fachperson Gesundheit", "f", "Fachperson Gesundheit"),
-        # Nur die Fachrichtung im Titel: daraus wird die Person.
-        ("Verkauf Bahnspedition 100%", "m", "Verkäufer"),
-        ("Verkauf Bahnspedition 100%", "f", "Verkäuferin"),
+        # Nur die Fachrichtung im Titel: daraus wird die Person. Mit Zusatz
+        # steht «Mitarbeiter im …».
+        ("Verkauf Bahnspedition 100%", "m", "Mitarbeiter im Verkauf Bahnspedition"),
+        (
+            "Verkauf Bahnspedition 100%",
+            "f",
+            "Mitarbeiterin im Verkauf Bahnspedition",
+        ),
+        ("Verkauf Bahnspedition 100%", "", "Mitarbeiter im Verkauf Bahnspedition"),
+        ("Logistik 100%", "f", "Logistikerin"),
+        ("Logistik Bahnspedition", "m", "Mitarbeiter in der Logistik Bahnspedition"),
+        # Die Person steht schon da, die Fachrichtung folgt.
+        (
+            "Mitarbeiter Technischer Einkauf & Disposition",
+            "m",
+            "Mitarbeiter im technischen Einkauf & Disposition",
+        ),
+        (
+            "Mitarbeiter Technischer Einkauf & Disposition",
+            "f",
+            "Mitarbeiterin im technischen Einkauf & Disposition",
+        ),
+        (
+            "Mitarbeiter Technischer Einkauf & Disposition",
+            "",
+            "Mitarbeiter im technischen Einkauf & Disposition",
+        ),
+        ("Mitarbeiter Einkauf", "f", "Mitarbeiterin im Einkauf"),
+        ("Mitarbeiter Buchhaltung", "m", "Mitarbeiter in der Buchhaltung"),
+        (
+            "Mitarbeiter Technische Produktion",
+            "m",
+            "Mitarbeiter in der technischen Produktion",
+        ),
+        (
+            "Mitarbeiterin Technischer Einkauf",
+            "f",
+            "Mitarbeiterin im technischen Einkauf",
+        ),
+        ("Mitarbeiterin Verkauf", "f", "Mitarbeiterin im Verkauf"),
+        ("Mitarbeiterin Verkauf", "m", "Mitarbeiter im Verkauf"),
+        ("Mitarbeiter Lager & Versand", "m", "Mitarbeiter im Lager & Versand"),
+        ("Mitarbeiter Technisches Lager", "f", "Mitarbeiterin im technischen Lager"),
+        (
+            "Mitarbeiter Technischer Einkauf & Disposition (m/w/d) 80%",
+            "f",
+            "Mitarbeiterin im technischen Einkauf & Disposition",
+        ),
+        # Umlaute und Genderschreibweisen.
+        ("Einkauf 80-100%", "m", "Einkäufer"),
+        ("Einkauf 80-100%", "f", "Einkäuferin"),
+        ("Einkäufer/in 80%", "f", "Einkäuferin"),
+        ("VerkäuferIn 60%", "m", "Verkäufer"),
+        ("VerkäuferIn 60%", "f", "Verkäuferin"),
         ("Verkauf", "f", "Verkäuferin"),
+        # Die Beispiele aus dem Betrieb, mit Leerzeichen vor «/in».
+        ("Disponent /in Geothermie", "m", "Disponent Geothermie"),
+        ("Disponent /in Geothermie", "f", "Disponentin Geothermie"),
+        ("Disponent /in Geothermie", "", "Disponent Geothermie"),
+        ("Disponent*in Geothermie", "f", "Disponentin Geothermie"),
+        ("Disponent:in Geothermie", "m", "Disponent Geothermie"),
+        ("DisponentIn Geothermie", "f", "Disponentin Geothermie"),
         ("Logistik 100%", "m", "Logistiker"),
         # Der Titel nennt die Person selbst: bleibt stehen.
         ("Verkaufsleiter/in 100%", "f", "Verkaufsleiterin"),
         ("Verkauf Sachbearbeiter 80%", "f", "Verkauf Sachbearbeiter"),
-        ("Verkauf Bahnspedition 100%", "", "Verkauf Bahnspedition"),
+        ("Verkauf Sachbearbeiter 80%", "", "Verkauf Sachbearbeiter"),
     ],
 )
 def test_salutation_title_shortens_for_mail_and_letter(

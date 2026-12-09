@@ -744,7 +744,7 @@ class JobsPage(QWidget):
         self.search.setToolTip(
             "Gesucht wird ab drei Zeichen, eine halbe Sekunde nach der letzten "
             "Eingabe – so wird beim Tippen nicht für jeden Buchstaben neu "
-            "gefiltert."
+            "gefiltert. Tastenkürzel: «/» setzt den Cursor hierher."
         )
         # Erst nach der Pause filtern; die angewandte Suche steht in
         # _filter_text, damit ein Tastendruck ohne Wirkung nichts nachlädt.
@@ -827,6 +827,9 @@ class JobsPage(QWidget):
         layout.addLayout(filters)
 
         self.table = QTableWidget(0, len(COLUMNS))
+        # «/» führt in das Suchfeld - auch wenn die Tabelle den Fokus hat.
+        self.table.installEventFilter(self)
+        self.installEventFilter(self)
         self._filter_header = FilterHeader(self.table)
         self.table.setHorizontalHeader(self._filter_header)
         self._filter_header.set_filter_columns(
@@ -1466,6 +1469,25 @@ class JobsPage(QWidget):
         index = self.status.findData("passend")
         if index >= 0:
             self.status.setItemText(index, f"Passend ({threshold}%+)")
+
+    def eventFilter(self, watched: Any, event: Any) -> bool:
+        """Schrägstrich holt das Suchfeld nach vorn, mit dem Cursor darin.
+
+        Gilt für die Stellentabelle und die Seite. In einem Eingabefeld
+        schreibt «/» dagegen ganz normal weiter.
+        """
+        if (
+            event.type() == QEvent.Type.KeyPress
+            and event.text() == "/"
+            and not isinstance(
+                QApplication.focusWidget(),
+                (QLineEdit, QComboBox),
+            )
+        ):
+            self.search.setFocus(Qt.FocusReason.ShortcutFocusReason)
+            self.search.selectAll()
+            return True
+        return super().eventFilter(watched, event)
 
     def _filter_changed(self, text: str) -> None:
         """Beim Tippen warten; unter drei Zeichen gar nicht filtern."""

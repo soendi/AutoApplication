@@ -580,6 +580,34 @@ def test_card_place_with_sites_is_cleaned() -> None:
     assert jobs[0].city == "Vilters-Wang"
 
 
+def test_street_in_the_card_place_bracket_is_kept() -> None:
+    # «St. Gallen (Neumarkt 4)»: die Klammer nennt die Strasse.
+    page = card(
+        FIRST,
+        "Sachbearbeiter",
+        "Muster AG",
+        "St. Gallen (Neumarkt 4)",
+        "Immobilienbewirtschaftung.",
+        "80-100%",
+        "Heute",
+    )
+    jobs = parse_results(page, date(2026, 12, 8))
+
+    assert jobs[0].city == "St. Gallen"
+    assert jobs[0].street == "Neumarkt 4"
+
+
+def test_street_in_the_detail_place_bracket_is_kept() -> None:
+    page = DETAIL.replace(
+        '"streetAddress": "Bahnhofstrasse 1", ', ""
+    ).replace('"addressLocality": "Wil"', '"addressLocality": "St. Gallen (Neumarkt 4)"')
+    job = parse_detail(page)
+
+    assert job is not None
+    assert job.city == "St. Gallen"
+    assert job.street == "Neumarkt 4"
+
+
 def test_card_place_that_is_only_a_region_stays_empty() -> None:
     page = card(
         FIRST,

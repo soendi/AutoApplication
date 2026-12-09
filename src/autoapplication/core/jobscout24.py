@@ -35,6 +35,7 @@ from . import geocode
 from .config import Settings
 from .models import Job
 from .ostjob import (
+    bracket_street,
     clean_place,
     clean_zip,
     distance_limit_km,
@@ -178,6 +179,7 @@ def _card_job(block: str, reference: date) -> Job | None:
     company = ""
     city = ""
     canton = ""
+    street = ""
     company_block = _COMPANY_BLOCK.search(block)
     if company_block is not None:
         paragraphs = [_clean(item) for item in _PARAGRAPH.findall(company_block.group(0))]
@@ -185,6 +187,10 @@ def _card_job(block: str, reference: date) -> Job | None:
         company = paragraphs[0] if paragraphs else ""
         if len(paragraphs) > 1:
             city, canton = split_city(paragraphs[1])
+            # «St. Gallen (Neumarkt 4)»: die Klammer nennt die Strasse. Sie
+            # wird gleich mitgespeichert; sonst füllt später das Telefonbuch
+            # eine fremde Strasse ein.
+            street = bracket_street(paragraphs[1])
     snippet_match = _SNIPPET.search(block)
     snippet = _clean(snippet_match.group(1)) if snippet_match else ""
     badges = [_clean(item) for item in _BADGE.findall(block)]
@@ -202,6 +208,7 @@ def _card_job(block: str, reference: date) -> Job | None:
         title=title,
         company=company,
         city=city,
+        street=street,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
@@ -276,7 +283,12 @@ def parse_detail(
     address = address if isinstance(address, dict) else {}
     geo = location.get("geo")
     geo = geo if isinstance(geo, dict) else {}
-    city, canton = split_city(str(address.get("addressLocality") or ""))
+    raw_city = str(address.get("addressLocality") or "")
+    city, canton = split_city(raw_city)
+    # Fehlt die Strasse im Datensatz, nennt sie oft die Klammer des Ortes.
+    street = str(address.get("streetAddress") or "").strip() or bracket_street(
+        raw_city
+    )
     region = str(address.get("addressRegion") or "").strip()
     if region:
         canton = canton_name(region)
@@ -306,7 +318,7 @@ def parse_detail(
         company=_clean(str(organization.get("name") or "")),
         city=city,
         zip=clean_zip(address.get("postalCode")),
-        street=str(address.get("streetAddress") or "").strip(),
+        street=street,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
