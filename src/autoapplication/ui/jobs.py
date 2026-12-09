@@ -469,15 +469,15 @@ def _canton_of(job: dict[str, Any]) -> str:
 
 
 def _salary_asked(job: dict[str, Any]) -> bool:
-    """Verlangt die Anzeige eine Gehaltsvorstellung?
+    """Verlangt die Anzeige ausdrücklich eine Gehaltsvorstellung?
 
-    Die KI prüft das je Stelle. Solange ihr Befund fehlt - etwa ohne KI -,
-    entscheidet die Wortprüfung. Ein blosser Lohn im Text gibt kein «G».
+    Es zählt der Satz, der sie verlangt, in Beschreibung, Titel, Stichworten
+    oder Rohdaten. Eine Aufforderung genügt: «Geben Sie Ihre
+    Gehaltsvorstellung an.» Die KI kann den Satz verneinen («nein»); dann
+    bleibt das «G» weg. Ein blosser Lohn, eine «Entschädigung» oder eine
+    «Vergütung» verlangt nichts und gibt kein «G».
     """
-    verdict = str(job.get("salary_ask") or "").strip().casefold()
-    if verdict == "ja":
-        return True
-    if verdict == "nein":
+    if str(job.get("salary_ask") or "").strip().casefold() == "nein":
         return False
     return bool(_salary_of(job))
 

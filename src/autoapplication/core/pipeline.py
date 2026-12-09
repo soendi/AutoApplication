@@ -312,10 +312,17 @@ def salutation_title(title: str, gender: str = "") -> str:
     key = _gender_key(gender)
     value = _TITLE_GENDER.sub(" ", value)
     # Genderschreibweise vereinheitlichen: «Disponent /in», «Disponent*in»,
-    # «Disponent:in», «Disponent/-in» und «Disponent (in)» werden zu
-    # «Disponent/in» – daraus entsteht «Disponent» oder «Disponentin».
+    # «Disponent:in», «Disponent/-in», «Disponent (in)» und «DisponentIn»
+    # werden zu «Disponent/in» – daraus entsteht «Disponent» oder
+    # «Disponentin».
     value = re.sub(
         r"\s*\(\s*(in|innen)\s*\)", r"/\1", value, flags=re.IGNORECASE
+    )
+    # Binnenmajuskel ohne Trennzeichen: «DisponentIn», «DisponentInnen».
+    # Nur ein grosses «I» nach einem kleinen Buchstaben zählt; «Berlin»
+    # bleibt «Berlin». Vor einem Schrägstrich gilt die Paar-Regel.
+    value = re.sub(
+        r"(?<=[a-zäöüß])(?:Innen|In)(?![a-zA-Zäöüß/])", "/in", value
     )
     value = re.sub(
         r"\s*[(/*:]\s*-?\s*(?=in\b|innen\b|m\b|w\b|f\b)",
@@ -361,13 +368,13 @@ def salutation_title(title: str, gender: str = "") -> str:
 
 
 def _salary_ask_flag(job: Job) -> bool | None:
-    """Befund der KI zur Gehaltsfrage: ``True``, ``False`` oder offen.
+    """Befund der KI zur Gehaltsfrage: ``False`` oder offen.
 
-    Das ist dieselbe Angabe, die das «G» in der Stellenliste steuert.
+    Dieselbe Regel wie das «G» in der Stellenliste: Es zählt der Satz, der
+    den Lohn verlangt. Die KI kann ihn verneinen («nein»); ein «ja» allein
+    genügt nicht, sonst stünde der Satz bei Anzeigen ohne Aufforderung da.
     """
     verdict = str(getattr(job, "salary_ask", "") or "").strip().casefold()
-    if verdict == "ja":
-        return True
     if verdict == "nein":
         return False
     return None

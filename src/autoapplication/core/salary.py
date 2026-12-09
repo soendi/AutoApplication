@@ -189,10 +189,24 @@ AGE_MEDIAN = {
 }
 ROUNDING = 10_000
 
-# Wörter, mit denen eine Anzeige nach dem Lohn fragt.
+# Wörter, mit denen eine Anzeige nach dem Lohn FRAGT. Ein blosser Lohn,
+# «Entschädigung» oder «Vergütung» ist keine Frage: solche Zeilen gaben
+# früher ein falsches «G». Deshalb zählen nur Vorstellungs-Wörter
+# («Gehaltsvorstellung», «Lohnangabe») und eine Aufforderung mit Verb
+# («Bitte den Lohn angeben»).
 _ASK = re.compile(
-    r"(?:gehalt|gehälter|gehaltsvorstellung|lohn|lohnvorstellung|"
-    r"lohnangabe|salär|salair|entschädigung|vergütung|honorar)",
+    r"\b(?:gehalts?|lohns?|sal(?:ä|ae)rs?|salairs?)[\s\-]*"
+    r"(?:vorstellung|angabe|wunsch|erwartung)\w*"
+    r"|\b(?:gehalt|lohn|sal(?:ä|ae)r|salair)\b"
+    r"(?!\w*(?:ausweis|fortzahlung|abrechnung|system|entwicklung|"
+    r"nebenkosten|gleichheit|politik|niveau|anteil|summe|auszahlung|"
+    r"einbusse|klasse|empfänger|empfaenger|auszahlung))"
+    r"[^.!?\n]{0,60}?"
+    r"\b(?:nennen|nennt|angeben|gib|geben|mitteilen|erwarten|erbeten|"
+    r"erforderlich|erwünscht|erwuenscht|gewünscht|gewuenscht|gefragt)"
+    r"|\b(?:nennen|gib|geben|gebt|angeben|mitteilen|erbeten|erwarten|"
+    r"erwünscht|erwuenscht|gewünscht|gewuenscht)\b[^.!?\n]{0,50}?"
+    r"\b(?:gehalt|lohn|sal(?:ä|ae)r)\w*\b",
     re.IGNORECASE,
 )
 # Berufsgruppen: Stichworte in der Reihenfolge der Hauptgruppen.
@@ -298,7 +312,11 @@ def plain_ad_text(text: str | None) -> str:
 
 
 def asks_for_salary(text: str | None) -> bool:
-    """Fragt die Anzeige nach dem Gehalt oder der Gehaltsvorstellung?"""
+    """Verlangt die Anzeige den Lohn oder die Gehaltsvorstellung?
+
+    Eine Aufforderung genügt: «Geben Sie Ihre Gehaltsvorstellung an.» ist
+    keine Frage, zählt aber.
+    """
     return bool(_ASK.search(plain_ad_text(text)))
 
 

@@ -36,9 +36,30 @@ TODAY = date(2026, 12, 8)
 
 def test_asks_for_salary() -> None:
     assert asks_for_salary("Bitte senden Sie uns Ihre Gehaltsvorstellung.")
-    assert asks_for_salary("Wir bieten einen fairen Lohn.")
-    assert asks_for_salary("Salär nach Vereinbarung")
+    assert asks_for_salary("Salärvorstellung erbeten")
+    assert asks_for_salary("Bitte den Lohn bei der Bewerbung angeben.")
+    # Aufforderung statt Frage.
+    assert asks_for_salary("Geben Sie Ihre Gehaltsvorstellung an.")
+    assert asks_for_salary("Bitte geben Sie Ihr Gehalt an.")
+    assert asks_for_salary("Geben Sie Ihr Gehalt an.")
     assert not asks_for_salary("Disposition, Transport und Zoll.")
+
+
+def test_only_a_question_gives_a_salary_hint() -> None:
+    # Kein «G»: die Anzeige nennt einen Lohn oder eine Entschädigung,
+    # fragt aber nicht danach.
+    for text in (
+        "Wir bieten einen fairen Lohn.",
+        "Salär nach Vereinbarung",
+        "Entschädigung nach Vereinbarung.",
+        "Vergütung der Reisezeit.",
+        "Lohnfortzahlung im Krankheitsfall.",
+        "Lohnausweis wird benötigt.",
+        "Universalmonteur/in (Service). Aufgaben: Montage und Service.",
+        "Sachbearbeiter Immobilienbewirtschaftung 80 - 100% (m/w/d).",
+    ):
+        assert asks_for_salary(text) is False, text
+        assert salary_hint(text) == "", text
 
 
 def test_numbers_in_the_ad_never_become_the_wage() -> None:

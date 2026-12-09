@@ -668,10 +668,11 @@ def test_the_salary_column_follows_the_ai_verdict(app, tmp_path) -> None:
 
     # Die KI sagt: nicht verlangt. Trotz Lohnwort entsteht kein «G».
     assert not _salary_asked(
-        {"description": "Was kostet ein Lohn? Nein.", "salary_ask": "nein"}
+        {"description": "Bitte mit Gehaltsvorstellung.", "salary_ask": "nein"}
     )
-    # Die KI sagt: verlangt, auch wenn die Wortprüfung nichts findet.
-    assert _salary_asked({"description": "Bitte Angaben machen.", "salary_ask": "ja"})
+    # Ein «ja» der KI allein genügt nicht: der Satz muss danach fragen.
+    assert not _salary_asked({"description": "Bitte Angaben machen.", "salary_ask": "ja"})
+    assert not _salary_asked({"description": "Wir bieten einen fairen Lohn."})
     # Ohne KI-Befund entscheidet die Wortprüfung.
     assert _salary_asked({"description": "Bitte mit Gehaltsvorstellung."})
     assert not _salary_asked({"description": "Aufgaben im Lager."})
@@ -684,4 +685,4 @@ def test_the_salary_column_follows_the_ai_verdict(app, tmp_path) -> None:
     assert cell is not None and cell.text() == ""
     page = _page(tmp_path, [_job("b", description="Aufgaben im Lager.", salary_ask="ja")])
     cell = page.table.item(0, COLUMNS.index("G"))
-    assert cell is not None and cell.text() == "G"
+    assert cell is not None and cell.text() == ""

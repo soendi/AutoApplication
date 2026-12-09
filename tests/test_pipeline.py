@@ -2331,6 +2331,15 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         ("Disponent:in", "f", "Disponentin"),
         ("Disponent/-in", "m", "Disponent"),
         ("Disponent (in)", "f", "Disponentin"),
+        # Binnenmajuskel ohne Trennzeichen.
+        ("DisponentIn", "m", "Disponent"),
+        ("DisponentIn", "f", "Disponentin"),
+        ("DisponentIn", "", "Disponent/in"),
+        ("DisponentInnen", "f", "Disponentin"),
+        ("LogistikerIn 100%", "m", "Logistiker"),
+        ("SachbearbeiterIn", "f", "Sachbearbeiterin"),
+        # Kein Personenwort: bleibt stehen.
+        ("Berlin", "f", "Berlin"),
         ("Sachbearbeiter/-in 80%", "f", "Sachbearbeiterin"),
         # Echte Titel: keine falsche Personenbezeichnung erzeugen.
         ("Verkaufsberater/in", "f", "Verkaufsberaterin"),
@@ -2402,16 +2411,26 @@ def test_salary_sentence_follows_the_ai_verdict(tmp_path) -> None:
 
     pipeline, _store, _outlook, settings = _pipeline(tmp_path)
     settings.set("profile.geschlecht", "m")
-    # Kein Wort zur Gehaltsfrage im Text; die KI hat «ja» gespeichert.
-    job = _job("33", "Disponent/in", "Disposition und Zoll", ["Spedition"])
-    job.salary_ask = "ja"
-    digest = JobDigest(title=job.title, description=job.description, contact_name="")
+    template = load_defaults()[0]
 
+    # Ein «ja» der KI allein genügt nicht: ohne Frage im Text bleibt der
+    # Satz weg, genau wie das «G» in der Stellenliste.
+    plain = _job("33", "Disponent/in", "Disposition und Zoll", ["Spedition"])
+    plain.salary_ask = "ja"
+    digest = JobDigest(title=plain.title, description=plain.description, contact_name="")
     _subject, _body, letter = pipeline._write_mail(
-        load_defaults()[0], job, digest, attachments=[], day=date(2026, 12, 8)
+        template, plain, digest, attachments=[], day=date(2026, 12, 8)
     )
+    assert "Meine Lohnvorstellung liegt bei CHF" not in letter
 
-    assert "Meine Lohnvorstellung liegt bei CHF" in letter
+    # Die KI sagt «nein»: der Satz bleibt auch mit Frage im Text weg.
+    asked = _job("34", "Disponent/in", "Bitte mit Gehaltsvorstellung.", ["Spedition"])
+    asked.salary_ask = "nein"
+    digest = JobDigest(title=asked.title, description=asked.description, contact_name="")
+    _subject, _body, letter = pipeline._write_mail(
+        template, asked, digest, attachments=[], day=date(2026, 12, 8)
+    )
+    assert "Meine Lohnvorstellung liegt bei CHF" not in letter
 
 
 def test_looks_like_broker_recognises_placement_firms() -> None:

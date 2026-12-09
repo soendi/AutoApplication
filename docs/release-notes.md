@@ -1,3 +1,17 @@
+## AutoApplication 1.2.15
+
+### Behoben
+
+- **Falsches «G» bei Anzeigen ohne Aufforderung.** Die Wortprüfung zählte
+  auch «Entschädigung», «Vergütung», «Lohnfortzahlung» und «Wir bieten einen
+  Lohn». Diese Zeilen verlangen nichts. Das «G» entsteht jetzt nur bei einer
+  echten Aufforderung, etwa «Gehaltsvorstellung», «Lohnangabe»,
+  «Salärvorstellung» oder «Geben Sie Ihr Gehalt an».
+- **Ein «ja» der KI allein setzt kein «G» mehr.** Die KI kann den Satz nur
+  noch verneinen. So bleiben «G» und Lohnsatz im Brief bei derselben Regel.
+- **Titel mit «In» ohne Trennzeichen.** «DisponentIn» und «DisponentInnen»
+  werden jetzt zu «Disponent» oder «Disponentin»; «Berlin» bleibt «Berlin».
+
 ## AutoApplication 1.2.14
 
 ### Behoben
