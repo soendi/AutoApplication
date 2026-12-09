@@ -1,3 +1,35 @@
+## AutoApplication 1.2.11
+
+### Neu
+
+- **Knopf «AutoBewerbung» in der Stellenliste.** Er prüft alle gespeicherten
+  Stellen gegen die Bedingungen der Automatik. Das Fenster ist zweiteilig:
+  links stehen die Bedingungen mit ihrem Stand (grün mit ✓, rot mit ✗),
+  rechts die Stellen, die alle Bedingungen erfüllen – mit Häkchen, Titel,
+  Firma, Ort und Trefferquote. «Entwürfe anlegen» legt für die angehakten
+  Stellen Bewerbung und Mail-Entwurf im Mailkonto an. Das Häkchen
+  «Bewerbungen automatisch vorbereiten» muss dafür nicht an sein.
+- **Adressabgleich nach jedem Lauf.** Jede Stelle, die im Lauf gefunden
+  wurde, wird danach ohne Grenze nachgezogen: PLZ, Ort, Strasse, Kontakt und
+  Arbeitsweg. So hat jede neue Stelle eine vollständige Adresse – auch wenn
+  der Lauf viele Funde hatte.
+
+### Verbessert
+
+- **Die Automatik läuft in drei Stufen.** Mit «Bewerbungen automatisch
+  vorbereiten» sucht AutoApplication zuerst die Stellen, gleicht dann die
+  Adressen ab und prüft danach die AutoBewerbung. Vorher entstand der Entwurf
+  vor dem Adressabgleich; darum fehlten E-Mail-Adressen, und Stellen mit
+  Online-Bewerbungsformular wurden nicht erkannt.
+- **Die Automatik nimmt alle passenden Stellen.** Bisher bekam nur eine ganz
+  neue Stelle einen Entwurf. Jetzt zählen alle passenden Stellen ohne
+  Bewerbung – auch ältere aus der Ablage. Vor der Prüfung werden die Adressen
+  aller passenden Stellen ohne Grenze nachgezogen, damit keine Stelle nur
+  wegen einer fehlenden Adresse wegfällt.
+- **Die Statuszeile nennt die Stufen.** Sie meldet «Adressen der neuen Stellen
+  werden geprüft …», «AutoBewerbung: Adressen aller passenden Stellen werden
+  geprüft …» und «AutoBewerbung: N Entwürfe werden angelegt …».
+
 ## AutoApplication 1.2.10
 
 ### Neu

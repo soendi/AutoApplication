@@ -1,4 +1,4 @@
-# AutoApplication 1.2.10
+# AutoApplication 1.2.11
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -293,7 +293,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.10-Setup.exe` von der
+`AutoApplication-1.2.11-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -656,13 +656,26 @@ Platzhalter in Betreff und Text:
   AutoApplication jede Stunde zur vollen Stunde. Aktiv ist immer nur eine der
   beiden Varianten; mit dem Häkchen ist die Uhrzeit für den täglichen Lauf
   ausgeschaltet.
-- **Bewerbungen automatisch vorbereiten** (optional): Für jede neue passende
-  Stelle legt AutoApplication eine Bewerbung samt E-Mail-Entwurf in den
-  Entwürfen ab. Beim Einschalten erscheint ein Hinweis, der ausdrücklich
-  bestätigt werden muss; die Entwürfe sind vor dem Senden zu prüfen.
-  Jobvermittler, Stellen mit erkanntem Online-Bewerbungsformular und Stellen
-  mit offener Pflichtanforderung (siehe **Bewerbungsreife**) werden
-  übersprungen.
+- **Bewerbungen automatisch vorbereiten** (optional): Der Lauf geht dann in
+  drei Stufen. Zuerst die Stellensuche, dann der Adressabgleich (PLZ, Ort,
+  Strasse, Arbeitsweg), danach die AutoBewerbung. So stimmen die Angaben,
+  bevor geprüft wird. Für jede passende Stelle legt AutoApplication eine
+  Bewerbung samt E-Mail-Entwurf in den Entwürfen ab. Beim Einschalten
+  erscheint ein Hinweis, der ausdrücklich bestätigt werden muss; die Entwürfe
+  sind vor dem Senden zu prüfen. Jobvermittler, Stellen mit erkanntem
+  Online-Bewerbungsformular und Stellen mit offener Pflichtanforderung
+  (siehe **Bewerbungsreife**) werden übersprungen.
+- **Adressabgleich nach jedem Lauf.** Jede Stelle, die im Lauf gefunden
+  wurde, wird danach ohne Grenze nachgezogen: PLZ, Ort, Strasse, Kontakt und
+  Arbeitsweg. So hat jede neue Stelle eine vollständige Adresse – auch wenn
+  der Lauf viele Funde hatte.
+- **Knopf «AutoBewerbung»** (in der Stellenliste, neben «E-Mail vorbereiten»):
+  Er prüft alle gespeicherten Stellen gegen genau diese Bedingungen. Das
+  Fenster ist zweiteilig: links stehen die Bedingungen mit ihrem Stand
+  (etwa «E-Mail-Konto für Entwürfe bereit – verbunden»), rechts die Stellen,
+  die alle Bedingungen erfüllen. Jede hat ein Häkchen; «Entwürfe anlegen»
+  legt für die angehakten Stellen Bewerbung und Mail-Entwurf an. Das Häkchen
+  «Bewerbungen automatisch vorbereiten» muss dafür nicht an sein.
 - **Beim Start** läuft der Tageslauf einmal, wenn er heute noch nicht lief.
 - **Postfach prüfen** und **Nachfragen vorbereiten** gehen auch von Hand. Die
   Statusleiste nennt dabei die Schritte: «Prüfe gesendete E-Mails …», «Prüfe

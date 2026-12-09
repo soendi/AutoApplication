@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from PySide6.QtCore import QDateTime, Qt, QTimer, QUrl, Signal
-from PySide6.QtGui import QDesktopServices, QFont, QTextCursor
+from PySide6.QtGui import QBrush, QColor, QDesktopServices, QFont, QTextCursor
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QCheckBox,
@@ -1263,3 +1263,170 @@ class SalaryDialog(QDialog):
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
+
+
+class AutoApplyDialog(QDialog):
+    """AutoBewerbung: links die Bedingungen, rechts die passenden Stellen.
+
+    Die linke Seite nennt jede Bedingung der Automatik mit ihrem Stand. Die
+    rechte Seite zeigt nur die Stellen, die alle Bedingungen erfuellen; jede
+    hat ein Haekchen. «Entwuerfe anlegen» legt fuer die angehakten Stellen
+    Bewerbung und Mail-Entwurf an - wie die Automatik, aber erst nach dieser
+    Bestaetigung.
+    """
+
+    def __init__(self, parent: Any, audit: dict[str, Any]) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("AutoBewerbung")
+        self.resize(1040, 620)
+        self.audit = audit
+        rules = list(audit.get("rules") or [])
+        candidates = list(audit.get("candidates") or [])
+        skipped = list(audit.get("skipped") or [])
+
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(18, 16, 18, 16)
+        layout.setSpacing(10)
+
+        heading = QLabel("AutoBewerbung")
+        heading.setObjectName("CardTitle")
+        layout.addWidget(heading)
+        info = QLabel(
+            "Links stehen die Bedingungen, die eine Stelle für die AutoBewerbung "
+            "erfüllen muss. Rechts stehen die Stellen, die alle Bedingungen "
+            "erfüllen. Häkchen setzen und «Entwürfe anlegen» drücken – die "
+            "Entwürfe landen im Mailkonto und sind vor dem Senden zu prüfen."
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        panes = QHBoxLayout()
+        panes.setSpacing(12)
+
+        left = QGroupBox("Bedingungen")
+        left_layout = QVBoxLayout(left)
+        left_layout.setSpacing(6)
+        self.rules = QListWidget()
+        self.rules.setSelectionMode(QAbstractItemView.SelectionMode.NoSelection)
+        self.rules.setWordWrap(True)
+        for rule in rules:
+            ok = rule.get("ok")
+            mark = "✓" if ok is True else ("✗" if ok is False else "•")
+            text = f"{mark} {rule.get('text') or ''}"
+            value = str(rule.get("value") or "").strip()
+            if value:
+                text += f"\n     {value}"
+            item = QListWidgetItem(text)
+            colour = (
+                "#7dd48a" if ok is True else ("#e0837a" if ok is False else "#9aa3b2")
+            )
+            item.setForeground(QBrush(QColor(colour)))
+            self.rules.addItem(item)
+        left_layout.addWidget(self.rules, 1)
+        panes.addWidget(left, 1)
+
+        right = QGroupBox("Stellen")
+        right_layout = QVBoxLayout(right)
+        right_layout.setSpacing(6)
+        self.jobs = QListWidget()
+        self.jobs.setWordWrap(True)
+        for entry in candidates:
+            item = QListWidgetItem(self._entry_text(entry))
+            item.setData(Qt.ItemDataRole.UserRole, entry.get("id") or "")
+            item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+            item.setCheckState(Qt.CheckState.Checked)
+            details = str(entry.get("email") or "")
+            hint = str(entry.get("readiness") or "")
+            tip = "\n".join(
+                part
+                for part in (
+                    details,
+                    f"Bewerbungsreife: {hint}" if hint else "",
+                )
+                if part
+            )
+            if tip:
+                item.setToolTip(tip)
+            self.jobs.addItem(item)
+        if not candidates:
+            empty = QListWidgetItem(
+                "Keine Stelle erfüllt alle Bedingungen. Die Gründe stehen im "
+                "Protokoll; unten steht, wie viele Stellen geprüft wurden."
+            )
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            self.jobs.addItem(empty)
+        right_layout.addWidget(self.jobs, 1)
+        panes.addWidget(right, 2)
+
+        layout.addLayout(panes, 1)
+
+        count = QLabel(
+            f"{len(candidates)} Stelle(n) bereit · "
+            f"{len(skipped)} Stelle(n) fallen weg"
+        )
+        count.setObjectName("Hint")
+        if skipped:
+            examples = "; ".join(
+                f"{entry.get('company')}: {entry.get('reason')}"
+                for entry in skipped[:5]
+            )
+            count.setToolTip("Beispiele:\n" + examples)
+        layout.addWidget(count)
+
+        buttons = QDialogButtonBox()
+        self.create_button = buttons.addButton(
+            "Entwürfe anlegen", QDialogButtonBox.ButtonRole.AcceptRole
+        )
+        self.create_button.setObjectName("Primary")
+        cancel = buttons.addButton(
+            "Abbrechen", QDialogButtonBox.ButtonRole.RejectRole
+        )
+        cancel.setAutoDefault(False)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+        mail_ok = audit.get("mail_ok")
+        if mail_ok is None:
+            # Ohne Angabe aus der Prüfung gilt der Stand der Regeln.
+            mail_ok = any(
+                rule.get("text") == "E-Mail-Konto für Entwürfe bereit"
+                and rule.get("ok") is True
+                for rule in rules
+            )
+        if not candidates or not mail_ok:
+            self.create_button.setEnabled(False)
+        if not mail_ok:
+            count.setText(
+                count.text()
+                + " · ohne E-Mail-Konto entstehen keine Entwürfe"
+            )
+
+    @staticmethod
+    def _entry_text(entry: dict[str, Any]) -> str:
+        """Eine Zeile: Titel, Firma, Ort und Trefferquote."""
+        title = str(entry.get("title") or "Ohne Titel")
+        company = str(entry.get("company") or "").strip()
+        city = str(entry.get("city") or "").strip()
+        fit = entry.get("fit")
+        parts = [title]
+        if company:
+            parts.append(company)
+        if city:
+            parts.append(city)
+        text = " – ".join(parts)
+        if fit is not None:
+            text += f" ({int(fit)} %)"
+        return text
+
+    def checked_jobs(self) -> list[str]:
+        """Die angehakten Stellen."""
+        found: list[str] = []
+        for index in range(self.jobs.count()):
+            item = self.jobs.item(index)
+            if item.checkState() != Qt.CheckState.Checked:
+                continue
+            job_id = str(item.data(Qt.ItemDataRole.UserRole) or "")
+            if job_id:
+                found.append(job_id)
+        return found

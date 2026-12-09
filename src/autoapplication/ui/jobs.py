@@ -57,7 +57,7 @@ from ..core.templates import (
     score_template,
 )
 from ..core.text import format_date, normalize
-from .dialogs import BrokerCandidatesDialog, SalaryDialog
+from .dialogs import AutoApplyDialog, BrokerCandidatesDialog, SalaryDialog
 
 # Google Maps mit der Route von der eigenen Adresse zur Stelle.
 MAPS_ROUTE = "https://www.google.com/maps/dir/?api=1"
@@ -899,6 +899,14 @@ class JobsPage(QWidget):
         self.prepare_button = QPushButton("E-Mail vorbereiten")
         self.prepare_button.setObjectName("Primary")
         self.prepare_button.clicked.connect(self.prepare)
+        self.auto_apply_button = QPushButton("AutoBewerbung")
+        self.auto_apply_button.setToolTip(
+            "Prüft alle gespeicherten Stellen gegen die Bedingungen der "
+            "Automatik. Ein Fenster zeigt links die Bedingungen und rechts die "
+            "passenden Stellen; nach dem Anhaken entstehen die Entwürfe im "
+            "Mailkonto."
+        )
+        self.auto_apply_button.clicked.connect(self.auto_apply)
         self.open_button = QPushButton("Stelle öffnen")
         self.open_button.clicked.connect(self.open_job)
         self.ignore_button = QPushButton("Ignorieren")
@@ -916,6 +924,7 @@ class JobsPage(QWidget):
         self.broker_button.clicked.connect(self.mark_broker)
         for button in (
             self.prepare_button,
+            self.auto_apply_button,
             self.open_button,
             self.ignore_button,
             self.broker_button,
@@ -1958,6 +1967,37 @@ class JobsPage(QWidget):
         if job is None:
             return
         self.window.prepare_application(str(job.get("id")))
+
+    def auto_apply(self) -> None:
+        """Alle Stellen prüfen; nach dem Anhaken Entwürfe anlegen."""
+        audit = self.window.pipeline.auto_apply_audit()
+        dialog = AutoApplyDialog(self, audit)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        job_ids = dialog.checked_jobs()
+        if not job_ids:
+            QMessageBox.information(
+                self, "AutoBewerbung", "Es ist keine Stelle angehakt."
+            )
+            return
+
+        def done(summary: Any) -> None:
+            drafts = int(getattr(summary, "drafts", 0) or 0)
+            errors = list(getattr(summary, "errors", []) or [])
+            text = f"{drafts} Bewerbung(en) als Entwurf angelegt."
+            if errors:
+                text += "\n\nNicht erstellt:\n" + "\n".join(errors[:5])
+            text += (
+                "\n\nDie Entwürfe stehen im Mailkonto und sind vor dem Senden "
+                "zu prüfen."
+            )
+            QMessageBox.information(self, "AutoBewerbung", text)
+
+        self.window.run_task(
+            lambda: self.window.pipeline.auto_apply_jobs(job_ids),
+            done=done,
+            busy=f"AutoBewerbung: {len(job_ids)} Entwurf/Entwürfe werden angelegt …",
+        )
 
     def open_job(self) -> None:
         job = self._selected()

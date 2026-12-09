@@ -2059,16 +2059,27 @@ class Pipeline:
         return message
 
     def _complete_stored_jobs(
-        self, seen: set[str], limit: int | None = 15
+        self,
+        seen: set[str],
+        limit: int | None = 15,
+        statuses: set[str] | None = None,
+        only: set[str] | None = None,
     ) -> int:
         """Gespeicherte Stellen mit Luecken nachziehen - begrenzt je Lauf.
 
         Vollstaendige Zeilen kosten nur einen Vergleich; unvollstaendige werden
         erneut gesucht, damit am Ende jede Zeile alle Angaben zeigt.
-        ``limit=None`` zieht alle nach (Doppelklick auf «neu suchen»).
+        ``limit=None`` zieht alle nach (Doppelklick auf «neu suchen»). Mit
+        ``statuses`` werden nur Stellen mit diesem Status geprueft - die
+        AutoBewerbung braucht alle passenden Stellen vollstaendig. Mit ``only``
+        nur die Stellen dieser Kennungen - etwa alle Funde des Laufs.
         """
         done = 0
         rows = self.store.list_jobs(limit=100_000 if limit is None else 400)
+        if statuses is not None:
+            rows = [row for row in rows if str(row.get("status") or "") in statuses]
+        if only is not None:
+            rows = [row for row in rows if str(row.get("id") or "") in only]
         total = len(rows)
         for row in rows:
             if limit is not None and done >= limit:
@@ -2377,16 +2388,17 @@ class Pipeline:
         )
 
     def _auto_prepare_jobs(
-        self, job_ids: list[str], summary: RunSummary
+        self, job_ids: list[str], summary: RunSummary, *, force: bool = False
     ) -> None:
         """Fuer neue passende Stellen Bewerbung und Mail-Entwurf anlegen.
 
-        Nur wenn die Automatik eingeschaltet ist. Jobvermittler und Stellen
+        Nur wenn die Automatik eingeschaltet ist - oder mit ``force`` nach der
+        Bestaetigung im Fenster «AutoBewerbung». Jobvermittler und Stellen
         mit erkanntem Online-Bewerbungsformular bleiben aussen vor; ohne
         E-Mail-Adresse oder Mailkonto entsteht nichts. Fehler bei einer Stelle
         halten die uebrigen nicht auf - sie landen im Laufbericht.
         """
-        if not job_ids or not self.auto_prepare_enabled():
+        if not job_ids or not (force or self.auto_prepare_enabled()):
             return
         if not self.outlook_ready():
             self.store.log(
@@ -2451,6 +2463,170 @@ class Pipeline:
                 "bewerbung",
                 f"Automatisch vorbereitet: {job.title} bei {job.company}",
             )
+
+    # ------------------------------------------------------------------
+    # AutoBewerbung: erst pruefen, dann nach Bestaetigung Entwuerfe anlegen
+    # ------------------------------------------------------------------
+    def auto_apply_rules(self) -> list[dict[str, Any]]:
+        """Die Bedingungen der Automatik mit ihrem aktuellen Stand.
+
+        Reine Lesemethode fuer die linke Seite des Fensters «AutoBewerbung».
+        ``ok`` ist ``True``/``False``, wo sich der Stand pruefen laesst, und
+        ``None``, wo die Bedingung je Stelle gilt.
+        """
+        gate = self.settings.flag("matching.readiness_gate", True)
+        min_score = int(self.settings.number("matching.min_score", 2) or 2)
+        min_percent = int(self.settings.number("matching.min_percent", 50) or 50)
+        commute = float(self.settings.number("search.max_commute_km", 0) or 0)
+        brokers = len(self.settings.job_brokers())
+        mail_ok = self.mail_ready()
+        return [
+            {
+                "text": "E-Mail-Konto für Entwürfe bereit",
+                "value": "verbunden" if mail_ok else "nicht eingerichtet",
+                "ok": mail_ok,
+            },
+            {
+                "text": f"Trefferquote mindestens {min_percent} %",
+                "value": "Pflichtanforderungen, Fähigkeiten, Interessen",
+                "ok": None if min_percent > 0 else False,
+            },
+            {
+                "text": f"Mindestens {min_score} Stichworte der Briefvorlage",
+                "value": "",
+                "ok": None if min_score > 0 else False,
+            },
+            {
+                "text": "Keine offene Pflichtanforderung (Bewerbungsreife)",
+                "value": "eingeschaltet" if gate else "Prüfung ausgeschaltet",
+                "ok": None,
+            },
+            {
+                "text": "Kein Online-Bewerbungsformular",
+                "value": "",
+                "ok": None,
+            },
+            {
+                "text": "Firma ist kein Jobvermittler",
+                "value": f"{brokers} Firmen in der Liste",
+                "ok": None,
+            },
+            {
+                "text": "E-Mail-Adresse der Stelle vorhanden",
+                "value": "",
+                "ok": None,
+            },
+            {
+                "text": "Noch keine Bewerbung für die Stelle",
+                "value": "",
+                "ok": None,
+            },
+            {
+                "text": (
+                    f"Arbeitsweg höchstens {commute:.0f} km"
+                    if commute > 0
+                    else "Arbeitsweg ohne Grenze"
+                ),
+                "value": "",
+                "ok": None,
+            },
+        ]
+
+    def auto_apply_audit(
+        self, job_ids: list[str] | None = None
+    ) -> dict[str, Any]:
+        """Gespeicherte Stellen gegen die Regeln der Automatik prüfen.
+
+        Rueckgabe mit drei Teilen: ``rules`` (Bedingungen und ihr Stand),
+        ``candidates`` (Stellen, die alle Bedingungen erfuellen) und
+        ``skipped`` (die uebrigen mit dem Grund). Mit ``job_ids`` werden nur
+        diese Stellen geprueft - etwa fuer die angehakten Zeilen der Liste.
+        Reine Lesemethode: es entsteht kein Entwurf und keine Bewerbung.
+        """
+        min_percent = int(self.settings.number("matching.min_percent", 50) or 50)
+        commute = float(self.settings.number("search.max_commute_km", 0) or 0)
+        interests = self.settings.interests()
+        skills = self.settings.skills()
+        languages = self.settings.languages()
+        wanted = {str(job_id) for job_id in job_ids or [] if str(job_id)}
+        rows = (
+            [row for row in (self.store.get_job(i) for i in wanted) if row]
+            if wanted
+            else self.store.list_jobs(limit=100_000)
+        )
+        candidates: list[dict[str, Any]] = []
+        skipped: list[dict[str, Any]] = []
+        for row in rows:
+            status = str(row.get("status") or "")
+            if status in IGNORED_STATUSES or status in ARCHIVED_STATUSES:
+                continue
+            job = Job.from_row(row)
+            if self.store.application_by_job(job.id) is not None:
+                # Schon beworben oder Entwurf vorhanden: kein zweites Mal.
+                continue
+            readiness = self.job_readiness(row)
+            fit = personal_fit_detail(row, interests, skills, languages, readiness)[0]
+            entry = {
+                "id": job.id,
+                "title": job.title,
+                "company": job.company,
+                "city": job.city,
+                "fit": fit,
+                "readiness": readiness.label,
+                "email": job.contact_address().strip(),
+                "reason": "",
+            }
+            if job.has_form:
+                entry["reason"] = "Online-Bewerbungsformular"
+            elif self._broker_company(job):
+                entry["reason"] = "Jobvermittler"
+            elif readiness.open_findings:
+                entry["reason"] = (
+                    f"Bewerbungsreife {readiness.label}: {readiness.summary(1)}"
+                )
+            elif not entry["email"]:
+                entry["reason"] = "Keine E-Mail-Adresse"
+            elif (
+                commute > 0
+                and job.distance_km is not None
+                and job.distance_km > commute
+            ):
+                entry["reason"] = f"Arbeitsweg {job.distance_km:.0f} km"
+            elif fit is not None and int(fit) < min_percent:
+                entry["reason"] = f"Trefferquote {int(fit)} %"
+            elif status != "passend":
+                # Ohne Profilstichworte entscheidet die Briefvorlage, ob eine
+                # Stelle «passend» ist. Nur dieser Stand kommt für die
+                # AutoBewerbung in Frage.
+                entry["reason"] = "Nicht als passend bewertet"
+            if entry["reason"]:
+                skipped.append(entry)
+            else:
+                candidates.append(entry)
+        candidates.sort(key=lambda item: -int(item["fit"] or 0))
+        return {
+            "rules": self.auto_apply_rules(),
+            "candidates": candidates,
+            "skipped": skipped,
+            "mail_ok": self.mail_ready(),
+        }
+
+    def auto_apply_jobs(self, job_ids: list[str]) -> RunSummary:
+        """Entwuerfe fuer ausgewaehlte Stellen anlegen - wie die Automatik.
+
+        Die Auswahl hat der Benutzer im Fenster «AutoBewerbung» bestaetigt;
+        das Haekchen «Bewerbungen automatisch vorbereiten» gilt hier deshalb
+        nicht. Jede Bedingung wird trotzdem erneut geprueft, damit eine
+        inzwischen geaenderte Stelle keinen Entwurf bekommt.
+        """
+        summary = RunSummary()
+        if not self.outlook_ready():
+            summary.errors.append(
+                "Kein Mailkonto eingerichtet – es entstehen keine Entwürfe."
+            )
+            return summary
+        self._auto_prepare_jobs(list(job_ids), summary, force=True)
+        return summary
 
     def _broker_company(self, job: Job) -> bool:
         """Steht der Empfaenger in der Liste der Jobvermittler?"""
@@ -2731,7 +2907,6 @@ class Pipeline:
             key = identity_key(known_row)
             if key and key not in identities:
                 identities[key] = str(known_row.get("id") or "")
-        new_matching: list[str] = []
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
         min_percent = int(self.settings.number("matching.min_percent", 50))
         # Die Formularpruefung kostet hoechstens eine Seite je Stelle. Sie
@@ -2858,8 +3033,6 @@ class Pipeline:
             # Entwuerfe entstehen nur noch auf Klick in der Stellenliste,
             # damit zuerst die gefundenen Stellen geprueft werden koennen.
             self.store.update_job(job.id, status=status)
-            if is_new and status == "passend":
-                new_matching.append(job.id)
             self.store.log(
                 "stelle",
                 f"{label}: {job.title} bei {job.company} ({detail})",
@@ -2872,8 +3045,6 @@ class Pipeline:
                     f"{job.company}: {job.title} – unter Stellen ansehen.",
                 )
 
-        self._auto_prepare_jobs(new_matching, summary)
-
         # Aeltere Datensaetze mit Luecken ebenfalls nachziehen; im normalen
         # Lauf begrenzt, damit er nicht an vielen fremden Seiten haengt.
         seen = {job.id for job in jobs}
@@ -2883,6 +3054,15 @@ class Pipeline:
         if completed:
             self.store.log(
                 "stelle", f"Kontaktdaten ergänzt: {completed} Stellen"
+            )
+        # Jede Stelle dieses Laufs wird ohne Grenze nachgezogen: PLZ, Ort,
+        # Strasse, Kontakt und Arbeitsweg muessen vollstaendig sein.
+        self._say("Adressen der neuen Stellen werden geprüft …")
+        fresh = self._complete_stored_jobs(set(), limit=None, only=seen)
+        if fresh:
+            summary.corrected += fresh
+            self.store.log(
+                "stelle", f"Kontaktdaten ergänzt: {fresh} Stellen"
             )
         # Auch aeltere Eintraege jenseits des Arbeitswegs aussortieren.
         self._ignore_far_jobs()
@@ -2896,6 +3076,33 @@ class Pipeline:
             self.store.log(
                 "stelle", f"{gone} abgelaufene Anzeige(n) aus der Liste entfernt."
             )
+        # Die AutoBewerbung kommt zuletzt. Erst jetzt stimmen PLZ, Ort,
+        # Arbeitsweg und das F für alle Stellen - vorher entstanden Entwürfe
+        # für Stellen ohne E-Mail-Adresse oder mit Online-Formular.
+        if self.auto_prepare_enabled():
+            # Alle passenden Stellen zuerst vollstaendig nachziehen. Der
+            # normale Abgleich oben ist auf 15 Stellen begrenzt; sonst fiele
+            # eine Stelle nur wegen der fehlenden Adresse weg.
+            self._say(
+                "AutoBewerbung: Adressen aller passenden Stellen werden "
+                "geprüft …"
+            )
+            closed = self._complete_stored_jobs(
+                set(), limit=None, statuses={"passend"}
+            )
+            if closed:
+                summary.corrected += closed
+                self.store.log(
+                    "stelle", f"Kontaktdaten ergänzt: {closed} Stellen"
+                )
+            self._say("AutoBewerbung: Stellen werden gegen die Regeln geprüft …")
+            audit = self.auto_apply_audit()
+            ready = [str(entry["id"]) for entry in audit["candidates"]]
+            if ready:
+                self._say(
+                    f"AutoBewerbung: {len(ready)} Entwürfe werden angelegt …"
+                )
+            self._auto_prepare_jobs(ready, summary)
 
         self.store.meta_set("letzter_lauf", stamp)
         self.store.log("lauf", f"Stellensuche: {summary.as_text()}")

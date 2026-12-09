@@ -969,10 +969,12 @@ class SettingsPage(QWidget):
         ):
             automation_form.addRow(label, field)
         auto_prepare_hint = QLabel(
-            "Ist die Option an, legt AutoApplication für jede neue passende "
-            "Stelle eine Bewerbung mit E-Mail-Entwurf in den Entwürfen ab. "
-            "Jobvermittler und Stellen mit Online-Bewerbungsformular werden "
-            "übersprungen. Die Entwürfe sind vor dem Senden zu prüfen."
+            "Ist die Option an, sucht AutoApplication zuerst die Stellen, dann "
+            "gleicht sie Adressen und Kontakte ab und prüft danach die "
+            "AutoBewerbung. Für jede passende Stelle entsteht eine Bewerbung "
+            "mit E-Mail-Entwurf. Jobvermittler und Stellen mit "
+            "Online-Bewerbungsformular werden übersprungen. Die Entwürfe sind "
+            "vor dem Senden zu prüfen."
         )
         auto_prepare_hint.setWordWrap(True)
         auto_prepare_hint.setObjectName("Hint")

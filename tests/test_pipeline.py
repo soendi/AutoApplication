@@ -287,6 +287,74 @@ def test_auto_prepare_creates_draft_for_new_matching_job(tmp_path) -> None:
     assert store.get_job(MATCHING.id)["status"] == "beworben"
 
 
+def test_auto_prepare_runs_after_the_address_correction(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    # Eine schon bekannte Stelle: früher bekam nur eine neue Stelle einen
+    # Entwurf, und zwar vor dem Adressabgleich.
+    store.upsert_job(MATCHING, now="2026-11-01T08:00:00")
+    store.update_job(MATCHING.id, status="passend")
+    settings.set("automation.auto_prepare", True)
+
+    summary = pipeline.run_search()
+
+    assert summary.drafts == 1
+    assert len(outlook.drafts) == 1
+    assert outlook.drafts[0]["to"] == "bewerbung@muster-logistik.ch"
+    assert store.get_job(MATCHING.id)["status"] == "beworben"
+
+
+def test_every_run_checks_the_addresses_of_its_jobs(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    calls: list[tuple[object, object]] = []
+    original = pipeline._complete_stored_jobs
+
+    def spy(seen, limit=15, statuses=None, only=None):
+        result = original(seen, limit=limit, statuses=statuses, only=only)
+        calls.append((limit, tuple(sorted(only or ()))))
+        return result
+
+    pipeline._complete_stored_jobs = spy
+    pipeline.run_search()
+
+    # Ohne Grenze, nur für die Funde des Laufs - auch ohne AutoBewerbung.
+    assert (None, tuple(sorted([MATCHING.id, UNRELATED.id]))) in calls
+    assert settings.flag("automation.auto_prepare") is False
+
+
+def test_auto_prepare_pulls_all_matching_addresses_first(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    settings.set("automation.auto_prepare", True)
+    calls: list[tuple[object, object]] = []
+    original = pipeline._complete_stored_jobs
+
+    def spy(seen, limit=15, statuses=None, only=None):
+        result = original(seen, limit=limit, statuses=statuses, only=only)
+        calls.append((limit, statuses, tuple(sorted(only)) if only else None))
+        return result
+
+    pipeline._complete_stored_jobs = spy
+    pipeline.run_search()
+
+    # Vor der AutoBewerbung werden alle passenden Stellen ohne Grenze geprüft.
+    assert any(limit is None and statuses == {"passend"} for limit, statuses, _ in calls)
+
+
+def test_without_auto_prepare_no_extra_address_pass(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    calls: list[tuple[object, object]] = []
+    original = pipeline._complete_stored_jobs
+
+    def spy(seen, limit=15, statuses=None, only=None):
+        result = original(seen, limit=limit, statuses=statuses, only=only)
+        calls.append((limit, statuses, only))
+        return result
+
+    pipeline._complete_stored_jobs = spy
+    pipeline.run_search()
+
+    assert all(statuses is None for _limit, statuses, _only in calls)
+
+
 def test_auto_prepare_skips_job_brokers(tmp_path) -> None:
     pipeline, store, outlook, settings = _pipeline(tmp_path)
     settings.set("automation.auto_prepare", True)
@@ -329,6 +397,47 @@ def test_auto_prepare_needs_an_email_address(tmp_path) -> None:
 
     assert outlook.drafts == []
     assert store.list_applications() == []
+
+
+def test_auto_apply_audit_lists_only_matching_jobs(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    pipeline.run_search()
+
+    audit = pipeline.auto_apply_audit()
+
+    assert [entry["id"] for entry in audit["candidates"]] == [MATCHING.id]
+    assert audit["skipped"]
+    assert audit["mail_ok"] is True
+    assert any(rule["text"].startswith("Trefferquote") for rule in audit["rules"])
+    # Nur geprüft: es entsteht kein Entwurf.
+    assert outlook.drafts == []
+    assert store.list_applications() == []
+
+
+def test_auto_apply_jobs_creates_drafts_without_the_setting(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    pipeline.run_search()
+    assert settings.flag("automation.auto_prepare") is False
+
+    summary = pipeline.auto_apply_jobs([MATCHING.id])
+
+    assert summary.drafts == 1
+    assert len(outlook.drafts) == 1
+    assert outlook.drafts[0]["to"] == "bewerbung@muster-logistik.ch"
+    assert store.get_job(MATCHING.id)["status"] == "beworben"
+
+
+def test_auto_apply_jobs_keeps_the_checks(tmp_path) -> None:
+    pipeline, store, outlook, settings = _pipeline(tmp_path)
+    store.upsert_job(MATCHING, now="2026-11-18T08:00:00")
+    store.update_job(MATCHING.id, has_form=1, form_checked=1, status="passend")
+
+    audit = pipeline.auto_apply_audit()
+    summary = pipeline.auto_apply_jobs([MATCHING.id])
+
+    assert all(entry["id"] != MATCHING.id for entry in audit["candidates"])
+    assert summary.drafts == 0
+    assert outlook.drafts == []
 
 
 def test_old_general_status_becomes_ohne_passung(tmp_path) -> None:
