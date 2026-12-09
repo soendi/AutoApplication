@@ -1,3 +1,17 @@
+## AutoApplication 1.2.16
+
+### Behoben
+
+- **Der Knopf «AutoBewerbung» nimmt jetzt jede gespeicherte Stelle.** Bisher
+  zählte nur eine neu gefundene Stelle mit dem Stand «passend». Jetzt reicht
+  es, wenn die Stelle alle übrigen Bedingungen erfüllt: Trefferquote,
+  Stichworte, Bewerbungsreife, keine Formularstelle, kein Jobvermittler,
+  E-Mail-Adresse, noch keine Bewerbung und der Arbeitsweg.
+- **Nur beworbene, ignorierte und archivierte Stellen fallen weg.** Das
+  Fenster nennt die neue Bedingung auf der linken Seite.
+- **Der normale Suchlauf bleibt wie bisher.** Er bereitet nur neue passende
+  Stellen vor.
+
 ## AutoApplication 1.2.15
 
 ### Behoben

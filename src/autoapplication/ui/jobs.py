@@ -1977,7 +1977,8 @@ class JobsPage(QWidget):
 
     def auto_apply(self) -> None:
         """Alle Stellen prüfen; nach dem Anhaken Entwürfe anlegen."""
-        audit = self.window.pipeline.auto_apply_audit()
+        # Der Knopf nimmt jede gespeicherte Stelle, nicht nur neu gefundene.
+        audit = self.window.pipeline.auto_apply_audit(include_all=True)
         dialog = AutoApplyDialog(self, audit)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return

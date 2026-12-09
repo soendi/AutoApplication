@@ -2583,12 +2583,13 @@ class Pipeline:
     # ------------------------------------------------------------------
     # AutoBewerbung: erst pruefen, dann nach Bestaetigung Entwuerfe anlegen
     # ------------------------------------------------------------------
-    def auto_apply_rules(self) -> list[dict[str, Any]]:
+    def auto_apply_rules(self, include_all: bool = False) -> list[dict[str, Any]]:
         """Die Bedingungen der Automatik mit ihrem aktuellen Stand.
 
         Reine Lesemethode fuer die linke Seite des Fensters «AutoBewerbung».
         ``ok`` ist ``True``/``False``, wo sich der Stand pruefen laesst, und
-        ``None``, wo die Bedingung je Stelle gilt.
+        ``None``, wo die Bedingung je Stelle gilt. Mit ``include_all`` zaehlen
+        auch aeltere Stellen; dann steht das als eigene Bedingung da.
         """
         gate = self.settings.flag("matching.readiness_gate", True)
         min_score = int(self.settings.number("matching.min_score", 2) or 2)
@@ -2596,7 +2597,7 @@ class Pipeline:
         commute = float(self.settings.number("search.max_commute_km", 0) or 0)
         brokers = len(self.settings.job_brokers())
         mail_ok = self.mail_ready()
-        return [
+        rules = [
             {
                 "text": "E-Mail-Konto für Entwürfe bereit",
                 "value": "verbunden" if mail_ok else "nicht eingerichtet",
@@ -2638,6 +2639,11 @@ class Pipeline:
                 "ok": None,
             },
             {
+                "text": "Jede gespeicherte Stelle zählt, auch eine ältere",
+                "value": "nicht ignoriert, nicht archiviert",
+                "ok": None,
+            },
+            {
                 "text": (
                     f"Arbeitsweg höchstens {commute:.0f} km"
                     if commute > 0
@@ -2647,17 +2653,30 @@ class Pipeline:
                 "ok": None,
             },
         ]
+        if include_all:
+            rules.append(
+                {
+                    "text": "Jede gespeicherte Stelle zählt, auch eine ältere",
+                    "value": "nicht beworben, nicht ignoriert, nicht archiviert",
+                    "ok": None,
+                }
+            )
+        return rules
 
     def auto_apply_audit(
-        self, job_ids: list[str] | None = None
+        self, job_ids: list[str] | None = None, *, include_all: bool = False
     ) -> dict[str, Any]:
         """Gespeicherte Stellen gegen die Regeln der Automatik prüfen.
 
         Rueckgabe mit drei Teilen: ``rules`` (Bedingungen und ihr Stand),
         ``candidates`` (Stellen, die alle Bedingungen erfuellen) und
-        ``skipped`` (die uebrigen mit dem Grund). Mit ``job_ids`` werden nur
-        diese Stellen geprueft - etwa fuer die angehakten Zeilen der Liste.
-        Reine Lesemethode: es entsteht kein Entwurf und keine Bewerbung.
+        ``skipped`` (die uebrigen mit dem Grund). Jede gespeicherte Stelle
+        wird geprueft, auch eine aeltere; nur ignorierte und archivierte
+        fallen weg. Mit ``job_ids`` werden nur diese Stellen geprueft - etwa
+        fuer die angehakten Zeilen der Liste.         Reine Lesemethode: es entsteht kein Entwurf und keine Bewerbung.
+
+        Mit ``include_all`` zaehlen alle gespeicherten Stellen, auch aeltere
+        ohne den Stand «passend». Der Knopf «AutoBewerbung» nutzt das.
         """
         min_percent = int(self.settings.number("matching.min_percent", 50) or 50)
         commute = float(self.settings.number("search.max_commute_km", 0) or 0)
@@ -2710,10 +2729,10 @@ class Pipeline:
                 entry["reason"] = f"Arbeitsweg {job.distance_km:.0f} km"
             elif fit is not None and int(fit) < min_percent:
                 entry["reason"] = f"Trefferquote {int(fit)} %"
-            elif status != "passend":
+            elif not include_all and status != "passend":
                 # Ohne Profilstichworte entscheidet die Briefvorlage, ob eine
-                # Stelle «passend» ist. Nur dieser Stand kommt für die
-                # AutoBewerbung in Frage.
+                # Stelle «passend» ist. Im Suchlauf zaehlt nur dieser Stand.
+                # Der Knopf «AutoBewerbung» nimmt auch aeltere Stellen.
                 entry["reason"] = "Nicht als passend bewertet"
             if entry["reason"]:
                 skipped.append(entry)
@@ -2721,7 +2740,7 @@ class Pipeline:
                 candidates.append(entry)
         candidates.sort(key=lambda item: -int(item["fit"] or 0))
         return {
-            "rules": self.auto_apply_rules(),
+            "rules": self.auto_apply_rules(include_all),
             "candidates": candidates,
             "skipped": skipped,
             "mail_ok": self.mail_ready(),

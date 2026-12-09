@@ -1294,9 +1294,10 @@ class AutoApplyDialog(QDialog):
         layout.addWidget(heading)
         info = QLabel(
             "Links stehen die Bedingungen, die eine Stelle für die AutoBewerbung "
-            "erfüllen muss. Rechts stehen die Stellen, die alle Bedingungen "
-            "erfüllen. Häkchen setzen und «Entwürfe anlegen» drücken – die "
-            "Entwürfe landen im Mailkonto und sind vor dem Senden zu prüfen."
+            "erfüllen muss. Rechts stehen alle gespeicherten Stellen, die diese "
+            "Bedingungen erfüllen – auch ältere, nicht nur neu gefundene. "
+            "Häkchen setzen und «Entwürfe anlegen» drücken – die Entwürfe "
+            "landen im Mailkonto und sind vor dem Senden zu prüfen."
         )
         info.setWordWrap(True)
         layout.addWidget(info)

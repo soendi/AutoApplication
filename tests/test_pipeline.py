@@ -399,6 +399,20 @@ def test_auto_prepare_needs_an_email_address(tmp_path) -> None:
     assert store.list_applications() == []
 
 
+def test_auto_apply_audit_also_offers_older_jobs(tmp_path) -> None:
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    # Ältere Stelle, die nie als «passend» bewertet wurde.
+    store.upsert_job(MATCHING, now="2026-01-05T08:00:00")
+    store.update_job(MATCHING.id, status="neu", first_seen="2026-01-05T08:00:00")
+
+    # Der Knopf nimmt auch ältere Stellen; im Suchlauf zählt nur «passend».
+    assert [entry["id"] for entry in pipeline.auto_apply_audit()["candidates"]] == []
+    audit = pipeline.auto_apply_audit(include_all=True)
+
+    assert [entry["id"] for entry in audit["candidates"]] == [MATCHING.id]
+    assert any("auch eine ältere" in rule["text"] for rule in audit["rules"])
+
+
 def test_auto_apply_audit_lists_only_matching_jobs(tmp_path) -> None:
     pipeline, store, outlook, settings = _pipeline(tmp_path)
     pipeline.run_search()
