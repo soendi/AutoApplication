@@ -471,6 +471,8 @@ class RunSummary:
     duplicates: int = 0
     # Stellen, deren Adresse oder Kontakt der Lauf nachgezogen hat.
     corrected: int = 0
+    # Der Benutzer hat den Lauf abgebrochen.
+    cancelled: bool = False
     errors: list[str] = field(default_factory=list)
 
     def as_text(self) -> str:
@@ -486,6 +488,8 @@ class RunSummary:
         if self.corrected:
             parts.append(f"{self.corrected} Angaben nachgezogen")
         text = ", ".join(parts)
+        if self.cancelled:
+            text = "Abgebrochen – " + text
         if self.errors:
             text += " – " + "; ".join(self.errors[:3])
         return text
@@ -978,6 +982,8 @@ class Pipeline:
         self.notifier = notifier
         # Zwischenmeldung fuer die Statusleiste; die Oberflaeche setzt sie.
         self.progress: Callable[[str], None] | None = None
+        # Gesetzt von «Abbrechen» im Statusfenster der Stellensuche.
+        self._cancel = False
         self.templates_file = templates_file or templates_path()
         # Anzeigenseite nachlesen; im Test durch eine Attrappe ersetzbar.
         self._page_fetcher = page_fetcher or fetch_page
@@ -1204,6 +1210,19 @@ class Pipeline:
             self.progress(message)
         except Exception:  # noqa: BLE001 - eine Meldung stoppt nichts
             log.debug("Zwischenmeldung nicht angezeigt: %s", message)
+
+    def cancel_search(self) -> None:
+        """Bittet den laufenden Suchlauf abzubrechen.
+
+        Der Lauf endet beim naechsten Schritt. Die laufende Anfrage an ein
+        Portal wird noch abgewartet; danach bleibt der bisherige Stand in der
+        Ablage.
+        """
+        self._cancel = True
+
+    def _stopped(self) -> bool:
+        """Hat der Benutzer den Lauf abgebrochen?"""
+        return bool(self._cancel)
 
     def notify(self, title: str, message: str) -> None:
         self.store.log("hinweis", f"{title}: {message}")
@@ -1954,7 +1973,10 @@ class Pipeline:
                 continue
             if str(row.get("status") or "") in {"archiviert"}:
                 continue
+            if self._stopped():
+                break
             attempts += 1
+            self._say(f"Formular prüfen: {job.title} bei {job.company}")
             if self._mark_form(job, force=force):
                 done += 1
         return done
@@ -2005,7 +2027,11 @@ class Pipeline:
             url = (job.url or job.apply_url or "").strip()
             if not url.lower().startswith(("http://", "https://")):
                 continue
+            if self._stopped():
+                break
             attempts += 1
+            if attempts % 5 == 0:
+                self._say(f"Ablauf prüfen: {job.title} ({attempts} Stellen)")
             # Seite aus diesem Lauf wiederverwenden, sonst jetzt holen. Der
             # Text wird nicht behalten: ein Lauf ueber alle Stellen wuerde
             # sonst Hunderte Seiten im Speicher sammeln.
@@ -2413,7 +2439,9 @@ class Pipeline:
         if only is not None:
             rows = [row for row in rows if str(row.get("id") or "") in only]
         total = len(rows)
-        for row in rows:
+        for position, row in enumerate(rows, start=1):
+            if self._stopped():
+                break
             if limit is not None and done >= limit:
                 break
             job_id = str(row.get("id") or "")
@@ -2422,6 +2450,7 @@ class Pipeline:
             if str(row.get("status") or "") in {"ignoriert", "archiviert"}:
                 continue
             job = Job.from_row(row)
+            self._say(f"Adresse und PLZ: {job.title} ({position} von {total})")
             # Ältere Zeilen bekommen den KI-Befund zur Gehaltsfrage nach.
             self._note_salary_ask(job)
             changed = self._complete_job(job)
@@ -3213,6 +3242,8 @@ class Pipeline:
         moment = now or datetime.now(timezone.utc)
         stamp = moment.isoformat(timespec="seconds")
         summary = RunSummary()
+        # Ein neuer Lauf beginnt: ein Abbruch von vorhin gilt nicht mehr.
+        self._cancel = False
         second = self.settings.flag("search.jobscout24_enabled", False)
         if not self.settings.flag("search.api_enabled", False) and not second:
             summary.errors.append(
@@ -3230,11 +3261,15 @@ class Pipeline:
             + self.settings.skills()
             + self.settings.interests()
         )
+        self._say("Anzeigen bei ostjob.ch und JobScout24 suchen …")
         jobs, source_errors, answered = search_all(
             self.settings,
             ostjob_client=self._ostjob,
             jobscout24_client=self._jsc,
             now=moment,
+            # Die Quelle liefert die Anzeigeseiten mit: sie kommen in den
+            # Zwischenspeicher und werden nicht noch einmal geholt.
+            pages=self._page_texts,
         )
         summary.errors.extend(source_errors)
         for message in source_errors:
@@ -3258,6 +3293,14 @@ class Pipeline:
             return summary
 
         summary.found = len(jobs)
+        if self._stopped():
+            summary.cancelled = True
+            self.store.log("lauf", "Stellensuche abgebrochen.")
+            self._save_run_report(summary, full=full)
+            return summary
+        self._say(
+            f"{len(jobs)} Anzeigen geholt – Titel, Firma und Beschreibung prüfen."
+        )
         # Bekannte Anzeigen für den Dublettenvergleich: dieselbe Stelle bei
         # zwei Quellen trägt zwei verschiedene Inseratsnummern.
         identities: dict[str, str] = {}
@@ -3270,7 +3313,15 @@ class Pipeline:
         # Die Formularpruefung kostet hoechstens eine Seite je Stelle. Sie
         # laeuft fuer jede gefundene Anzeige, damit das F sofort stimmt.
 
-        for job in jobs:
+        for position, job in enumerate(jobs, start=1):
+            if self._stopped():
+                summary.cancelled = True
+                break
+            self._say(
+                f"Anzeige {position} von {len(jobs)}: {job.title} bei "
+                f"{job.company} – Handelsregister (LINDAS), Adresse und "
+                "Formular prüfen …"
+            )
             known_job = self.store.get_job(job.id)
             if known_job is None and identities:
                 # Gleiche Firma, gleicher Titel, gleicher Ort: dieselbe Stelle
@@ -3403,6 +3454,11 @@ class Pipeline:
                     f"{job.company}: {job.title} – unter Stellen ansehen.",
                 )
 
+        if summary.cancelled:
+            self.store.log("lauf", "Stellensuche abgebrochen.")
+            self._save_run_report(summary, full=full)
+            return summary
+
         # Aeltere Datensaetze mit Luecken ebenfalls nachziehen; im normalen
         # Lauf begrenzt, damit er nicht an vielen fremden Seiten haengt.
         seen = {job.id for job in jobs}
@@ -3424,11 +3480,18 @@ class Pipeline:
             )
         # Auch aeltere Eintraege jenseits des Arbeitswegs aussortieren.
         self._ignore_far_jobs()
+        if self._stopped():
+            summary.cancelled = True
+            self.store.log("lauf", "Stellensuche abgebrochen.")
+            self._save_run_report(summary, full=full)
+            return summary
+        self._say("Bewerben-Knopf und Formular prüfen («F») …")
         checked = self._check_stored_forms(seen, limit=None, force=full)
         if checked:
             self.store.log(
                 "stelle", f"Bewerbungsformular geprüft: {checked} Stellen"
             )
+        self._say("Anzeigen auf «abgelaufen» prüfen …")
         gone = self._check_expired_jobs(seen, limit=None if full else 15)
         if gone:
             self.store.log(
@@ -3581,6 +3644,8 @@ class Pipeline:
         if row is None:
             raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
         job = Job.from_row(row)
+        # HTML der Anzeige, wenn die Quelle es liefert (jobscout24).
+        page_html = ""
         if job.source == "ostjob":
             client = self._ostjob or OstjobClient()
             item = client.vacancy(job.source_id)
@@ -3588,6 +3653,7 @@ class Pipeline:
         elif job.source == "jobscout24":
             client = self._jsc or jobscout24.Jobscout24Client()
             page = client.detail_page(job.source_id)
+            page_html = page
             fresh = jobscout24.detail_job(
                 page, job.source_id, home_coordinates(self.settings)
             )
@@ -3598,6 +3664,16 @@ class Pipeline:
         else:
             raise ValueError("Diese Stelle stammt aus keiner bekannten Quelle.")
 
+        # Die eben geladene Seite gilt jetzt als der aktuelle Stand: Adress-,
+        # Kontakt- und Formularpruefung lesen sie aus dem Zwischenspeicher,
+        # statt sie ein zweites Mal zu holen. Der zweite Abruf kann als «nicht
+        # mehr vorhanden» zurueckkommen - die offene Anzeige verschwaende
+        # dann aus der Liste.
+        if page_html:
+            for candidate in (job.url, fresh.url, job.apply_url, fresh.apply_url):
+                key = (candidate or "").strip()
+                if key.lower().startswith(("http://", "https://")):
+                    self._page_texts[key] = page_html
         digest = self._digest(fresh)
         fresh = replace(
             fresh,
@@ -3675,6 +3751,10 @@ class Pipeline:
         stored_row = self.store.get_job(job.id)
         if stored_row is not None:
             self._complete_address(Job.from_row(stored_row))
+            # Der Anzeigentext ist neu: das Formular dazu wird neu geprueft,
+            # sonst bliebe das «F» nach dem Neuabruf aus.
+            latest = self.store.get_job(job.id) or stored_row
+            self._mark_form(Job.from_row(latest), force=True)
         # Was jetzt gespeichert ist, darf das Auswahlfenster anbieten - nicht
         # der alte Stand: eine geloeschte Adresse kommt so nicht zurueck.
         stored = self.store.get_job(job.id) or row

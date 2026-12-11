@@ -1,3 +1,27 @@
+## AutoApplication 1.2.31
+
+### Neu
+
+- **Statusfenster bei der Stellensuche.** Ein Klick auf «Jetzt Stellen neu
+  suchen» öffnet ein Fenster und nennt jeden Schritt: Portalabruf, «Anzeige 3
+  von 19: … bei …», Handelsregister (LINDAS), Adresse und PLZ, Formular,
+  Ablauf und AutoBewerbung. So sieht man, dass das Programm arbeitet.
+- **Abbrechen.** Der Knopf im Fenster beendet die Suche beim nächsten
+  Schritt. Die laufende Anfrage an das Portal endet zuerst. Das Ergebnis
+  heisst dann «Abgebrochen».
+- **Das Fenster bleibt offen, bis der Lauf durch ist.** Ein zweiter Klick auf
+  den Knopf hebt nur das offene Fenster hervor.
+
+### Behoben
+
+- **Kein zweiter Abruf der Anzeige.** Nach dem Portalabruf holte das
+  Programm die jobscout24-Anzeige noch einmal – beim Neuladen und im
+  Suchlauf. Jetzt gilt die schon geladene Seite. Der Zweitabruf konnte als
+  «nicht mehr vorhanden» zurückkommen; dann verschwand die Stelle aus der
+  Liste, und das «F» blieb leer.
+- **«F» nach dem Neuladen.** «Daten neu aus dem Internet holen» prüft das
+  Formular jetzt erneut. Die Stelle behält das «F».
+
 ## AutoApplication 1.2.30
 
 ### Behoben

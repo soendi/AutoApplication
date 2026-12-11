@@ -2798,6 +2798,85 @@ def test_refresh_job_reads_a_jobscout24_ad(tmp_path) -> None:
     assert "Neuer Titel" in result.message
 
 
+def test_a_cancelled_search_stops_at_the_next_step(tmp_path) -> None:
+    # «Abbrechen» im Statusfenster: der Lauf endet beim naechsten Schritt und
+    # schreibt keine halben Funde in die Ablage.
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    messages: list[str] = []
+
+    def report(message: str) -> None:
+        messages.append(message)
+        pipeline.cancel_search()
+
+    pipeline.progress = report
+    summary = pipeline.run_search()
+
+    assert summary.cancelled is True
+    assert "Abgebrochen" in summary.as_text()
+    assert store.list_jobs() == []
+    assert messages and "suchen" in messages[0]
+
+
+def test_search_run_shares_the_loaded_pages_with_the_sources(tmp_path) -> None:
+    # Der Suchlauf bekommt die Anzeigeseiten der Quelle in denselben
+    # Zwischenspeicher, den Adress- und Formularpruefung lesen.
+    pipeline, _store, _, _ = _pipeline(tmp_path)
+    seen: dict = {}
+
+    def fake_search(settings, **kwargs):
+        seen.update(kwargs)
+        return [], [], []
+
+    monkeypatch = pytest.MonkeyPatch()
+    monkeypatch.setattr("autoapplication.core.pipeline.search_all", fake_search)
+    try:
+        pipeline.run_search()
+    finally:
+        monkeypatch.undo()
+    assert seen["pages"] is pipeline._page_texts
+
+
+def test_refresh_job_marks_the_form_from_the_loaded_page(tmp_path) -> None:
+    # Die Detailseite ist schon geladen: sie ist auch der Text fuer die
+    # Formularpruefung. Ein zweiter Abruf derselben Adresse entfaellt.
+    fetched: list[str] = []
+
+    def fetch(url: str) -> str:
+        # Ein zweiter Abruf kaeme als «abgelaufen» zurueck - die Zeile
+        # verschwaende dann, obwohl die Anzeige offen ist.
+        fetched.append(url)
+        return EXPIRED_PAGE
+
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=fetch)
+    old = _job(
+        "33333333-3333-3333-3333-333333333333",
+        "Alter Titel",
+        "Alt",
+        ["Spedition"],
+    )
+    old.source = "jobscout24"
+    old.id = f"jobscout24:{old.source_id}"
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    html = """<script type="application/ld+json">
+    {"@type": "JobPosting", "title": "Solution Engineer",
+     "description": "Neue Beschreibung mit Zoll", "datePosted": "2026-12-01",
+     "hiringOrganization": {"name": "Neue Firma AG"},
+     "jobLocation": {"address": {"addressLocality": "St. Gallen",
+       "postalCode": "9000", "streetAddress": "Bahnhofstrasse 7"}},
+     "identifier": {"value": "33333333-3333-3333-3333-333333333333"}}
+    </script>
+    <button type="button" data-testid="external-apply-login">Bewerben</button>"""
+    pipeline._jsc = DetailJobscout(html)
+
+    pipeline.refresh_job(f"jobscout24:{old.source_id}")
+
+    row = store.get_job(f"jobscout24:{old.source_id}")
+    assert row is not None
+    assert fetched == []
+    assert row["has_form"] == 1
+    assert row["form_checked"] == 1
+
+
 def test_refresh_job_cleans_the_address_of_this_job(tmp_path) -> None:
     # Nach «Daten neu aus dem Internet holen» läuft die Adressbereinigung
     # für genau diese eine Stelle.

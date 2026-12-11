@@ -39,6 +39,89 @@ from .theme import tone
 from .workers import Task, wait_for_tasks
 
 
+class SearchProgressDialog(QDialog):
+    """Zeigt Schritt fuer Schritt, was die Stellensuche gerade tut.
+
+    Die Suche laeuft im Hintergrund und braucht oft Minuten. Das Fenster
+    nennt jeden Schritt im Klartext, damit niemand ein haengendes Programm
+    vermutet, und bietet einen Knopf zum Abbrechen.
+    """
+
+    cancel_requested = Signal()
+
+    def __init__(self, parent: Any = None) -> None:
+        super().__init__(parent)
+        self.setWindowTitle("Stellensuche läuft")
+        self.setMinimumWidth(560)
+        self.setWindowFlag(Qt.WindowType.WindowContextHelpButtonHint, False)
+        self._running = True
+        layout = QVBoxLayout(self)
+        layout.setSpacing(10)
+
+        headline = QLabel("Stellen werden gesucht …")
+        font = QFont(headline.font())
+        font.setBold(True)
+        headline.setFont(font)
+        layout.addWidget(headline)
+
+        self.step = QLabel("Vorbereitung läuft.")
+        self.step.setObjectName("Hint")
+        self.step.setWordWrap(True)
+        layout.addWidget(self.step)
+
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        # Nur die letzten Schritte behalten; ein Lauf kann Hunderte melden.
+        self.log.setMaximumBlockCount(500)
+        self.log.setMinimumHeight(170)
+        layout.addWidget(self.log)
+
+        buttons = QHBoxLayout()
+        buttons.addStretch(1)
+        self.cancel_button = QPushButton("Abbrechen")
+        self.cancel_button.clicked.connect(self._cancel)
+        buttons.addWidget(self.cancel_button)
+        layout.addLayout(buttons)
+
+    def show_step(self, message: str) -> None:
+        """Einen Schritt anzeigen und im Verlauf festhalten."""
+        text = (message or "").strip()
+        if not text or not self._running:
+            return
+        self.step.setText(text)
+        self.log.appendPlainText(text)
+
+    def finish(self, message: str = "") -> None:
+        """Lauf ist durch: Knopf aus, Fenster schliessen."""
+        if message:
+            self.show_step(message)
+        self._running = False
+        self.cancel_button.setEnabled(False)
+        self.close()
+
+    def _cancel(self) -> None:
+        self.cancel_button.setEnabled(False)
+        self.cancel_button.setText("Wird abgebrochen …")
+        self.step.setText(
+            "Die Suche wird abgebrochen. Die laufende Anfrage an das Portal "
+            "endet zuerst."
+        )
+        self.log.appendPlainText("Abbruch angefordert.")
+        self.cancel_requested.emit()
+
+    def closeEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Namensschema
+        # Nicht waehrend des Laufs schliessen: der Knopf ist der Weg.
+        if self._running:
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def reject(self) -> None:  # pragma: no cover - Esc waehrend des Laufs
+        if self._running:
+            return
+        super().reject()
+
+
 class PlaceChoiceDialog(QDialog):
     """Mehrere Ortsvorschlaege: je Feld eine Auswahl, OK uebernimmt sie."""
 

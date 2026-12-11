@@ -274,6 +274,19 @@ def test_search_loads_details_for_candidates(tmp_path) -> None:
     assert "detail_pending" not in jobs[0].raw["jobscout24"]
 
 
+def test_search_keeps_the_loaded_detail_pages(tmp_path) -> None:
+    # Die Pipeline liest die Anzeige aus diesem Zwischenspeicher. Sonst holt
+    # sie dieselbe Seite ein zweites Mal - und der zweite Abruf kann als
+    # «nicht mehr vorhanden» zurueckkommen.
+    pages: dict[str, str] = {}
+    jobs = search_jobs(
+        settings(tmp_path), client=FakeClient(), now=datetime(2026, 12, 8, 9, 0), pages=pages
+    )
+    assert len(jobs) == 2
+    assert pages[jobs[0].url] == DETAIL
+    assert pages[jobs[1].url] == SECOND_DETAIL
+
+
 def test_search_stops_at_the_detail_budget(tmp_path) -> None:
     fake = FakeClient()
     jobs = search_jobs(

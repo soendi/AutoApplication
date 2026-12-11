@@ -622,6 +622,7 @@ def search_jobs(
     now: datetime | None = None,
     home: tuple[float, float] | None = None,
     lookup: PlaceLookup | None = None,
+    pages: dict[str, str] | None = None,
 ) -> list[Job]:
     """Alle Suchbegriffe abarbeiten und die Anzeigen vollstaendig nachladen.
 
@@ -634,6 +635,9 @@ def search_jobs(
     Reichweite werden verworfen. Ohne ermittelbare Entfernung bleibt die
     Stelle stehen und wird im Protokoll gezaehlt – verworfen wird nur, was
     sicher zu weit weg ist.
+
+    ``pages`` sammelt die geladenen Detailseiten je Adresse. Die Pipeline
+    liest sie daraus, statt dieselbe Seite ein zweites Mal zu holen.
     """
     client = client or Jobscout24Client()
     moment = now or datetime.now(timezone.utc)
@@ -699,6 +703,7 @@ def search_jobs(
     unknown = 0
     for card in candidates:
         job = card
+        html = ""
         if budget > 0:
             try:
                 html = client.detail_page(card.source_id)
@@ -736,6 +741,12 @@ def search_jobs(
             unknown += 1
         if job_matches(job, settings, reference):
             result.append(job)
+            if pages is not None and html:
+                # Die eben geladene Seite gehoert zum Ergebnis.
+                for candidate_url in (job.url, job.apply_url):
+                    key = (candidate_url or "").strip()
+                    if key.lower().startswith(("http://", "https://")):
+                        pages[key] = html
     if skipped:
         log.info("jobscout24: %d Anzeige(n) ohne vollstaendigen Text", skipped)
     if too_far:

@@ -34,7 +34,12 @@ from ..core.store import Store
 from ..core.text import format_date, now_iso
 from .applications import ApplicationsPage
 from .branding import app_icon, logo_pixmap
-from .dialogs import ContactChoiceDialog, ContactDialog, DraftPreviewDialog
+from .dialogs import (
+    ContactChoiceDialog,
+    ContactDialog,
+    DraftPreviewDialog,
+    SearchProgressDialog,
+)
 from .jobs import JobsPage
 from .log_page import LogPage
 from .overview import OverviewPage
@@ -548,16 +553,23 @@ class MainWindow(QMainWindow):
         busy: str = "",
         refresh: bool = True,
         passes_status: bool = False,
+        on_status: Callable[[str], None] | None = None,
+        on_end: Callable[[], None] | None = None,
     ) -> None:
         if busy:
             self.statusBar().showMessage(busy)
         task = Task(function, self, passes_status=passes_status)
         # Zwischenmeldungen der Aufgabe landen direkt in der Statusleiste.
         task.status.connect(self.statusBar().showMessage)
+        # Ein eigenes Fenster (etwa das der Stellensuche) liest sie mit.
+        if on_status is not None:
+            task.status.connect(on_status)
         self._tasks.add(task)
 
         def finished(result: Any) -> None:
             self._tasks.discard(task)
+            if on_end is not None:
+                on_end()
             if done is not None:
                 done(result)
             if refresh:
@@ -570,6 +582,8 @@ class MainWindow(QMainWindow):
 
         def failed(message: str) -> None:
             self._tasks.discard(task)
+            if on_end is not None:
+                on_end()
             self.statusBar().showMessage(f"Fehler: {message}", 10_000)
             QMessageBox.warning(self, "Fehler", message)
 
@@ -619,7 +633,26 @@ class MainWindow(QMainWindow):
             )
             self.show_page("settings")
             return
+        if getattr(self, "_search_running", False):
+            # Zweiter Klick waehrend des Laufs: nur das offene Fenster zeigen.
+            running_dialog = getattr(self, "_search_dialog", None)
+            if running_dialog is not None:
+                running_dialog.raise_()
+                running_dialog.activateWindow()
+            return
         started = now_iso()
+        # Eigenes Fenster mit jedem Schritt und einem Knopf zum Abbrechen:
+        # der Lauf dauert oft Minuten, und die Statusleiste genuegt dafuer nicht.
+        dialog = SearchProgressDialog(self)
+        dialog.setWindowModality(Qt.WindowModality.ApplicationModal)
+        dialog.cancel_requested.connect(self.pipeline.cancel_search)
+        self._search_running = True
+        self._search_dialog = dialog
+
+        def ended() -> None:
+            self._search_running = False
+            self._search_dialog = None
+            dialog.finish()
 
         def done(summary: Any) -> None:
             self.statusBar().showMessage(summary.as_text(), 20_000)
@@ -641,12 +674,15 @@ class MainWindow(QMainWindow):
             work,
             done=done,
             passes_status=True,
+            on_status=dialog.show_step,
+            on_end=ended,
             busy=(
                 "Alle gespeicherten Stellen werden geprüft …"
                 if full
                 else "Stellen werden gesucht …"
             ),
         )
+        dialog.show()
 
     def _offer_new_brokers(self, since: str) -> None:
         """Neu gefundene Jobvermittler nach dem Lauf zur Auswahl anbieten."""

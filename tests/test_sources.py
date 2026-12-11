@@ -2,6 +2,7 @@ from __future__ import annotations
 
 from datetime import datetime
 
+from autoapplication.core import sources
 from autoapplication.core.config import Settings
 from autoapplication.core.sources import (
     active_sources,
@@ -59,6 +60,27 @@ def test_only_enabled_sources_are_asked(tmp_path) -> None:
         "ostjob",
         "jobscout24",
     ]
+
+
+def test_search_all_keeps_the_loaded_detail_pages(tmp_path, monkeypatch) -> None:
+    # Die Anzeigeseiten der Quelle gehen in den Zwischenspeicher der Pipeline.
+    url = "https://www.jobscout24.ch/de/job/1/"
+
+    class FakeSource:
+        key = "jobscout24"
+        label = "JobScout24"
+        pages = {url: "<html>Anzeige</html>"}
+
+        def enabled(self, settings) -> bool:
+            return True
+
+        def search(self, settings, now, home):
+            return []
+
+    monkeypatch.setattr(sources, "active_sources", lambda *a, **k: [FakeSource()])
+    pages: dict[str, str] = {}
+    search_all(Settings(tmp_path / "einstellungen.json"), pages=pages)
+    assert pages == {url: "<html>Anzeige</html>"}
 
 
 def test_search_all_without_a_source_reports_it(tmp_path) -> None:

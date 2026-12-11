@@ -106,6 +106,10 @@ class Jobscout24Source:
     ) -> None:
         self.client = client
         self.lookup = lookup
+        # Detailseiten des letzten Laufs je Adresse. Die Pipeline liest sie
+        # daraus, statt sie noch einmal zu holen: der zweite Abruf kann als
+        # «nicht mehr vorhanden» zurueckkommen und die Anzeige loeschen.
+        self.pages: dict[str, str] = {}
 
     def enabled(self, settings: Settings) -> bool:
         return settings.flag("search.jobscout24_enabled", False)
@@ -116,12 +120,14 @@ class Jobscout24Source:
         # Der Abgleich über das Geoportal liefert fehlende Orte, die passende
         # PLZ und die Entfernung; ohne ihn bliebe jede Anzeige ohne
         # Koordinaten ungeprüft in der Liste.
+        self.pages = {}
         return jobscout24.search_jobs(
             settings,
             client=self.client,
             now=now,
             home=home,
             lookup=self.lookup or jobscout24.PlaceLookup(),
+            pages=self.pages,
         )
 
 
@@ -148,12 +154,14 @@ def search_all(
     place_lookup: jobscout24.PlaceLookup | None = None,
     now: datetime | None = None,
     home: tuple[float, float] | None = None,
+    pages: dict[str, str] | None = None,
 ) -> tuple[list[Job], list[str], list[str]]:
     """Alle Quellen abfragen.
 
     Rueckgabe: Stellen, Meldungen je Quelle und die Kennungen der Quellen, die
     geantwortet haben. Eine fehlende Quelle ergibt eine Meldung, aber keine
-    leere Gesamtliste.
+    leere Gesamtliste. ``pages`` nimmt die geladenen Anzeigeseiten auf, damit
+    die Pipeline sie nicht ein zweites Mal holt.
     """
     moment = now or datetime.now(timezone.utc)
     sources = active_sources(
@@ -172,6 +180,9 @@ def search_all(
             errors.append(f"{source.label}: {exc}")
             continue
         answered.append(source.key)
+        loaded = getattr(source, "pages", None)
+        if pages is not None and loaded:
+            pages.update(loaded)
         jobs.extend(found)
     if not sources:
         errors.append(
