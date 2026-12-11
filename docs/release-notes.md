@@ -1,3 +1,18 @@
+## AutoApplication 1.2.30
+
+### Behoben
+
+- **Knopf «Bewerben» zählt als Formular.** Auf jobscout24 steht die
+  Bewerbung nur als Knopf ohne Link da. Bisher blieb die Spalte «F» leer.
+  Jetzt gilt die Stelle als «Formular vorhanden».
+- **Der Fliesstext zählt nicht.** Nur die Beschriftung des Knopfes wird
+  geprüft. «Bewerbungen per E-Mail» im Text ist kein Formular, und ein Knopf
+  «Anmelden» auch nicht.
+- **Bewerbung per E-Mail bleibt ohne «F».** Verlangt die Seite die Bewerbung
+  ausdrücklich per E-Mail, bleibt das Formular aus.
+- **Alte Zeilen werden neu geprüft.** Beim ersten Start nach dem Update
+  prüft das Programm alle Stellen ohne Formular noch einmal.
+
 ## AutoApplication 1.2.29
 
 ### Behoben

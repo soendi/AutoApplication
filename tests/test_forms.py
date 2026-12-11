@@ -6,6 +6,7 @@ from autoapplication.core.pipeline import (
     Pipeline,
     application_form_links,
     has_application_form,
+    has_apply_button,
     mentions_application_action,
 )
 from autoapplication.core.store import Store
@@ -221,6 +222,51 @@ def test_apply_button_label_counts_as_application_action() -> None:
     )
     assert mentions_application_action("<p>Apply for this job</p>")
     assert not mentions_application_action("<p>Willkommen bei Muster AG</p>")
+
+
+def test_apply_button_label_is_read_from_the_button_only() -> None:
+    # jobscout24: <button>Bewerben</button> mit einem Bild darin.
+    assert has_apply_button(
+        '<button type="button" data-testid="external-apply-login">'
+        'Bewerben<svg width="20"></svg></button>'
+    )
+    assert has_apply_button("<button>Jetzt bewerben</button>")
+    assert has_apply_button("<button>Apply</button>")
+    # Der Fliesstext allein ist kein Knopf.
+    assert not has_apply_button("<p>Bewerbungen per E-Mail an firmen@muster.ch</p>")
+    assert not has_apply_button("<button>Anmelden</button>")
+
+
+def test_apply_button_on_the_ad_page_marks_the_form(tmp_path) -> None:
+    # Die Anzeige selbst nennt die Bewerbung nur als Knopf ohne Link.
+    job = _job(raw={})
+    pages = {
+        job.url: (
+            '<h1>Software Engineer D365BC</h1>'
+            '<button type="button" data-testid="external-apply-login">'
+            'Bewerben<svg width="20"></svg></button>'
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 1
+
+
+def test_apply_button_beside_an_email_application_is_no_form(tmp_path) -> None:
+    job = _job(raw={})
+    pages = {
+        job.url: (
+            "<button>Bewerben</button>"
+            "<p>Bewerbungen bitte per E-Mail an personal@muster.ch</p>"
+        )
+    }
+    pipeline, store, _calls = _pipeline(tmp_path, pages)
+    store.upsert_job(job)
+
+    assert pipeline._mark_form(Job.from_row(store.get_job(job.id)))
+    assert store.get_job(job.id)["has_form"] == 0
 
 
 def test_apply_button_without_link_on_follow_page_marks_form(tmp_path) -> None:

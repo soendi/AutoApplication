@@ -681,6 +681,30 @@ def application_links(html: str, base: str = "") -> list[str]:
     return found
 
 
+# Ein Knopf «Bewerben» ohne Link. jobscout24 legt die Bewerbung als
+# <button>Bewerben</button> an; die Adresse dazu steht nirgends im HTML,
+# das Formular entsteht erst im Browser.
+_BUTTON_RE = re.compile(r"<button\b([^>]*)>(.*?)</button>", re.IGNORECASE | re.DOTALL)
+_APPLY_LABEL_RE = re.compile(
+    r"^(?:jetzt|online|hier|direkt)?\s*(?:bewerben|apply)\b", re.IGNORECASE
+)
+
+
+def has_apply_button(html: str) -> bool:
+    """Steht auf der Seite ein Knopf «Bewerben» - auch ohne Link?
+
+    Geprueft wird nur die Beschriftung des Knopfes, nicht der Fliesstext:
+    «Bewerbungen per E-Mail» im Text ist kein Knopf. Ein solcher Knopf ist
+    der Weg zur Bewerbung, auch wenn seine Felder erst ein Skript aufbaut.
+    """
+    for match in _BUTTON_RE.finditer(html or ""):
+        label = strip_html(match.group(2)).strip()
+        # Nur eine kurze Beschriftung ist ein Knopf, kein ganzer Absatz.
+        if len(label) <= 40 and _APPLY_LABEL_RE.match(label):
+            return True
+    return False
+
+
 def mentions_application_action(html: str) -> bool:
     """Nennt die Seite «Apply»/«Jetzt bewerben» - auch als Knopf ohne Link?
 
@@ -1805,6 +1829,11 @@ class Pipeline:
             if not page:
                 continue
             reached = True
+            if has_apply_button(page) and not is_email_application_page(page):
+                # Ein Knopf «Bewerben» ohne Link fuehrt zur Bewerbung: die
+                # Felder stehen erst im Browser. Verlangt die Seite die
+                # Bewerbung per E-Mail, bleibt das F weg.
+                return True
             if has_application_form(page):
                 return True
             embedded = embedded_application_links(page, url)

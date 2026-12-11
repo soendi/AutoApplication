@@ -1,9 +1,9 @@
 ; Inno-Setup-Skript fuer den Windows-Installer von AutoApplication.
-; Build: ISCC.exe /DAppVersion=1.2.29 packaging\installer.iss
+; Build: ISCC.exe /DAppVersion=1.2.30 packaging\installer.iss
 ; Erwartet das PyInstaller-Ergebnis in dist\AutoApplication (build_windows.ps1).
 
 #ifndef AppVersion
-  #define AppVersion "1.2.29"
+  #define AppVersion "1.2.30"
 #endif
 
 #define AppName "AutoApplication"
