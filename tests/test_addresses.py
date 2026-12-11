@@ -13,7 +13,7 @@ ZIP_PLACES = {
     "8004": "Zürich",
     "8645": "Jona",
     "9000": "St. Gallen",
-    "9006": "St. Gallen",
+    "9016": "St. Gallen",
     "9469": "Haag (Rheintal)",
 }
 
@@ -31,6 +31,9 @@ ADDRESSES = {
     "Jona": [("8645", "Jona")],
     "Rapperswil-Jona": [("8645", "Jona")],
     "Zürich": [("8001", "Zürich"), ("8004", "Zürich")],
+    # «Standort(e)» einer Anzeige: die Strasse gibt es nur in St. Gallen.
+    "Rorschacher Strasse 154 St. Gallen": [("9000", "St. Gallen")],
+    "Schuppisstrasse 7 St. Gallen": [("9016", "St. Gallen")],
 }
 
 
@@ -60,7 +63,7 @@ def make_geo():
             results = [
                 {
                     "attrs": {
-                        "label": f"Weg 1 <b>{code} {place}</b>",
+                        "label": f"{text} <b>{code} {place}</b>",
                         "origin": "address",
                     },
                     "weight": 9,
@@ -221,23 +224,61 @@ def test_phonebook_is_asked_only_once_per_company():
 
 
 def test_one_place_out_of_a_list_follows_the_postal_code():
-    # «Horgen / Lyss / St. Gallen» nennt drei Standorte; die PLZ 9006 gehört
-    # zu St. Gallen.
+    # «Horgen / Lyss / St. Gallen» nennt drei Standorte; die PLZ 9000 gehört
+    # zu St. Gallen. Nur dieser eine Ort bleibt stehen.
     fetch, _ = make_geo()
     done = AddressLookup(fetch=fetch).complete(
-        zip_code="9006", city="Horgen / Lyss / St. Gallen"
+        zip_code="9000", city="Horgen / Lyss / St. Gallen"
     )
 
-    assert (done.zip, done.city) == ("9006", "St. Gallen")
+    assert (done.zip, done.city) == ("9000", "St. Gallen")
 
 
-def test_a_place_list_without_a_match_stays_unchanged():
+def test_place_list_with_an_unknown_postal_code_follows_the_street():
+    # 9006 ist eine Postfach-PLZ und steht nicht im Adressverzeichnis. Dann
+    # belegt die Strasse den Ort: «Rorschacher Strasse 154» gibt es nur in
+    # St. Gallen, und dort gilt die PLZ 9000.
     fetch, _ = make_geo()
     done = AddressLookup(fetch=fetch).complete(
-        zip_code="8810", city="Horgen / Lyss"
+        street="Rorschacher Strasse 154",
+        zip_code="9006",
+        city="Horgen / Lyss / Rotkreuz / St. Gallen",
     )
 
-    assert done.city == "Horgen / Lyss"
+    assert (done.street, done.zip, done.city) == (
+        "Rorschacher Strasse 154",
+        "9000",
+        "St. Gallen",
+    )
+
+
+def test_place_list_with_an_unknown_postal_code_follows_the_company():
+    # Die Strasse des Firmensitzes belegt den Ort; die PLZ kommt aus der
+    # Strasse, nicht aus der Postfach-PLZ der Anzeige.
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        company="Aproda AG",
+        street="Schuppisstrasse 7",
+        zip_code="9006",
+        city="Horgen / Lyss / Rotkreuz / St. Gallen",
+    )
+
+    assert (done.street, done.zip, done.city) == (
+        "Schuppisstrasse 7",
+        "9016",
+        "St. Gallen",
+    )
+
+
+def test_a_place_list_without_a_match_leaves_the_town_empty():
+    # Keine Quelle belegt einen der Orte: dann steht dort kein Ort, und die
+    # PLZ fällt mit der Strasse weg.
+    fetch, _ = make_geo()
+    done = AddressLookup(fetch=fetch).complete(
+        street="Weg 1", zip_code="8810", city="Horgen / Lyss"
+    )
+
+    assert (done.street, done.zip, done.city) == ("", "", "")
 
 
 def test_street_in_brackets_fills_a_missing_street():

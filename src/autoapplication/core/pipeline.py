@@ -2215,6 +2215,14 @@ class Pipeline:
         # Dasselbe fuer die Strasse: sie gehoerte zur verworfenen PLZ.
         if not done.street and job.street and done.zip != job.zip:
             updates["street"] = ""
+        # Eine Ortsliste («Horgen / Lyss / St. Gallen») bleibt nie stehen.
+        # Belegt keine Quelle den einen Ort, fallen Ort, PLZ, Strasse und der
+        # alte Arbeitsweg weg. Geraten wird nichts.
+        if not done.city and job.city and re.search(r"[/|]", job.city):
+            updates["city"] = ""
+            updates["zip"] = ""
+            updates["street"] = ""
+            updates["distance_km"] = None
         # Kanton aus der PLZ: «9000» ergibt «SG», auch wenn das Inserat keinen
         # Kanton nannte. Das gilt bei jeder Ergänzung, auch wenn nur die
         # Strasse nachgetragen wird und die PLZ schon stimmt. Es ist kein
@@ -2274,7 +2282,7 @@ class Pipeline:
             self.store.log(
                 "stelle", f"Adresse ergänzt ({job.company}): {changes}"
             )
-        if "distance_km" in updates:
+        if updates.get("distance_km") is not None:
             note = " (Ortszentrum, keine Strasse)" if centre else ""
             self.store.log(
                 "stelle",

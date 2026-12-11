@@ -1,3 +1,17 @@
+## AutoApplication 1.2.29
+
+### Behoben
+
+- **Eine Ortschaft statt einer Liste.** Nennt eine Anzeige mehrere Standorte
+  («9006 Horgen / Lyss / Rotkreuz / St. Gallen»), prüft das Programm die PLZ
+  gegen jeden Ort. Der passende Ort bleibt stehen, und zwar als einziger.
+- **Postfach-PLZ.** Kennt das amtliche Verzeichnis die PLZ nicht (9006 ist
+  eine Postfach-PLZ), belegt die Strasse den Ort. «Rorschacher Strasse 154»
+  gibt es nur in St. Gallen; daraus wird «9000 St. Gallen».
+- **Kein geratener Ort.** Belegt keine Quelle einen Ort, bleibt die Spalte
+  «Ort» leer. PLZ, Strasse und der alte Arbeitsweg fallen weg.
+- **Kanton und Arbeitsweg folgen der neuen Adresse.**
+
 ## AutoApplication 1.2.28
 
 ### Behoben

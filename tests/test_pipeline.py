@@ -463,6 +463,29 @@ def test_a_foreign_address_is_cleared_from_the_row(tmp_path) -> None:
     assert row["canton"] == "SG"
 
 
+def test_an_unresolved_place_list_leaves_the_row_empty(tmp_path) -> None:
+    # Die Anzeige nennt vier Standorte, und keine Quelle belegt einen davon.
+    # Dann bleibt kein Ort stehen - auch keine Liste.
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    job = _job("45", "Software Engineer", "Informatik", ["Informatik"])
+    job.street = "Schuppisstrasse 7"
+    job.zip = "9006"
+    job.city = "Horgen / Lyss / Rotkreuz / St. Gallen"
+    job.distance_km = 42.0
+    store.upsert_job(job, now="2026-12-08T08:00:00")
+
+    class Lookup:
+        def complete(self, **kwargs):
+            return _Address(street="", zip="", city="")
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    row = store.get_job(job.id)
+    assert (row["street"], row["zip"], row["city"]) == ("", "", "")
+    assert row["distance_km"] is None
+
+
 def test_an_address_of_another_town_is_not_taken(tmp_path) -> None:
     # Die Firmenseite nennt Winterthur, die Stelle ist in Heerbrugg.
     assert Pipeline._fitting_address(

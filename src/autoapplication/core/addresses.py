@@ -242,9 +242,15 @@ class AddressLookup:
         # unterscheidet gleichnamige Orte und wählt die richtige PLZ.
         bracketed = bracket_canton(place)
         place = clean_place(place)
-        # «Horgen / Lyss / St. Gallen» nennt mehrere Standorte. Bei bekannter
-        # PLZ gilt der Ort, zu dem sie gehört.
-        place = self._one_place_for_code(code, place)
+        # «Horgen / Lyss / St. Gallen» nennt mehrere Standorte. Es gilt der
+        # eine Ort, zu dem die PLZ gehoert.
+        listed = bool(re.search(r"[/|]", place))
+        place = self._one_place_for_code(code, place, street, company)
+        if listed and not place:
+            # Keiner der genannten Orte passt zur PLZ: PLZ und Strasse gehoeren
+            # zu einer anderen Gemeinde. Beides faellt weg, geraten wird nichts.
+            code = ""
+            street = ""
         # Bei «Ort, Kanton, Land» bleibt der Ort, wie er dasteht; der Kanton
         # dient nur der Abgrenzung und wird nicht uebernommen.
         fix_spelling = not (canton or country)
@@ -281,23 +287,41 @@ class AddressLookup:
                     place = clean_place(entry.city)
         return Address(street=street, zip=code, city=place)
 
-    def _one_place_for_code(self, code: str, place: str) -> str:
-        """Ort aus einer Liste: der Teil, der zur PLZ gehört.
+    def _one_place_for_code(
+        self, code: str, place: str, street: str = "", company: str = ""
+    ) -> str:
+        """Ort aus einer Liste: der eine Teil, der zur PLZ gehoert.
 
-        «Horgen / Lyss / St. Gallen» mit «9006» ergibt «St. Gallen». Ohne PLZ
-        oder ohne Treffer bleibt die Liste stehen; geraten wird nichts.
+        «Horgen / Lyss / St. Gallen» mit «9000» ergibt «St. Gallen». Kennt das
+        Verzeichnis die PLZ nicht (9006 ist eine Postfach-PLZ), entscheiden
+        Strasse und Firmensitz. Bleibt der Ort unklar, bleibt er leer: in der
+        Spalte «Ort» steht nie eine Liste.
         """
         parts = [part.strip() for part in re.split(r"[/|]", place or "")]
         parts = [part for part in parts if part]
-        if len(parts) < 2 or not code:
+        if len(parts) < 2:
             return place
-        official = self.place_for_zip(code)
-        if not official:
-            return place
-        for part in parts:
-            if same_place(part, official):
-                return official
-        return place
+        official = self.place_for_zip(code) if code else ""
+        if official:
+            for part in parts:
+                if same_place(part, official):
+                    return self.official_place(part) or official
+            # Die PLZ gehoert zu keiner der genannten Ortschaften. Dann
+            # entscheiden die anderen Quellen, nicht die PLZ.
+        if street:
+            fitting = [part for part in parts if self.zips_for_street(street, part)]
+            if len(fitting) == 1:
+                return self.official_place(fitting[0]) or fitting[0]
+        if company:
+            found = []
+            for part in parts:
+                entry = self.phone_entry(company, part)
+                if entry is not None and entry.city and same_place(part, entry.city):
+                    found.append(entry)
+            if len(found) == 1:
+                return clean_place(found[0].city)
+        # Keine Quelle belegt einen der Orte: dann bleibt der Ort leer.
+        return ""
 
     # ------------------------------------------------------------------
     def _zip_for_place(
