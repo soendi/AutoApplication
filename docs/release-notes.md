@@ -1,3 +1,24 @@
+## AutoApplication 1.2.39
+
+### Behoben
+
+- **Die Ausbildung senkt den Betrag nicht mehr.** Bisher galt der tiefere von
+  zwei Werten: der Median der Ausbildung aus dem Profil und der Median der
+  Berufsgruppe der Stelle. Mit EFZ lag der erste Wert tief, weil er alle
+  Berufe zusammenfasst. Ein Sachbearbeiter mit EFZ sah so CHF 85'000 statt
+  CHF 110'000; ein Techniker mit EFZ ebenfalls CHF 85'000 statt CHF 110'000.
+  Noch deutlicher wurde es ohne Ausbildungsangabe: Wer nichts eintrug, sah
+  mehr als jemand mit EFZ.
+- **Jetzt gilt der Median der Stelle.** Die Ausbildung deckelt ihn nur, wenn
+  sie darüber liegt: Eine Reinigungskraft mit Universitätsabschluss bleibt bei
+  CHF 60'000. Liegt sie darunter, bleibt der Median der Stelle. Die Zeile
+  «Grundlage» nennt darum die Berufsgruppe der Stelle; bei einer höheren
+  Ausbildung kommt «die Stelle liegt tiefer als …» dazu.
+- **Das Fenster zeigt einen Betrag.** Die zweite Karte «Mit der Ausbildung der
+  Stelle» ist weg, weil sie denselben Betrag ergab. Der Hinweis unter der
+  Rechnung sagt jetzt, dass eine höhere Ausbildung nicht über die Stelle hebt
+  und eine tiefere nichts senkt.
+
 ## AutoApplication 1.2.38
 
 ### Behoben

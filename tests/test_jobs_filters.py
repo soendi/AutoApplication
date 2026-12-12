@@ -608,12 +608,15 @@ def test_the_salary_window_shows_the_education_of_the_ad_too(app, tmp_path, monk
 
     page.show_salary(job)
 
-    # Zwei Beträge: mit dem Profil und mit der Ausbildung der Anzeige.
+    # Ein Betrag: Die Anzeige verlangt einen Master, aber die Stelle deckelt
+    # ihn. Die Ausbildung hebt den Betrag nicht über die Stelle.
     assert [option["label"] for option in seen["options"]] == [
-        "Mit Ihrer Ausbildung",
-        "Mit der Ausbildung der Stelle",
+        "Mit Ihrer Ausbildung"
     ]
-    assert seen["options"][0]["amount"] != seen["options"][1]["amount"]
+    assert seen["options"][0]["amount"] == "CHF 100'000"
+    # Das Profil nennt EFZ, die Stelle liegt darüber: kein Deckel. Der Master
+    # der Anzeige ändert den Betrag nicht.
+    assert seen["options"][0]["capped"] is False
 
 
 # --------------------------------------------------------------------------

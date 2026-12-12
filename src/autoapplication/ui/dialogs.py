@@ -1310,7 +1310,7 @@ class DraftPreviewDialog(QDialog):
 
 
 class SalaryDialog(QDialog):
-    """Gehalt: was Sie fordern können, mit Ihrer und mit der Ausbildung der Stelle.
+    """Gehalt: was Sie für diese Stelle fordern können.
 
     Oben stehen die Beträge als Karten, darunter die Rechnung je Betrag und
     zuletzt die Angaben, die den Betrag bestimmen: Geschlecht, Geburtsdatum,

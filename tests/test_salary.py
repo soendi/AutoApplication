@@ -97,6 +97,9 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Teamleiter") == "31"
     assert occupational_group("Produktionsleiter") == "13"
     assert occupational_group("Betriebsleiter") == "13"
+    # Bauleiter und Bauführer führen eine Baustelle, keinen Betrieb.
+    assert occupational_group("Bauleiter") == "31"
+    assert occupational_group("Bauführer") == "31"
     assert occupational_group("Teamleiter Verkauf") == "14"
     assert occupational_group("Filialleiter") == "14"
     assert occupational_group("Sachbearbeiter") == "33"
@@ -262,10 +265,11 @@ def test_salary_basis_names_level_median_band_and_amount() -> None:
         "geburtsdatum": "01.01.1985",
     }
     basis = salary_basis(profile, "Speditionskaufmann", text, today=TODAY)
-    assert "Ausbildung Berufsausbildung (EFZ/EBA)" in basis
+    # Die Ausbildung senkt den Median nicht: Es gilt die Berufsgruppe.
+    assert "Berufsgruppe Technik" in basis
     assert re.search(r"Median CHF [0-9']+ im Monat \(Mann\)", basis)
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 90'000" in basis
+    assert "aufgerundet auf CHF 110'000" in basis
 
     # Ohne Lohnfrage in der Anzeige gibt es keine Grundlage.
     assert salary_basis({"geschlecht": "m"}, "Verkäufer", "Nur Aufgaben.", today=TODAY) == ""
@@ -295,16 +299,22 @@ def test_a_higher_education_meets_the_ceiling_of_the_job() -> None:
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
     }
-    # Eine Technikstelle, Mann, 40-49: Berufsgruppe 120 000, EFZ 100 000. FH
-    # und Universität liegen darüber und enden darum bei 120 000.
+    # Eine Technikstelle, Mann, 40-49: 7 964 x 13 = 103 532 -> 110 000.
     efz = {
         "geschlecht": "m",
         "ausbildung": "Speditionskaufmann EFZ",
         "geburtsdatum": "01.05.1980",
     }
-    assert annual_expectation(efz, "Techniker", text, today=TODAY) == 90_000
+    eigen = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    assert annual_expectation(eigen, "Techniker", text, today=TODAY) == 110_000
+    # EFZ liegt tiefer und senkt nichts. FH und Universität liegen darüber;
+    # die Stelle deckelt sie auf denselben Betrag.
+    assert annual_expectation(efz, "Techniker", text, today=TODAY) == 110_000
     assert annual_expectation(fh, "Techniker", text, today=TODAY) == 110_000
     assert annual_expectation(uni, "Techniker", text, today=TODAY) == 110_000
+    assert "liegt tiefer als Fachhochschule/PH" in salary_basis(
+        fh, "Techniker", text, today=TODAY
+    )
 
 
 def test_region_of_reads_short_and_long_canton_names() -> None:
@@ -502,10 +512,10 @@ def test_salary_sources_name_the_profile_and_the_region() -> None:
     assert "Altersband 40–49" in rows["Profil: Geburtsdatum"]
     assert "Region Ostschweiz" in rows["Kanton der Stelle"]
     assert "Dienstleistung und Verkauf" in rows["Berufsgruppe der Stelle"]
-    # Der Verkaufsjob liegt unter der Ausbildung: Die Gruppe begrenzt ihn.
-    assert "begrenzt den Median" in rows["Berufsgruppe der Stelle"]
-    # Der Vergleich zeigt, was die Stelle allein nach Berufsgruppe ergäbe.
-    assert "CHF" in rows["Vergleich: nur Berufsgruppe"]
+    # Die Ausbildung hebt den Betrag nicht über die Stelle.
+    assert "hebt den Betrag nicht über die Stelle" in rows["Profil: Ausbildung"]
+    # Der Verkaufsjob liegt unter der Ausbildung: Die Gruppe deckelt ihn.
+    assert "deckelt den Median" in rows["Berufsgruppe der Stelle"]
 
 
 def test_salary_sources_without_a_profile_use_the_job_group() -> None:
@@ -535,23 +545,23 @@ def test_job_education_level_reads_the_ad() -> None:
     assert job_education_level("Techniker", "Nur Aufgaben und ein Team.") == ""
 
 
-def test_salary_options_show_both_educations() -> None:
-    profile = {"ausbildung": "Speditionskaufmann EFZ", "geschlecht": "m"}
+def test_salary_options_show_one_amount_for_every_education() -> None:
+    text = "Wir suchen mit Master."
+    efz = {"ausbildung": "Speditionskaufmann EFZ", "geschlecht": "m"}
+    master = {"ausbildung": "Universität Zürich, Master", "geschlecht": "m"}
 
-    options = salary_options(profile, "Informatiker", "Wir suchen mit Master.", canton="SG")
-
-    assert [option["label"] for option in options] == [
-        "Mit Ihrer Ausbildung",
-        "Mit der Ausbildung der Stelle",
-    ]
-    assert options[0]["amount"] != options[1]["amount"]
-    # Die Grundlage nennt das Niveau und das Geschlecht.
-    assert "Berufsausbildung (EFZ/EBA)" in options[0]["rows"][1][1]
-    assert "Universität/ETH" in options[1]["rows"][1][1]
+    options = salary_options(efz, "Informatiker", text, canton="SG")
+    assert [option["label"] for option in options] == ["Mit Ihrer Ausbildung"]
+    # EFZ liegt tiefer als die Stelle: Der Betrag bleibt der Median der Stelle.
+    assert options[0]["amount"] == "CHF 100'000"
+    assert options[0]["capped"] is False
+    # Die Grundlage nennt die Berufsgruppe und das Geschlecht.
+    assert "Berufsgruppe Technik" in options[0]["rows"][1][1]
     assert "Mann" in options[0]["rows"][1][1]
-    # Die eigene Stufe der Anzeige ergibt nur eine Karte.
-    same = salary_options(profile, "Speditionskaufmann", "Berufslehre EFZ.")
-    assert [option["label"] for option in same] == ["Mit Ihrer Ausbildung"]
+    # Eine höhere Ausbildung deckelt nur, sie hebt den Betrag nicht.
+    higher = salary_options(master, "Informatiker", text, canton="SG")
+    assert higher[0]["amount"] == "CHF 100'000"
+    assert higher[0]["capped"] is True
 
 
 def test_salary_details_name_gender_birth_and_rounding() -> None:
@@ -619,17 +629,17 @@ def test_pensum_of_the_ad_is_shown_next_to_the_full_time_wage() -> None:
     offer = salary_offer(
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80-100 %"
     )
-    # Der Betrag gilt für 100 %: EFZ, Mann, 40-49.
-    assert offer["rounded"] == 90_000
-    assert offer["monthly"] == 6_923
-    assert offer["monthly_high"] == 6_923
+    # Der Betrag gilt für 100 %: Technik, Mann, 40-49.
+    assert offer["rounded"] == 110_000
+    assert offer["monthly"] == 8_462
+    assert offer["monthly_high"] == 8_462
 
     part = salary_offer(
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
     )
-    assert part["rounded"] == 90_000
-    # 6 923 x 80 % = 5 538 im Monat.
-    assert part["monthly_high"] == 5_538
+    assert part["rounded"] == 110_000
+    # 8 462 x 80 % = 6 770 im Monat.
+    assert part["monthly_high"] == 6_770
     assert part["pensum_label"] == "80 %"
     option = salary_options(
         profile, "Speditionskaufmann", text, pensum="80 %"
@@ -649,10 +659,10 @@ def test_the_sentence_names_the_pensum_of_the_ad() -> None:
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
     )
     assert sentence.startswith(
-        "Meine Lohnvorstellung liegt bei CHF 90'000"
+        "Meine Lohnvorstellung liegt bei CHF 110'000"
     )
     assert (
-        "Für die ausgeschriebenen 80 % ergibt das CHF 5'538 im Monat."
+        "Für die ausgeschriebenen 80 % ergibt das CHF 6'769 im Monat."
         in sentence
     )
     # Ohne Pensum bleibt der Satz wie bisher.
@@ -669,21 +679,21 @@ def test_large_rounding_gives_a_hint() -> None:
         "geburtsdatum": "01.01.1985",
     }
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
-    # Ostschweiz, EFZ, Mann: 6 437 x 13 = 83 681. Die Aufrundung auf
-    # 90 000 macht 6 319 aus – mehr als die halbe Stufe von 10 000.
-    offer = salary_offer(base, "Speditionskaufmann", text, today=TODAY, canton="SG")
-    assert offer["rounding_extra"] == 6_319
-    assert "CHF 6'319" in offer["rounding_warning"]
+    # Ostschweiz, Führungskräfte, Mann: 10 222 x 13 = 132 886. Die Aufrundung
+    # auf 140 000 macht 7 114 aus – mehr als die halbe Stufe von 10 000.
+    offer = salary_offer(base, "Geschäftsführer", text, today=TODAY, canton="SG")
+    assert offer["rounding_extra"] == 7_114
+    assert "CHF 7'114" in offer["rounding_warning"]
     assert "CHF 5'000" in offer["rounding_warning"]
-    option = salary_options(base, "Speditionskaufmann", text, canton="SG")[0]
+    option = salary_options(base, "Geschäftsführer", text, canton="SG")[0]
     assert "Hinweis zur Aufrundung" in [
         label for label, _value in option["rows"]
     ]
-    # Eine kleinere Stufe hält die Vorstellung nahe am Median: 83 681 wird
-    # zu 85 000, der Zuschlag von 1 319 ist kleiner als die halbe Stufe.
+    # Eine kleinere Stufe hält die Vorstellung nahe am Median: 132 886 wird
+    # zu 135 000, der Zuschlag von 2 114 ist kleiner als die halbe Stufe.
     fine = dict(base, gehalt_rundung="5000")
     assert (
-        salary_offer(fine, "Speditionskaufmann", text, today=TODAY, canton="SG")[
+        salary_offer(fine, "Geschäftsführer", text, today=TODAY, canton="SG")[
             "rounding_warning"
         ]
         == ""

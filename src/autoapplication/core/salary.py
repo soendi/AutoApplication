@@ -289,6 +289,10 @@ _PLANT_WORDS = (
 # Fachkräfte (31), die er führt. Im Handel und Gastgewerbe gilt Kader im
 # Handel (14). Die BFS-Zahl für Kader in Produktion (13) ist der Median der
 # Produktionsleiter und liegt für Teamleiter zu hoch.
+# Leiter einer Baustelle: technische Fachkräfte mit Führung. Der Median der
+# Kader in Produktion (13) gilt für das Management des ganzen Betriebs; der
+# Median des Handwerks (7) liegt bei den Facharbeitern. Beides passt nicht.
+_SITE_WORDS = ("bauleit", "bauführ", "baufuehr")
 _LEADER_WORDS = (
     "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
     "verkaufsleit", "restaurantleit", "stationsleit",
@@ -508,11 +512,14 @@ def occupational_group(*texts: str) -> str:
     Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
     im Handel und Gastgewerbe (14), technische Fachkräfte (31), kaufmännische
     Fachkräfte (33) und Reinigung (91). Die Hauptgruppe allein läge dort zu
-    hoch oder zu tief.
+    hoch oder zu tief. Bauleiter und Bauführer zählen zu den technischen
+    Fachkräften, Leiter einer Gruppe ebenso.
     """
     haystack = " ".join(str(item or "") for item in texts).casefold()
     if any(word in haystack for word in _PLANT_WORDS):
         return "13"
+    if any(word in haystack for word in _SITE_WORDS):
+        return "31"
     if any(word in haystack for word in _LEADER_WORDS):
         # «Teamleiter Technik» ist kein Handelskader: Ohne Handel oder
         # Gastgewerbe im Text gilt der Median der technischen Fachkräfte.
@@ -806,12 +813,13 @@ def _median_and_cap(
     education: str = "",
     canton: str = "",
 ) -> tuple[int, bool]:
-    """Median der Stelle und ob die Berufsgruppe ihn gedeckelt hat.
+    """Median der Stelle und ob eine höhere Ausbildung gedeckelt wurde.
 
-    Die Stelle gibt die Höhe vor: Eine Reinigungskraft verdient nicht den
-    Median einer höheren Ausbildung, auch wenn sie eine hat. Darum gilt der
-    tiefere von beiden Werten – der Median der Berufsgruppe oder der Median
-    der Ausbildung. ``True`` heisst: Die Ausbildung liegt über der Stelle.
+    Die Stelle gibt die Höhe vor: Eine Reinigungskraft verdient nicht mehr,
+    nur weil sie einen Abschluss hat. Darum deckelt der Median der
+    Berufsgruppe eine höhere Ausbildung. Eine tiefere Ausbildung senkt den
+    Betrag nicht, denn die Mediane der Berufsgruppe enthalten alle
+    Ausbildungsstufen. ``True`` heisst: Die Ausbildung liegt über der Stelle.
     """
     region = region_of(canton)
     index = _gender_index(profile)
@@ -823,9 +831,9 @@ def _median_and_cap(
             # Eigene Medianlöhne je Region und Ausbildungsniveau.
             women, men = REGION_MEDIAN[region].get(education, (women, men))
         wanted = _pick(women, men, index)
-        if wanted <= base:
-            base = wanted
-        else:
+        # Nur ein Deckel: Eine höhere Ausbildung hebt den Betrag nicht über
+        # die Stelle. Eine tiefere senkt ihn nicht.
+        if wanted > base:
             capped = True
     band = age_band(age)
     if band:
@@ -852,9 +860,9 @@ def _median_monthly(
     education: str = "",
     canton: str = "",
 ) -> int:
-    """Median der Stelle: der tiefere Wert von Berufsgruppe und Ausbildung.
+    """Median der Stelle: Berufsgruppe, Grossregion und Altersband.
 
-    Dazu der Faktor der Grossregion und das Altersband.
+    Eine höhere Ausbildung deckelt den Wert, senkt ihn aber nie.
     """
     return _median_and_cap(profile, group, age, education, canton)[0]
 
@@ -958,14 +966,12 @@ def salary_offer(
     monthly = int(round(rounded / 13))
     low, high = pensum_range(pensum)
     region = region_of(canton)
-    if level and capped:
+    if capped:
         # Die Stelle liegt unter der Ausbildung: Es gilt ihr Median.
         basis = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)} – die Stelle "
             f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)}"
         )
-    elif level:
-        basis = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
     else:
         basis = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
     if region:
@@ -1143,10 +1149,10 @@ def salary_basis(
 ) -> str:
     """Worauf die Lohnvorstellung beruht - eine Zeile für die Vorschau.
 
-    Nennt das Ausbildungsniveau, den Median mit Geschlecht, das Altersband,
-    den Rechenweg und den gerundeten Betrag. Nennt die Anzeige ein Pensum
-    unter 100 %, folgt der Lohn bei diesem Pensum. Leer, wenn die Anzeige
-    nicht nach dem Lohn fragt.
+    Nennt die Grundlage (Berufsgruppe, bei höherer Ausbildung mit dem Deckel),
+    den Median mit Geschlecht, das Altersband, den Rechenweg und den
+    gerundeten Betrag. Nennt die Anzeige ein Pensum unter 100 %, folgt der
+    Lohn bei diesem Pensum. Leer, wenn die Anzeige nicht nach dem Lohn fragt.
     """
     if asks is None:
         asks = asks_for_salary(description)
@@ -1160,13 +1166,11 @@ def salary_basis(
     region = region_of(canton)
     median, capped = _median_and_cap(profile, group, age, level, canton)
     index = _gender_index(profile)
-    if level and capped:
+    if capped:
         source = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)} (die Stelle "
             f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)})"
         )
-    elif level:
-        source = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
     else:
         source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
     if region:
@@ -1221,13 +1225,11 @@ def salary_calculation(
         level,
         canton,
     )
-    if level and capped:
+    if capped:
         source = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
             f" (tiefer als {_EDUCATION_LABEL.get(level, level)})"
         )
-    elif level:
-        source = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
     else:
         source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
     region = region_of(canton)
@@ -1293,7 +1295,8 @@ def salary_sources(
         (
             "Profil: Ausbildung",
             (
-                f"«{education_text}» → {_EDUCATION_LABEL.get(level, level)}"
+                f"«{education_text}» → {_EDUCATION_LABEL.get(level, level)} "
+                "(hebt den Betrag nicht über die Stelle)"
                 if level
                 else "keine Angabe – es zählt die Berufsgruppe der Stelle"
             ),
@@ -1330,28 +1333,14 @@ def salary_sources(
         ),
         (
             "Berufsgruppe der Stelle",
-            (
-                f"{_GROUP_LABEL.get(group, group)}"
-                + (
-                    " – begrenzt den Median, weil die Stelle tiefer liegt"
-                    if capped
-                    else " – zählt für den Median"
-                    if not level
-                    else " – liegt über dem Median der Ausbildung"
-                )
+            f"{_GROUP_LABEL.get(group, group)}"
+            + (
+                " – deckelt den Median, weil die Stelle tiefer liegt"
+                if capped
+                else " – zählt für den Median"
             ),
         ),
     ]
-    # Derselbe Lohn allein nach Berufsgruppe: damit ist sichtbar, wie stark
-    # zwei Stellen sich unterscheiden, wenn die Ausbildung nicht zählt.
-    compare = _median_monthly(profile, group, age, "", canton)
-    rows.append(
-        (
-            "Vergleich: nur Berufsgruppe",
-            f"CHF {format_chf(compare)} im Monat, "
-            f"CHF {format_chf(compare * 13)} im Jahr",
-        )
-    )
     return rows
 
 
@@ -1395,56 +1384,32 @@ def salary_options(
     canton: str = "",
     pensum: str = "",
 ) -> list[dict[str, Any]]:
-    """Was Sie fordern können: mit Ihrer Ausbildung und mit der der Stelle.
+    """Was Sie fordern können: ein Betrag aus dem Median der Stelle.
 
-    Die erste Karte gilt für das Profil. Die zweite zeigt, was dieselbe Stelle
-    ergäbe, wenn Sie die Ausbildung hätten, die die Anzeige verlangt. Sie fehlt,
-    wenn die Anzeige keine Stufe nennt oder die Stufe schon die eigene ist.
+    Die Ausbildung im Profil deckelt den Betrag, wenn die Stelle tiefer liegt.
+    Sie hebt ihn nie über die Stelle und senkt ihn nie: Der Median der
+    Berufsgruppe enthält alle Ausbildungsstufen. Darum gibt es eine Karte.
     """
     own = education_level(profile.get("ausbildung"))
-    asked = job_education_level(title, description)
     education_text = str(profile.get("ausbildung") or "").strip()
-
-    def card(label: str, caption: str, level: str) -> dict[str, Any]:
-        offer = salary_offer(
-            profile,
-            title,
-            description,
-            level=level,
-            today=today,
-            canton=canton,
-            pensum=pensum,
-        )
-        return {
-            "label": label,
-            "caption": caption,
-            "amount": f"CHF {format_chf(int(offer['rounded']))}",
-            "rows": _offer_rows(offer),
-            "capped": bool(offer.get("capped")),
-        }
-
-    options = [
-        card(
-            "Mit Ihrer Ausbildung",
-            (
+    offer = salary_offer(
+        profile, title, description, today=today, canton=canton, pensum=pensum
+    )
+    return [
+        {
+            "label": "Mit Ihrer Ausbildung",
+            "caption": (
                 f"Ihr Profil: «{education_text}» – "
                 f"{_EDUCATION_LABEL.get(own, own)}"
                 if own
                 else "Ihr Profil nennt keine Ausbildung – es zählt die "
                 "Berufsgruppe der Stelle"
             ),
-            own,
-        )
+            "amount": f"CHF {format_chf(int(offer['rounded']))}",
+            "rows": _offer_rows(offer),
+            "capped": bool(offer.get("capped")),
+        }
     ]
-    if asked and asked != own:
-        options.append(
-            card(
-                "Mit der Ausbildung der Stelle",
-                f"Die Anzeige verlangt: {_EDUCATION_LABEL.get(asked, asked)}",
-                asked,
-            )
-        )
-    return options
 
 
 def salary_details(

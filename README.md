@@ -1,4 +1,4 @@
-# AutoApplication 1.2.38
+# AutoApplication 1.2.39
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -263,10 +263,12 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   (über 64) liegen tiefer. Für mittlere Jahrgänge gibt es keinen Zuschlag –
   sonst zählte das Alter doppelt, weil die Mediane schon alle Altersgruppen
   enthalten.
-  **Die Stelle deckelt den Betrag:** Es gilt der tiefere von zwei Werten – der
-  Median der Ausbildung und der Median der Berufsgruppe der Stelle. Eine
-  Reinigungskraft kann so nicht den Lohn einer Universität fordern, auch wenn
-  sie einen Abschluss hat. Das
+  **Die Stelle deckelt den Betrag, senkt ihn aber nie.** Eine höhere Ausbildung
+  hebt den Betrag nicht über den Median der Berufsgruppe: Eine Reinigungskraft
+  kann nicht den Lohn einer Universität fordern, auch wenn sie einen Abschluss
+  hat. Eine tiefere Ausbildung senkt ihn nicht, denn der Median der
+  Berufsgruppe enthält alle Ausbildungsstufen. Darum gibt es einen Betrag, nicht
+  zwei. Das
   Niveau kommt aus dem Feld **Ausbildung** unter **Persönliches**, das Alter aus
   **Geburtsdatum**. Der Kanton kommt aus der **Adresse der Stelle**: aus dem
   Kantonsfeld des Inserats, sonst aus dessen PLZ. Dann gilt der Median der
@@ -283,8 +285,8 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   oder ein Alter ausserhalb von 14 bis 80 Jahren gibt einen Hinweis und wird
   nicht gespeichert.
 - **Lohnfenster mit Datengrundlage.** Ein Rechtsklick auf eine Stelle bietet
-  **Gehalt …**: oben die Beträge mit der eigenen und mit der Ausbildung der
-  Stelle, darunter jeder Schritt der Rechnung, das Erhebungsjahr der BFS-Tabellen,
+  **Gehalt …**: oben der Betrag mit dem eigenen Profil, darunter jeder Schritt
+  der Rechnung, das Erhebungsjahr der BFS-Tabellen,
   die Quelle jeder Tabelle (Berufsgruppe, Ausbildung und Region, Altersband,
   Untergruppe),
   das Pensum der Stelle und der Kanton. Eine eigene Zeile nennt den Lohn der
@@ -337,7 +339,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.38-Setup.exe` von der
+`AutoApplication-1.2.39-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

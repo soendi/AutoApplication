@@ -2111,33 +2111,14 @@ class JobsPage(QWidget):
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
-        asked = job_education_level(title, text)
-        if len(options) > 1:
-            note = (
-                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). «Mit "
-                "der Ausbildung der Stelle» zeigt, was die Anzeige verlangt – "
-                "was Sie mit dieser Ausbildung fordern könnten. Zahlen aus "
-                "dem Inserat bestimmen den Betrag nicht: Sie sind oft eine "
-                "PLZ. Steht ein Lohn darin, zeigt das Fenster ihn nur zum "
-                "Vergleich."
-            )
-        elif asked:
-            note = (
-                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
-                "Anzeige verlangt dieselbe Ausbildung wie Ihr Profil; darum "
-                "gibt es nur einen Betrag. Zahlen aus dem Inserat bestimmen "
-                "den Betrag nicht: Sie sind oft eine PLZ. Steht ein Lohn "
-                "darin, zeigt das Fenster ihn nur zum Vergleich."
-            )
-        else:
-            note = (
-                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
-                "Anzeige nennt keine Ausbildung; darum zählt die "
-                "Berufsgruppe der Stelle oder das Niveau aus Ihrem Profil. "
-                "Zahlen aus dem Inserat bestimmen den Betrag nicht: Sie sind "
-                "oft eine PLZ. Steht ein Lohn darin, zeigt das Fenster ihn "
-                "nur zum Vergleich."
-            )
+        note = (
+            f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
+            "Berufsgruppe der Stelle gibt die Höhe vor. Eine höhere Ausbildung "
+            "in Ihrem Profil hebt den Betrag nicht über die Stelle, eine "
+            "tiefere senkt ihn nicht. Zahlen aus dem Inserat bestimmen den "
+            "Betrag nicht: Sie sind oft eine PLZ. Steht ein Lohn darin, zeigt "
+            "das Fenster ihn nur zum Vergleich."
+        )
         if any(option.get("capped") for option in options):
             note += (
                 " Die Stelle liegt unter dem Niveau Ihrer Ausbildung: Sie "

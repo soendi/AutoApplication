@@ -3668,9 +3668,10 @@ def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
 
     basis = pipeline.draft_preview(job.id)["salary_basis"]
 
-    assert "Berufsausbildung (EFZ/EBA)" in basis
+    # Die Ausbildung senkt den Median nicht: Es gilt die Berufsgruppe.
+    assert "Berufsgruppe Technik" in basis
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 90'000" in basis
+    assert "aufgerundet auf CHF 110'000" in basis
 
 
 def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
