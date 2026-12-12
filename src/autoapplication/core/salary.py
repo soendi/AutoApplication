@@ -47,6 +47,7 @@ MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {
     "14": (6048, 7167),  # Kader im Handel und Gastgewerbe
     "2": (8492, 9652),  # akademische Berufe
     "3": (6927, 7964),  # Technik und gleichrangige Berufe
+    "31": (6912, 7592),  # technische Fachkräfte
     "33": (7408, 8719),  # kaufmännische Fachkräfte
     "4": (6400, 6319),  # Büro und Verwaltung
     "5": (4984, 5439),  # Dienstleistung und Verkauf
@@ -279,9 +280,15 @@ _ASK = re.compile(
     re.IGNORECASE,
 )
 # Berufsgruppen: Stichworte in der Reihenfolge der Hauptgruppen.
-# Kader unterhalb der Geschäftsleitung: Die Untergruppe hängt vom Feld ab.
-# Ein Team- oder Schichtleiter in der Technik zählt als Kader in Produktion
-# und Technik (13), im Handel und Gastgewerbe als Kader im Handel (14).
+# Leiter einer ganzen Produktion oder eines Betriebs: Kader in Produktion
+# und Technik (13).
+_PLANT_WORDS = (
+    "produktionsleit", "fertigungsleit", "betriebsleit", "werkleit",
+)
+# Leiter einer Gruppe: Ein Team- oder Schichtleiter zählt wie die technischen
+# Fachkräfte (31), die er führt. Im Handel und Gastgewerbe gilt Kader im
+# Handel (14). Die BFS-Zahl für Kader in Produktion (13) ist der Median der
+# Produktionsleiter und liegt für Teamleiter zu hoch.
 _LEADER_WORDS = (
     "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
     "verkaufsleit", "restaurantleit", "stationsleit",
@@ -497,18 +504,21 @@ def salary_mention(text: str | None) -> str:
 def occupational_group(*texts: str) -> str:
     """Berufsgruppe aus Titel und Beschreibung; sonst «3».
 
-    Meist ist es eine Hauptgruppe (1-9). Für vier Fälle zählt die genauere
+    Meist ist es eine Hauptgruppe (1-9). Für fünf Fälle zählt die genauere
     Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
-    im Handel und Gastgewerbe (14), kaufmännische Fachkräfte (33) und
-    Reinigung (91). Die Hauptgruppe allein läge dort zu hoch oder zu tief.
+    im Handel und Gastgewerbe (14), technische Fachkräfte (31), kaufmännische
+    Fachkräfte (33) und Reinigung (91). Die Hauptgruppe allein läge dort zu
+    hoch oder zu tief.
     """
     haystack = " ".join(str(item or "") for item in texts).casefold()
+    if any(word in haystack for word in _PLANT_WORDS):
+        return "13"
     if any(word in haystack for word in _LEADER_WORDS):
         # «Teamleiter Technik» ist kein Handelskader: Ohne Handel oder
-        # Gastgewerbe im Text gilt die Untergruppe für Produktion und Technik.
+        # Gastgewerbe im Text gilt der Median der technischen Fachkräfte.
         if any(word in haystack for word in _MARKET_WORDS):
             return "14"
-        return "13"
+        return "31"
     for group, words in _GROUPS:
         if any(word in haystack for word in words):
             return group
@@ -1064,6 +1074,7 @@ _EDUCATION_LABEL = {
 }
 _GROUP_LABEL = {
     "13": "Kader in Produktion und Technik",
+    "31": "technische Fachkräfte",
     "14": "Kader im Handel und Gastgewerbe",
     "33": "kaufmännische Fachkräfte",
     "91": "Reinigung",

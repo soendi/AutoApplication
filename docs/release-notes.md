@@ -1,3 +1,17 @@
+## AutoApplication 1.2.38
+
+### Behoben
+
+- **Teamleiter verdienen nicht mehr wie Produktionsleiter.** Technische
+  Team-, Schicht- und Gruppenleiter zählten seit 1.2.37 als Kader in
+  Produktion und Technik. Deren Median (CHF 9'594 im Monat) gilt für
+  Produktionsleiter, nicht für Teamleiter. Jetzt zählen sie wie die
+  technischen Fachkräfte, die sie führen (Median CHF 7'507). Beispiel
+  Teamleiter Technik in der Ostschweiz: vorher CHF 115'000, jetzt CHF 90'000.
+  Produktions-, Fertigungs- und Betriebsleiter bleiben bei CHF 115'000. Die
+  Umfragen nennen für Teamleiter CHF 84'000 bis 105'000; mit CHF 95'000
+  (Schweiz) liegt der Wert in dieser Spanne.
+
 ## AutoApplication 1.2.37
 
 ### Neu

@@ -89,11 +89,14 @@ def test_median_of_the_occupation_gives_the_expectation() -> None:
 
 
 def test_occupation_group_from_the_title() -> None:
-    # Untergruppen aus T17: Kader, Kaufleute, Reinigung. Technische Leiter
-    # gehören zur Produktion, nicht in den Handel.
-    assert occupational_group("Teamleiter Technik") == "13"
-    assert occupational_group("Schichtleiter Produktion") == "13"
-    assert occupational_group("Teamleiter") == "13"
+    # Untergruppen aus T17: Kader, technische Fachkräfte, Kaufleute,
+    # Reinigung. Teamleiter zählen wie die Fachkräfte, die sie führen;
+    # Produktionsleiter als Kader.
+    assert occupational_group("Teamleiter Technik") == "31"
+    assert occupational_group("Schichtleiter Produktion") == "31"
+    assert occupational_group("Teamleiter") == "31"
+    assert occupational_group("Produktionsleiter") == "13"
+    assert occupational_group("Betriebsleiter") == "13"
     assert occupational_group("Teamleiter Verkauf") == "14"
     assert occupational_group("Filialleiter") == "14"
     assert occupational_group("Sachbearbeiter") == "33"
