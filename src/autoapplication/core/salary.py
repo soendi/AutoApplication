@@ -219,8 +219,8 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
     ),
     (
         "Quelle Altersband",
-        "BFS, LSE 2024, Tabelle T9_b «Monatlicher Bruttolohn (Zentralwert "
-        "und Quartilbereich) nach Lebensalter, beruflicher Stellung und "
+        "BFS, LSE 2024, Tabelle T9_b «Monatlicher Bruttolohn (Zentralwert und "
+        "Quartilbereich) nach Lebensalter, beruflicher Stellung und "
         "Geschlecht», Stand 25.11.2025",
     ),
 )

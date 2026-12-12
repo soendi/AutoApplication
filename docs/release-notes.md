@@ -1,3 +1,19 @@
+## AutoApplication 1.2.36
+
+### Neu
+
+- **Skript für die Lohn-Tabellen.** Das neue Skript
+  `packaging/make_salary.py` baut die Lohn-Tabellen in `core/salary.py` aus
+  den BFS-Dateien. Bisher trug man die Zahlen der nächsten Erhebung von Hand
+  ein. Das Skript liest die beiden STAT-TAB-Tabellen (PX) und die
+  Alters-Tabelle T9_b (Excel), schreibt die fünf Tabellen und das
+  Erhebungsjahr und erneuert die Quellenangaben. Es prüft die Spalten von
+  T9_b am Gesamtmedian der PX-Datei und bricht bei Unstimmigkeiten ab. Mit
+  `--check` meldet es nur, ob die Datei zu den BFS-Daten passt.
+- **Gleiche Zahlen wie bisher.** Ein Lauf mit den Daten von 2024 ändert
+  keinen Wert. Eine kleine Formatänderung betrifft nur den Umbruch der drei
+  Quellenzeilen.
+
 ## AutoApplication 1.2.35
 
 ### Behoben
