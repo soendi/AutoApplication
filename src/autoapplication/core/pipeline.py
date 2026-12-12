@@ -2627,6 +2627,7 @@ class Pipeline:
             ad_text(job),
             canton=canton,
             asks=_salary_ask_flag(job),
+            pensum=job.workload,
         )
         return subject, body, add_salary_line(letter, sentence)
 
@@ -3966,12 +3967,22 @@ class Pipeline:
         text = ad_text(job)
         asks = _salary_ask_flag(job)
         sentence = salary_sentence(
-            profile, job.title, text, canton=canton, asks=asks
+            profile,
+            job.title,
+            text,
+            canton=canton,
+            asks=asks,
+            pensum=job.workload,
         )
         basis = ""
         if sentence and sentence in letter:
             basis = salary_basis(
-                profile, job.title, text, canton=canton, asks=asks
+                profile,
+                job.title,
+                text,
+                canton=canton,
+                asks=asks,
+                pensum=job.workload,
             )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.

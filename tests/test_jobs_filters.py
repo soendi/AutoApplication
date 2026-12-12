@@ -547,7 +547,8 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
     # Die Anzeige nennt keine Ausbildung: eine Karte.
     assert [option["label"] for option in seen["options"]] == ["Mit Ihrer Ausbildung"]
     rows = [label for label, _value in seen["options"][0]["rows"]]
-    assert rows == [
+    # Die sechs Schritte stehen immer; ein Hinweis zur Aufrundung folgt.
+    assert rows[:6] == [
         "Median im Monat",
         "Grundlage",
         "x 13 Monate",
@@ -555,12 +556,23 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
         "Jahreslohn inkl. 13. Monatslohn",
         "Monatslohn (Jahreslohn : 13)",
     ]
+    assert rows[6:] in ([], ["Hinweis zur Aufrundung"])
     assert [label for label, _value in seen["details"]] == [
         "Geschlecht",
         "Geburtsdatum",
         "Aufrundung",
         "Kanton der Stelle",
+        "Pensum der Stelle",
+        "Datengrundlage",
+        "Quelle Berufsgruppe",
+        "Quelle Ausbildung und Region",
+        "Quelle Altersband",
+        "Quellenangabe",
     ]
+    # Jede Tabelle nennt ihre Quelle und das Erhebungsjahr.
+    for label, value in seen["details"]:
+        if label.startswith("Quelle"):
+            assert "2024" in value
     assert "Techniker" in seen["heading"]
 
 

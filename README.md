@@ -1,4 +1,4 @@
-# AutoApplication 1.2.33
+# AutoApplication 1.2.34
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -249,9 +249,10 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Gehaltsvorstellung oder dem Lohn, nennt das Anschreiben einen Betrag vor der
   Grussformel: «Meine Lohnvorstellung liegt bei CHF 80'000 (Jahreslohn
   inklusive 13. Monatslohn).» Grundlage sind die Medianlöhne der
-  Lohnstrukturerhebung 2022 des Bundesamts für Statistik nach Ausbildungsniveau
+  Lohnstrukturerhebung 2024 des Bundesamts für Statistik nach Ausbildungsniveau
   und Geschlecht (Universität, Fachhochschule, eidg. Fachausweis, Maturität,
-  Berufsausbildung, ohne Abschluss) sowie die Altersbänder 40–49 und 50–64. Das
+  Berufsausbildung, ohne Abschluss) sowie nach Altersband (unter 20, 20–29,
+  30–39, 40–49, 50–64, über 64). Das
   Niveau kommt aus dem Feld **Ausbildung** unter **Persönliches**, das Alter aus
   **Geburtsdatum**. Der Kanton kommt aus der **Adresse der Stelle**: aus dem
   Kantonsfeld des Inserats, sonst aus dessen PLZ. Dann gilt der Median der
@@ -260,10 +261,27 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Berufsgruppe aus dem Stellentitel, mit dem regionalen Faktor. Der Median mal
   13 ergibt den Jahreslohn; er wird auf die nächsten 10 000 Franken
   aufgerundet und durch 13 geteilt. Der Monatslohn liegt so leicht über dem
-  Median. Beim Speichern prüft das
+  Median. Macht die Aufrundung mehr als die halbe Stufe aus, nennt das
+  Lohnfenster einen Hinweis und eine kleinere Stufe. Die Mediane gelten für
+  100 % Pensum: Schreibt die Anzeige ein kleineres Pensum aus, nennt der Satz
+  zusätzlich den Monatslohn für dieses Pensum. Beim Speichern prüft das
   Programm das Geburtsdatum: Ein unlesbares Datum, ein Datum in der Zukunft
   oder ein Alter ausserhalb von 14 bis 80 Jahren gibt einen Hinweis und wird
   nicht gespeichert.
+- **Lohnfenster mit Datengrundlage.** Ein Rechtsklick auf eine Stelle bietet
+  **Gehalt …**: oben die Beträge mit der eigenen und mit der Ausbildung der
+  Stelle, darunter jeder Schritt der Rechnung, das Erhebungsjahr der BFS-Tabellen,
+  die Quelle jeder Tabelle (Berufsgruppe, Ausbildung und Region, Altersband),
+  das Pensum der Stelle und der Kanton. Nennt die Anzeige selbst einen Lohn
+  (etwa «CHF 6'500 – 7'500»), zeigt das Fenster ihn zum Vergleich und sagt, ob
+  die eigene Vorstellung darunter, darin oder darüber liegt. Der Betrag kommt
+  weiter aus dem Median; Zahlen aus dem Inserat zählen nicht mit, weil sie oft
+  eine PLZ sind.
+- **Spalte «Lohn» und Mindestlohn.** Die Spalte **Lohn** nennt den errechneten
+  Jahreslohn jeder Stelle. Die Auswahl **Lohn: alle** über der Liste blendet
+  alle Stellen unter einer Grenze aus (CHF 60'000 bis 120'000); die Wahl bleibt
+  für den nächsten Start erhalten. So bleiben nur Stellen, die für dich in
+  Frage kommen.
 Steht im Datensatz nur ein Nachname ohne «Herr», «Frau» oder Vornamen, gilt
 die Ansprechperson als unvollständig: Der nächste Lauf (und **Alle Adressen
 vervollständigen** im Rechtsklick-Menü) sucht Anzeige, eingebettete Seite und
@@ -296,7 +314,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.33-Setup.exe` von der
+`AutoApplication-1.2.34-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

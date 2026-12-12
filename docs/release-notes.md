@@ -1,3 +1,38 @@
+## AutoApplication 1.2.34
+
+### Neu
+
+- **Spalte «Lohn» und Mindestlohn.** Die Stellenliste hat eine neue Spalte
+  **Lohn**. Sie nennt den errechneten Jahreslohn jeder Stelle und lässt sich
+  sortieren. Die Auswahl **Lohn: alle** über der Liste blendet alle Stellen
+  unter einer Grenze aus (CHF 60'000 bis 120'000). Die Wahl bleibt für den
+  nächsten Start erhalten.
+- **Tests fürs Lohnfenster.** Zwei neue Qt-Tests prüfen das Fenster ohne
+  Bildschirm: die Schritte der Rechnung mit einer Spalte je Betrag und die
+  Angaben, die den Betrag bestimmen.
+
+### Geändert
+
+- **Die Lohnvorstellung nutzt die BFS-Löhne 2024.** Alle Tabellen kommen jetzt
+  aus der Lohnstrukturerhebung 2024 des Bundesamts für Statistik
+  (Gesamtmedian 7'024 Franken). Bisher galten die Löhne von 2022. Beispiel:
+  EFZ, Mann, 40–49 → Median CHF 7'231 → mal 13 = CHF 94'003 → Jahreslohn
+  CHF 100'000 → Monatslohn CHF 7'692.
+- **Quellenangabe bei jeder Tabelle.** Das Lohnfenster nennt zu jeder Tabelle
+  die BFS-Tabelle und den Stand: Berufsgruppe (px-x-0304010000_205),
+  Ausbildung und Region (px-x-0304010000_202) und Altersband (T9_b). Dazu die
+  Angabe «OPEN-BY – Quellenangabe Pflicht». Die Zahlen sind gelesen, nicht
+  geschätzt.
+- **Das Lohnfenster zeigt das Pensum der Stelle.** Schreibt die Anzeige
+  «80–100 %», gilt der Betrag weiter für 100 %. Eine eigene Zeile nennt den
+  Monatslohn bei diesem Pensum. Der Satz im Anschreiben nennt ihn ebenfalls und
+  sagt, dass der Betrag für ein volles Pensum gilt.
+- **Hinweis zur Aufrundung.** Macht die Aufrundung mehr als die halbe Stufe
+  aus, nennt das Lohnfenster den Betrag des Zuschlags und schlägt eine kleinere
+  Stufe vor. So bleibt die Vorstellung nahe am Median.
+- **Sechs Altersbänder.** Statt zwei Bändern gibt es sechs: unter 20, 20–29,
+  30–39, 40–49, 50–64 und über 64. Jedes Band hat seinen eigenen Median.
+
 ## AutoApplication 1.2.33
 
 ### Geändert

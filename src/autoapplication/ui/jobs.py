@@ -57,11 +57,17 @@ from ..core.matching import (
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.salary import (
+    DATA_LABEL,
     canton_code,
+    format_chf,
     job_education_level,
+    pensum_label,
+    pensum_range,
     raw_text,
+    salary_comparison,
     salary_details,
     salary_hint,
+    salary_offer,
     salary_options,
 )
 from ..core.store import APPLIED_STATUSES, ARCHIVED_STATUSES, IGNORED_STATUSES
@@ -227,6 +233,7 @@ COLUMNS = (
     "Ort",
     "Kanton",  # Kürzel aus der PLZ: «SG»
     "Weg",
+    "Lohn",  # errechneter Jahreslohn inkl. 13. Monatslohn
     "Ansprechperson",
     "E-Mail",
     "Interessen",
@@ -248,6 +255,7 @@ CENTERED = {
     "PLZ",
     "Kanton",
     "Weg",
+    "Lohn",
     "Interessen",
     "Fähigkeiten",
     "Treffer",
@@ -357,6 +365,7 @@ DEFAULT_WIDTHS = {
     "Ort": 100,
     "Kanton": 62,
     "Weg": 66,
+    "Lohn": 104,
     "Ansprechperson": 120,
     "E-Mail": 175,
     "Interessen": 80,
@@ -502,10 +511,36 @@ def _salary_of(job: dict[str, Any]) -> str:
     )
 
 
+def job_salary_amount(profile: dict[str, Any], job: dict[str, Any]) -> int:
+    """Errechneter Jahreslohn einer Stelle – dieselbe Rechnung wie im Fenster.
+
+    Grundlage sind die Mediane des BFS, nie Zahlen aus dem Inserat. Der Betrag
+    gilt für 100 %; das Lohnfenster nennt zusätzlich den Lohn beim Pensum der
+    Stelle.
+    """
+    text = "\n".join(
+        str(part)
+        for part in (
+            job.get("description"),
+            job.get("title"),
+            raw_text(job.get("raw")),
+        )
+        if part
+    )
+    offer = salary_offer(
+        profile,
+        str(job.get("title") or ""),
+        text,
+        canton=_canton_of(job),
+    )
+    return int(offer["rounded"])
+
+
 def _sort_value(
     item: tuple[Any, ...],
     column: int,
     names: dict[str, str] | None = None,
+    amounts: dict[str, int] | None = None,
 ) -> Any:
     """Sortierwert einer Zeile passend zur sichtbaren Spalte."""
     # Die Zeile traegt neben Job und Treffern auch die Kern-Zaehler; fuer die
@@ -540,6 +575,8 @@ def _sort_value(
         distance = job.get("distance_km")
         # Ohne Angabe steht die Zeile vorne (aufsteigend) bzw. hinten.
         return float(distance) if distance is not None else -1.0
+    if header == "Lohn":
+        return int((amounts or {}).get(str(job.get("id") or ""), 0))
     if header == "Ansprechperson":
         return str(job.get("contact_name") or "").casefold()
     if header == "E-Mail":
@@ -766,8 +803,30 @@ class JobsPage(QWidget):
             self.window.settings.flag("search.hide_job_brokers", False)
         )
         self.hide_brokers.toggled.connect(self._hide_brokers_changed)
+        # Mindestlohn: nur Stellen ab diesem errechneten Jahreslohn zeigen.
+        self.salary_filter = QComboBox()
+        self.salary_filter.addItem("Lohn: alle", 0)
+        for value in (60_000, 70_000, 80_000, 90_000, 100_000, 120_000):
+            self.salary_filter.addItem(f"Lohn ab CHF {format_chf(value)}", value)
+        self.salary_filter.setToolTip(
+            "Nur Stellen zeigen, deren errechneter Jahreslohn mindestens so "
+            "hoch ist. Der Betrag kommt aus dem Median des BFS, nicht aus dem "
+            "Inserat."
+        )
+        saved_salary = int(
+            self.window.settings.number("search.min_salary", 0) or 0
+        )
+        saved_index = self.salary_filter.findData(saved_salary)
+        if saved_index > 0:
+            self.salary_filter.blockSignals(True)
+            self.salary_filter.setCurrentIndex(saved_index)
+            self.salary_filter.blockSignals(False)
+        self.salary_filter.currentIndexChanged.connect(
+            self._salary_filter_changed
+        )
         filters.addWidget(self.search, 1)
         filters.addWidget(self.hide_brokers)
+        filters.addWidget(self.salary_filter)
         filters.addWidget(self.status)
         self.search_button = SearchButton("Jetzt Stellen neu suchen")
         self.search_button.setToolTip(
@@ -831,6 +890,8 @@ class JobsPage(QWidget):
         self.table.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.table.verticalHeader().setVisible(False)
         self._rows: list[dict[str, Any]] = []
+        # Jahreslohn je Stelle, einmal je Neuaufbau gerechnet.
+        self._salary_amounts: dict[str, int] = {}
         self._sort_column = -1
         self._sort_ascending = True
         # Breiten von Hand ziehbar. Sortiert wird in refresh(): die eingebaute
@@ -1430,6 +1491,18 @@ class JobsPage(QWidget):
             pass
         self.refresh()
 
+    def _salary_filter_changed(self, _index: int = 0) -> None:
+        """Die Mindestgrenze merken und die Liste neu aufbauen."""
+        value = int(self.salary_filter.currentData() or 0)
+        self.window.settings.set("search.min_salary", value)
+        try:
+            self.window.settings.save()
+        except OSError:
+            # Eine nicht schreibbare Einstellungsdatei blockiert die Liste
+            # nicht; beim naechsten Start gilt wieder «alle».
+            pass
+        self.refresh()
+
     def _show_fit_threshold(self) -> None:
         """Die Schwelle aus den Einstellungen an den beiden Punkten zeigen."""
         threshold = int(self.window.settings.number("matching.min_percent", 50))
@@ -1529,6 +1602,19 @@ class JobsPage(QWidget):
         # Bewerbungsreife je Zeile: Pflichtanforderungen aus der Anzeige gegen
         # Profil, Werdegang und Sprachtabelle.
         profile = self.window.settings.profile()
+        # Jahreslohn je Zeile: dieselbe Rechnung wie im Lohnfenster.
+        self._salary_amounts = {
+            str(job.get("id") or ""): job_salary_amount(profile, job)
+            for job in jobs
+        }
+        minimum_salary = int(self.salary_filter.currentData() or 0)
+        if minimum_salary:
+            jobs = [
+                job
+                for job in jobs
+                if self._salary_amounts.get(str(job.get("id") or ""), 0)
+                >= minimum_salary
+            ]
         max_commute = self.window.settings.number("search.max_commute_km", 0)
         capabilities = self.window.settings.capabilities()
         readiness = {
@@ -1615,7 +1701,9 @@ class JobsPage(QWidget):
             # zweiter Wert, damit gleiche Werte nicht springen.
             decorated.sort(
                 key=lambda item: (
-                    _sort_value(item, self._sort_column, names),
+                    _sort_value(
+                        item, self._sort_column, names, self._salary_amounts
+                    ),
                     str(item[0].get("title") or "").casefold(),
                 ),
                 reverse=not self._sort_ascending,
@@ -1645,6 +1733,9 @@ class JobsPage(QWidget):
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
             salary_tip = _salary_of(job)
             salary_asked = _salary_asked(job)
+            salary_amount = int(
+                self._salary_amounts.get(str(job.get("id") or ""), 0)
+            )
             values = {
                 "F": "F" if job.get("has_form") else "",
                 "G": "G" if salary_asked else "",
@@ -1661,6 +1752,9 @@ class JobsPage(QWidget):
                     f"{job.get('distance_km'):.0f} km"
                     if job.get("distance_km") is not None
                     else ""
+                ),
+                "Lohn": (
+                    f"CHF {format_chf(salary_amount)}" if salary_amount else "–"
                 ),
                 "Ansprechperson": job.get("contact_name") or "–",
                 "E-Mail": job.get("contact_email") or "–",
@@ -1685,6 +1779,14 @@ class JobsPage(QWidget):
                         item.setToolTip(
                             "Die Anzeige verlangt eine Gehaltsvorstellung."
                         )
+                elif header == "Lohn":
+                    item.setToolTip(
+                        "Errechneter Jahreslohn inklusive 13. Monatslohn, "
+                        "aufgerundet. Der Betrag kommt aus dem Median des "
+                        "BFS; Zahlen aus dem Inserat zählen nicht."
+                        if salary_amount
+                        else "Für diese Stelle ist kein Betrag errechenbar."
+                    )
                 elif header == "Ansprechperson":
                     item.setToolTip(
                         "Ansprechperson aus der Anzeige"
@@ -1968,34 +2070,51 @@ class JobsPage(QWidget):
         )
         title = str(job.get("title") or "")
         canton = _canton_of(job)
-        options = salary_options(profile, title, text, canton=canton)
-        # Geschlecht, Geburtsdatum, Aufrundung und Kanton gelten für beide.
-        details = salary_details(profile, canton=canton)
+        pensum = str(job.get("workload") or "")
+        options = salary_options(
+            profile, title, text, canton=canton, pensum=pensum
+        )
+        # Geschlecht, Geburtsdatum, Aufrundung, Pensum und Kanton gelten für
+        # beide Beträge. Der Lohn der Anzeige steht nur als Vergleich da.
+        details = salary_details(profile, canton=canton, pensum=pensum)
+        details = details + salary_comparison(
+            profile, title, text, canton=canton, pensum=pensum
+        )
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
         asked = job_education_level(title, text)
         if len(options) > 1:
             note = (
-                "Grundlage sind die Medianlöhne des BFS (LSE 2022). «Mit der "
-                "Ausbildung der Stelle» zeigt, was die Anzeige verlangt – was "
-                "Sie mit dieser Ausbildung fordern könnten. Zahlen aus dem "
-                "Inserat zählen nicht mit: Sie sind oft eine PLZ."
+                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). «Mit "
+                "der Ausbildung der Stelle» zeigt, was die Anzeige verlangt – "
+                "was Sie mit dieser Ausbildung fordern könnten. Zahlen aus "
+                "dem Inserat bestimmen den Betrag nicht: Sie sind oft eine "
+                "PLZ. Steht ein Lohn darin, zeigt das Fenster ihn nur zum "
+                "Vergleich."
             )
         elif asked:
             note = (
-                "Grundlage sind die Medianlöhne des BFS (LSE 2022). Die "
+                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
                 "Anzeige verlangt dieselbe Ausbildung wie Ihr Profil; darum "
-                "gibt es nur einen Betrag. Zahlen aus dem Inserat zählen "
-                "nicht mit: Sie sind oft eine PLZ."
+                "gibt es nur einen Betrag. Zahlen aus dem Inserat bestimmen "
+                "den Betrag nicht: Sie sind oft eine PLZ. Steht ein Lohn "
+                "darin, zeigt das Fenster ihn nur zum Vergleich."
             )
         else:
             note = (
-                "Grundlage sind die Medianlöhne des BFS (LSE 2022). Die "
+                f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
                 "Anzeige nennt keine Ausbildung; darum zählt die "
                 "Berufsgruppe der Stelle oder das Niveau aus Ihrem Profil. "
-                "Zahlen aus dem Inserat zählen nicht mit: Sie sind oft eine "
-                "PLZ."
+                "Zahlen aus dem Inserat bestimmen den Betrag nicht: Sie sind "
+                "oft eine PLZ. Steht ein Lohn darin, zeigt das Fenster ihn "
+                "nur zum Vergleich."
+            )
+        if pensum_range(pensum)[1] < 100:
+            note += (
+                f" Die Anzeige schreibt ein Pensum von {pensum_label(pensum)} "
+                "aus. Der Betrag gilt für 100 %; die eigene Zeile nennt den "
+                "Lohn bei diesem Pensum."
             )
         SalaryDialog(self, heading, options, details, note).exec()
 

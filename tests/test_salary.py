@@ -83,7 +83,7 @@ def test_numbers_in_the_ad_never_become_the_wage() -> None:
 def test_median_of_the_occupation_gives_the_expectation() -> None:
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     profile = {"geschlecht": "m", "geburtsdatum": "01.01.1980"}
-    # Dienstleistung/Verkauf, Mann, 40-49: 5815 x 13 = 75 595 -> 80 000.
+    # Dienstleistung/Verkauf, Mann, 40-49: 5 938 x 13 = 77 194 -> 80 000.
     assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 80_000
 
 
@@ -168,8 +168,8 @@ def test_education_wins_over_the_occupation_group() -> None:
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
     }
-    # Universität, Mann, 40-49: 12078 x 13 = 157 014 -> 160 000.
-    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 160_000
+    # Universität, Mann, 40-49: 12 318 x 13 = 160 134 -> 170 000.
+    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 170_000
 
     # Ohne Ausbildung zählt die Berufsgruppe: Verkauf, Mann = 80 000.
     plain = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
@@ -272,9 +272,9 @@ def test_fachhochschule_pays_the_fh_median() -> None:
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
     }
-    # FH und Uni, Mann, Altersband 40-49: 150 000 gegen 160 000.
+    # FH und Uni, Mann, Altersband 40-49: 150 000 gegen 170 000.
     assert annual_expectation(fh, "Verkäufer", text, today=TODAY) == 150_000
-    assert annual_expectation(uni, "Verkäufer", text, today=TODAY) == 160_000
+    assert annual_expectation(uni, "Verkäufer", text, today=TODAY) == 170_000
 
 
 def test_region_of_reads_short_and_long_canton_names() -> None:
@@ -297,7 +297,7 @@ def test_canton_gives_the_regional_median() -> None:
     }
     # Der Kanton kommt von der Stelle, nicht aus dem Profil.
     assert annual_expectation(base, "Verkäufer", text, today=TODAY) == 150_000
-    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="ZH") == 150_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="ZH") == 160_000
     assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="SG") == 140_000
     assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="TI") == 120_000
     assert "Region Zürich" in salary_basis(
@@ -308,7 +308,7 @@ def test_canton_gives_the_regional_median() -> None:
 def test_canton_scales_the_group_median_without_education() -> None:
     text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
     man = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
-    # Verkauf, Mann, Tessin: 4734 x 13 = 61 542 -> 70 000.
+    # Verkauf, Mann, 40-49, Tessin: 4 792 x 13 = 62 296 -> 70 000.
     assert annual_expectation(man, "Verkäufer", text, today=TODAY, canton="TI") == 70_000
 
 
@@ -557,6 +557,167 @@ def test_the_rounding_step_comes_from_the_settings() -> None:
         canton="SG",
     )
     assert amount is not None and amount % 5000 == 0
+
+
+def test_every_age_band_has_its_own_median() -> None:
+    from autoapplication.core.salary import age_band
+
+    assert age_band(None) == ""
+    assert age_band(18) == "unter 20"
+    assert age_band(25) == "20-29"
+    assert age_band(35) == "30-39"
+    assert age_band(41) == "40-49"
+    assert age_band(58) == "50-64"
+    assert age_band(66) == "über 64"
+
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    young = {"geschlecht": "m", "geburtsdatum": "01.01.2001"}  # 25 Jahre
+    middle = {"geschlecht": "m", "geburtsdatum": "01.01.1991"}  # 35 Jahre
+    # Verkauf, Mann, 20-29: 5 439 x 5 654/7 276 = 4 227 -> 54 951 -> 60 000.
+    assert annual_expectation(young, "Verkäufer", text, today=TODAY) == 60_000
+    # Verkauf, Mann, 30-39: 5 439 x 7 132/7 276 = 5 331 -> 69 303 -> 70 000.
+    assert annual_expectation(middle, "Verkäufer", text, today=TODAY) == 70_000
+
+
+def test_pensum_of_the_ad_is_shown_next_to_the_full_time_wage() -> None:
+    from autoapplication.core.salary import salary_offer
+
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "efz",
+        "geburtsdatum": "01.01.1985",
+    }
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    offer = salary_offer(
+        profile, "Speditionskaufmann", text, today=TODAY, pensum="80-100 %"
+    )
+    # Der Betrag gilt für 100 %: EFZ, Mann, 40-49.
+    assert offer["rounded"] == 100_000
+    assert offer["monthly"] == 7_692
+    assert offer["monthly_high"] == 7_692
+
+    part = salary_offer(
+        profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
+    )
+    assert part["rounded"] == 100_000
+    # 7 692 x 80 % = 6 154 im Monat.
+    assert part["monthly_high"] == 6_154
+    assert part["pensum_label"] == "80 %"
+    option = salary_options(
+        profile, "Speditionskaufmann", text, pensum="80 %"
+    )[0]
+    labels = [label for label, _value in option["rows"]]
+    assert "Monatslohn bei Pensum 80 %" in labels
+
+
+def test_the_sentence_names_the_pensum_of_the_ad() -> None:
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "efz",
+        "geburtsdatum": "01.01.1985",
+    }
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    sentence = salary_sentence(
+        profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
+    )
+    assert sentence.startswith(
+        "Meine Lohnvorstellung liegt bei CHF 100'000"
+    )
+    assert (
+        "Für die ausgeschriebenen 80 % ergibt das CHF 6'154 im Monat."
+        in sentence
+    )
+    # Ohne Pensum bleibt der Satz wie bisher.
+    plain = salary_sentence(profile, "Speditionskaufmann", text, today=TODAY)
+    assert plain.endswith("(Jahreslohn inklusive 13. Monatslohn).")
+
+
+def test_large_rounding_gives_a_hint() -> None:
+    from autoapplication.core.salary import salary_offer
+
+    base = {
+        "geschlecht": "m",
+        "ausbildung": "efz",
+        "geburtsdatum": "01.01.1985",
+    }
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    offer = salary_offer(base, "Speditionskaufmann", text, today=TODAY)
+    # 7 231 x 13 = 94 003: die Aufrundung auf 100 000 macht 5 997 aus.
+    assert offer["rounding_extra"] == 5_997
+    assert "CHF 5'997" in offer["rounding_warning"]
+    assert "CHF 5'000" in offer["rounding_warning"]
+    option = salary_options(base, "Speditionskaufmann", text)[0]
+    assert "Hinweis zur Aufrundung" in [
+        label for label, _value in option["rows"]
+    ]
+    # Eine kleinere Stufe hält die Vorstellung nahe am Median: 94 003 wird
+    # zu 95 000, der Zuschlag von 997 ist kleiner als die halbe Stufe.
+    fine = dict(base, gehalt_rundung="5000")
+    assert (
+        salary_offer(fine, "Speditionskaufmann", text, today=TODAY)[
+            "rounding_warning"
+        ]
+        == ""
+    )
+
+
+def test_the_ad_band_is_read_only_with_a_currency() -> None:
+    from autoapplication.core.salary import ad_salary_band
+
+    band = ad_salary_band("Wir zahlen CHF 6'500 – 7'500 pro Monat.")
+    assert band == {
+        "low": 6500,
+        "high": 7500,
+        "unit": "Monat",
+        "text": "CHF 6'500–7'500 im Monat",
+    }
+    yearly = ad_salary_band("Gehalt CHF 80'000 bis 90'000 pro Jahr.")
+    assert (yearly["low"], yearly["high"], yearly["unit"]) == (
+        80_000,
+        90_000,
+        "Jahr",
+    )
+    single = ad_salary_band("CHF 5'500.– pro Monat")
+    assert (single["low"], single["high"]) == (5_500, 5_500)
+    # Eine PLZ und der 13. Monatslohn sind kein Lohn.
+    assert ad_salary_band("Arbeitsort 9436 Balgach, 13. Monatslohn.") is None
+
+
+def test_the_comparison_shows_where_the_offer_stands() -> None:
+    from autoapplication.core.salary import salary_comparison
+
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "Fachhochschule",
+        "geburtsdatum": "01.05.1980",
+    }
+    rows = dict(
+        salary_comparison(
+            profile,
+            "Verkäufer",
+            "Wir zahlen CHF 6'500 – 7'500 pro Monat. Bitte "
+            "Gehaltsvorstellung angeben.",
+            today=TODAY,
+            canton="SG",
+        )
+    )
+    assert "CHF 6'500–7'500 im Monat" in rows["Lohn in der Anzeige"]
+    assert "CHF 84'500–97'500 im Jahr" in rows["Lohn in der Anzeige"]
+    # Die Vorstellung (CHF 140'000) liegt über diesem Band.
+    assert "über dem Band" in rows["Anzeige und Vorstellung"]
+
+    inside = dict(
+        salary_comparison(
+            profile,
+            "Verkäufer",
+            "CHF 130'000 bis 150'000 im Jahr. Gehaltsvorstellung erbeten.",
+            today=TODAY,
+            canton="SG",
+        )
+    )
+    assert "im Band" in inside["Anzeige und Vorstellung"]
+    # Ohne Betrag in der Anzeige gibt es nichts zu vergleichen.
+    assert salary_comparison(profile, "Verkäufer", "Nur Aufgaben.") == []
 
 
 def test_the_zip_decides_the_canton_when_both_are_known() -> None:

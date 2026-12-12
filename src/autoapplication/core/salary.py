@@ -1,9 +1,10 @@
 """Lohnvorstellung aus den Medianlöhnen des BFS.
 
-Grundlage ist die Lohnstrukturerhebung (LSE) 2022 des Bundesamts für
+Grundlage ist die Lohnstrukturerhebung (LSE) 2024 des Bundesamts für
 Statistik: Median des standardisierten Bruttomonatslohns je Hauptgruppe
-(CH-ISCO-19) und Geschlecht (Tabelle T17) sowie die Altersbänder 40-49 und
-50-64 (Tabelle T9_b). Der Monatslohn enthält 1/12 des 13. Monatslohns.
+(CH-ISCO-19) und Geschlecht (STAT-TAB px-x-0304010000_205), je Ausbildungs-
+niveau und Grossregion (STAT-TAB px-x-0304010000_202) sowie je Altersband
+(Tabelle T9_b). Der Monatslohn enthält 1/12 des 13. Monatslohns.
 
 Der Betrag kommt nie aus dem Inserat: Zahlen dort sind oft eine PLZ oder eine
 Telefonnummer. Grundlage ist immer der Median - zuerst nach Ausbildungsniveau
@@ -12,6 +13,12 @@ Berufsgruppe. Der Median mal 13 ergibt den Jahreslohn mit 13 Monatslöhnen;
 er wird auf die Schrittweite aus den Einstellungen aufgerundet (ohne Angabe
 auf 10 000 Franken). Der Jahreslohn durch 13 ist der Monatslohn. Wegen der
 Aufrundung liegt er leicht über dem Median.
+
+Alle Tabellen stammen aus der Lohnstrukturerhebung 2024; das Lohnfenster nennt
+dieses Jahr als Datengrundlage und die Quelle jeder Tabelle (`DATA_SOURCES`).
+Die Mediane gelten für ein Pensum von 100 %. Bei einer Teilzeitstelle nennt das
+Fenster zusätzlich den Lohn bei ihrem Pensum; der Satz im Anschreiben gilt
+weiter für 100 %.
 """
 
 from __future__ import annotations
@@ -28,29 +35,34 @@ from .text import CANTONS, strip_html
 
 log = logging.getLogger(__name__)
 
-# Median des Bruttomonatslohns 2022 je Hauptgruppe, (Frauen, Männer).
+# Median des Bruttomonatslohns 2024 je Hauptgruppe, (Frauen, Männer).
+# Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_205 «Monatlicher Bruttolohn
+# nach Grossregion, Berufsgruppe, Alter und Geschlecht», Schweiz, alle
+# Altersgruppen, Stand 29.04.2026.
 MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {
-    "1": (8929, 10608),  # Führungskräfte
-    "2": (8155, 9412),  # akademische Berufe
-    "3": (6667, 7798),  # Technik und gleichrangige Berufe
-    "4": (6182, 6260),  # Büro und Verwaltung
-    "5": (4841, 5313),  # Dienstleistung und Verkauf
-    "6": (5032, 5579),  # Land- und Forstwirtschaft
-    "7": (5150, 6118),  # Handwerk und verwandte Berufe
-    "8": (4950, 5820),  # Anlagen- und Maschinenbedienung
-    "9": (4442, 5394),  # Hilfsarbeit
+    "1": (9088, 10787),  # Führungskräfte
+    "2": (8492, 9652),  # akademische Berufe
+    "3": (6927, 7964),  # Technik und gleichrangige Berufe
+    "4": (6400, 6319),  # Büro und Verwaltung
+    "5": (4984, 5439),  # Dienstleistung und Verkauf
+    "6": (5158, 5725),  # Land- und Forstwirtschaft
+    "7": (5333, 6273),  # Handwerk und verwandte Berufe
+    "8": (5091, 6055),  # Anlagen- und Maschinenbedienung
+    "9": (4591, 5498),  # Hilfsarbeit
 }
-# Median je Ausbildungsniveau (LSE 2022, Berufliche Stellung total), in CHF.
-# Quelle: BFS STAT-TAB px-x-0304010000_202.
+# Median je Ausbildungsniveau (LSE 2024, Berufliche Stellung total), in CHF.
+# Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn
+# nach Grossregion, Ausbildung, beruflicher Stellung und Geschlecht»,
+# Schweiz, Stand 29.04.2026.
 EDUCATION_MEDIAN: dict[str, tuple[int, int]] = {
-    "uni": (9213, 11035),  # Universität, ETH
-    "fh": (8169, 9866),  # Fachhochschule, Pädagogische Hochschule
-    "fachausweis": (7628, 8772),  # höhere Berufsausbildung mit eidg. Fachausweis
-    "lehrpatent": (8365, 8694),  # Lehrpatent
-    "matur": (6194, 6800),  # gymnasiale oder berufliche Maturität
-    "efz": (5805, 6441),  # abgeschlossene Berufsausbildung (EFZ, EBA)
-    "intern": (4920, 5724),  # unternehmensinterne Ausbildung
-    "obligatorisch": (4627, 5360),  # ohne abgeschlossene Berufsausbildung
+    "uni": (9581, 11284),  # Universität, ETH
+    "fh": (8513, 10102),  # Fachhochschule, Pädagogische Hochschule
+    "fachausweis": (7939, 9068),  # höhere Berufsausbildung mit eidg. Fachausweis
+    "lehrpatent": (8773, 8346),  # Lehrpatent
+    "matur": (6400, 6822),  # gymnasiale oder berufliche Maturität
+    "efz": (6015, 6624),  # abgeschlossene Berufsausbildung (EFZ, EBA)
+    "intern": (5018, 5849),  # unternehmensinterne Ausbildung
+    "obligatorisch": (4811, 5541),  # ohne abgeschlossene Berufsausbildung
 }
 # Ausbildungswörter von der höchsten Stufe abwärts.
 _EDUCATION_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
@@ -109,57 +121,59 @@ _EDUCATION_WORDS: tuple[tuple[str, tuple[str, ...]], ...] = (
         ),
     ),
 )
-# Median je Grossregion und Ausbildungsniveau (LSE 2022), in CHF.
-# Quelle: BFS STAT-TAB px-x-0304010000_202, Berufliche Stellung total.
+# Median je Grossregion und Ausbildungsniveau (LSE 2024), in CHF.
+# Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn
+# nach Grossregion, Ausbildung, beruflicher Stellung und Geschlecht»,
+# Berufliche Stellung total, Stand 29.04.2026.
 REGION_MEDIAN: dict[str, dict[str, tuple[int, int]]] = {
     # Région lémanique: GE, VD, VS
     "1": {
-        "total": (6667, 6975), "uni": (9378, 10882), "fh": (7828, 9053),
-        "fachausweis": (7719, 8726), "lehrpatent": (7260, 7626),
-        "matur": (6542, 6970), "efz": (5928, 6343), "intern": (5000, 5660),
-        "obligatorisch": (4662, 5453),
+        "total": (6902, 7052), "uni": (9666, 11078), "fh": (8113, 9126),
+        "fachausweis": (7976, 8906), "lehrpatent": (6698, 7406),
+        "matur": (6750, 6808), "efz": (6133, 6461), "intern": (5037, 5795),
+        "obligatorisch": (4835, 5471),
     },
     # Espace Mittelland: BE, FR, SO, NE, JU
     "2": {
-        "total": (6334, 7036), "uni": (8942, 10661), "fh": (7702, 9773),
-        "fachausweis": (7486, 8591), "lehrpatent": (8948, 9464),
-        "matur": (6149, 6849), "efz": (5832, 6499), "intern": (5065, 5913),
-        "obligatorisch": (4688, 5308),
+        "total": (6548, 7257), "uni": (9529, 11049), "fh": (8014, 10102),
+        "fachausweis": (7779, 8953), "lehrpatent": (9457, 8870),
+        "matur": (6461, 7002), "efz": (5973, 6675), "intern": (5123, 6000),
+        "obligatorisch": (4924, 5526),
     },
     # Nordwestschweiz: BS, BL, AG
     "3": {
-        "total": (6561, 7269), "uni": (9348, 11216), "fh": (8863, 10366),
-        "fachausweis": (7577, 9026), "lehrpatent": (9489, 9681),
-        "matur": (6625, 7494), "efz": (5943, 6618), "intern": (5165, 5781),
-        "obligatorisch": (4742, 5407),
+        "total": (6848, 7391), "uni": (9817, 11355), "fh": (9166, 10555),
+        "fachausweis": (7849, 9231), "lehrpatent": (9726, 9411),
+        "matur": (6831, 7317), "efz": (6159, 6723), "intern": (4974, 5874),
+        "obligatorisch": (4819, 5608),
     },
     # Zürich: ZH
     "4": {
-        "total": (6667, 7692), "uni": (9471, 11469), "fh": (8837, 10379),
-        "fachausweis": (7976, 9234), "lehrpatent": (7716, 8199),
-        "matur": (6202, 7174), "efz": (5950, 6690), "intern": (5163, 5987),
-        "obligatorisch": (4675, 5327),
+        "total": (6968, 7936), "uni": (9800, 11814), "fh": (9313, 10976),
+        "fachausweis": (8340, 9627), "lehrpatent": (9145, 8107),
+        "matur": (6433, 7252), "efz": (6218, 6867), "intern": (5390, 6107),
+        "obligatorisch": (4855, 5627),
     },
     # Ostschweiz: SG, TG, AR, AI, GL, GR, SH
     "5": {
-        "total": (5851, 6604), "uni": (8997, 10973), "fh": (7954, 9608),
-        "fachausweis": (7438, 8500), "lehrpatent": (8331, 9438),
-        "matur": (6147, 6839), "efz": (5513, 6238), "intern": (4561, 5564),
-        "obligatorisch": (4513, 5378),
+        "total": (6138, 6895), "uni": (9138, 11021), "fh": (8481, 9846),
+        "fachausweis": (7741, 8852), "lehrpatent": (9051, 9490),
+        "matur": (6235, 6803), "efz": (5715, 6437), "intern": (4815, 5797),
+        "obligatorisch": (4720, 5545),
     },
     # Zentralschweiz: LU, UR, SZ, OW, NW, ZG
     "6": {
-        "total": (6334, 7094), "uni": (10162, 12349), "fh": (8078, 10191),
-        "fachausweis": (7460, 8770), "lehrpatent": (8411, 9231),
-        "matur": (5966, 7017), "efz": (5686, 6366), "intern": (4984, 5946),
-        "obligatorisch": (4639, 5654),
+        "total": (6664, 7398), "uni": (10500, 12389), "fh": (8330, 10352),
+        "fachausweis": (7920, 8989), "lehrpatent": (7960, 8515),
+        "matur": (6180, 7105), "efz": (5967, 6652), "intern": (5056, 6112),
+        "obligatorisch": (4853, 5670),
     },
     # Ticino: TI
     "7": {
-        "total": (5272, 5755), "uni": (7059, 8401), "fh": (6731, 7898),
-        "fachausweis": (6362, 7080), "lehrpatent": (7248, 6190),
-        "matur": (4976, 5385), "efz": (5256, 5724), "intern": (3833, 5073),
-        "obligatorisch": (3859, 4601),
+        "total": (5411, 5872), "uni": (7111, 8321), "fh": (7011, 7849),
+        "fachausweis": (6755, 6705), "lehrpatent": (7690, 6647),
+        "matur": (5025, 5291), "efz": (5416, 5831), "intern": (4020, 5061),
+        "obligatorisch": (4088, 4805),
     },
 }
 REGION_LABEL = {
@@ -183,11 +197,57 @@ REGION_CANTONS: dict[str, str] = {
     "TI": "7",
 }
 # Gesamtmedian je Geschlecht (Frauen, Männer).
-OVERALL = (6397, 7066)
-# Median der Altersbänder im Verhältnis zum Gesamtmedian (T9_b).
+# Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 (Schweiz, Ausbildung -
+# Total, berufliche Stellung total); dieselben Werte stehen in T9_b.
+OVERALL = (6666, 7276)
+# Erhebungsjahr der Tabellen oben und unten. Das Lohnfenster nennt es.
+DATA_YEAR = 2024
+DATA_LABEL = f"BFS-Lohnstrukturerhebung {DATA_YEAR}"
+# Quellenangabe je Tabelle: Name, Quelle und Stand.
+DATA_SOURCES: tuple[tuple[str, str], ...] = (
+    (
+        "Quelle Berufsgruppe",
+        "BFS, LSE 2024, Tabelle px-x-0304010000_205 «Monatlicher Bruttolohn "
+        "nach Grossregion, Berufsgruppe, Alter und Geschlecht», Stand "
+        "29.04.2026",
+    ),
+    (
+        "Quelle Ausbildung und Region",
+        "BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn "
+        "nach Grossregion, Ausbildung, beruflicher Stellung und Geschlecht», "
+        "Stand 29.04.2026",
+    ),
+    (
+        "Quelle Altersband",
+        "BFS, LSE 2024, Tabelle T9_b «Monatlicher Bruttolohn (Zentralwert "
+        "und Quartilbereich) nach Lebensalter, beruflicher Stellung und "
+        "Geschlecht», Stand 25.11.2025",
+    ),
+    (
+        "Quellenangabe",
+        "Bundesamt für Statistik (BFS), Schweizerische Lohnstrukturerhebung "
+        "(LSE) 2024, bfs.admin.ch, OPEN-BY – Quellenangabe Pflicht",
+    ),
+)
+# Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
+# Quelle: BFS, LSE 2024, Tabelle T9_b, Total (privater und öffentlicher
+# Sektor), Stand 25.11.2025.
 AGE_MEDIAN = {
-    "40-49": (6929, 7734),
-    "50-64": (6883, 8090),
+    "unter 20": (4667, 4791),
+    "20-29": (5575, 5654),
+    "30-39": (6942, 7132),
+    "40-49": (7168, 7943),
+    "50-64": (7147, 8355),
+    "über 64": (6357, 7651),
+}
+# Schreibweise der Bänder im Fenster.
+AGE_LABEL = {
+    "unter 20": "unter 20",
+    "20-29": "20–29",
+    "30-39": "30–39",
+    "40-49": "40–49",
+    "50-64": "50–64",
+    "über 64": "über 64",
 }
 ROUNDING = 10_000
 
@@ -474,6 +534,55 @@ def age_on(birth: str | None, today: date | None = None) -> int | None:
     return age if 14 <= age <= 80 else None
 
 
+def age_band(age: int | None) -> str:
+    """Altersband zu einem Alter; leer, wenn das Alter fehlt.
+
+    Jedes Band hat einen eigenen Median (T9_b der LSE 2024). So zählt bei
+    jüngeren und bei älteren Bewerbungen nicht mehr der Median aller Alters-
+    gruppen.
+    """
+    if age is None:
+        return ""
+    if age < 20:
+        return "unter 20"
+    if age <= 29:
+        return "20-29"
+    if age <= 39:
+        return "30-39"
+    if age <= 49:
+        return "40-49"
+    if age <= 64:
+        return "50-64"
+    return "über 64"
+
+
+def age_band_text(age: int | None) -> str:
+    """«Altersband 40–49» oder «kein Altersband»."""
+    band = age_band(age)
+    return f"Altersband {AGE_LABEL[band]}" if band else "kein Altersband"
+
+
+def pensum_range(value: Any) -> tuple[int, int]:
+    """Pensum als Bereich lesen: «80-100 %» wird zu (80, 100).
+
+    Ohne Angabe gilt ein volles Pensum: Die Mediane des BFS sind
+    Vollzeitlöhne.
+    """
+    numbers = [
+        int(item) for item in re.findall(r"\d{1,3}", str(value or ""))
+    ]
+    numbers = [item for item in numbers if 1 <= item <= 100]
+    if not numbers:
+        return (100, 100)
+    return (min(numbers), max(numbers))
+
+
+def pensum_label(value: Any) -> str:
+    """«80 %» oder «80–100 %» aus der Angabe der Anzeige."""
+    low, high = pensum_range(value)
+    return f"{low} %" if low == high else f"{low}–{high} %"
+
+
 def _gender_index(profile: dict[str, Any]) -> int | None:
     value = str(profile.get("geschlecht") or "").strip().lower()
     if value == "f":
@@ -617,9 +726,7 @@ def _median_monthly(
     index = _gender_index(profile)
     base = women if index == 0 else men if index == 1 else (women + men) / 2
     base *= scale
-    band = "40-49" if age is not None and 40 <= age <= 49 else (
-        "50-64" if age is not None and 50 <= age <= 64 else ""
-    )
+    band = age_band(age)
     if band:
         band_women, band_men = AGE_MEDIAN[band]
         overall_women, overall_men = OVERALL
@@ -676,6 +783,32 @@ def rounding_step(profile: dict[str, Any]) -> int:
     return value if value > 0 else ROUNDING
 
 
+def rounding_warning(rounded: int, brutto: int, step: int) -> str:
+    """Hinweis, wenn die Aufrundung mehr als die halbe Stufe ausmacht.
+
+    Sonst liegt die Vorstellung nicht mehr «leicht» über dem Median.
+    """
+    extra = int(rounded) - int(brutto)
+    if extra * 2 <= step:
+        return ""
+    hint = (
+        f"Die Aufrundung hebt die Vorstellung um CHF {format_chf(extra)}. "
+        f"Das ist mehr als die halbe Stufe von CHF {format_chf(step)}."
+    )
+    smaller = step // 2
+    if smaller >= 1000:
+        hint += (
+            f" Mit der Einstellung «Gehalt (aufrunden auf)» CHF "
+            f"{format_chf(smaller)} bliebe die Vorstellung näher am Median."
+        )
+    else:
+        hint += (
+            " Eine kleinere Stufe unter «Einstellungen > Persönlich > Gehalt "
+            "(aufrunden auf)» hielte sie näher am Median."
+        )
+    return hint
+
+
 def salary_offer(
     profile: dict[str, Any],
     title: str = "",
@@ -684,12 +817,15 @@ def salary_offer(
     level: str | None = None,
     today: date | None = None,
     canton: str = "",
+    pensum: str = "",
 ) -> dict[str, Any]:
     """Eine Lohnvorstellung: Median, Jahreslohn und Aufrundung.
 
     ``level`` wählt das Ausbildungsniveau; ohne Angabe gilt das Niveau aus dem
     Profil. Ohne Niveau zählt die Berufsgruppe der Stelle. Der Betrag kommt
-    nie aus dem Inserat, sondern aus dem Median des BFS.
+    nie aus dem Inserat, sondern aus dem Median des BFS. ``pensum`` ist das
+    Pensum der Anzeige: Der Betrag gilt für 100 %, dazu kommt der Lohn bei
+    diesem Pensum.
     """
     if level is None:
         level = education_level(profile.get("ausbildung"))
@@ -700,6 +836,8 @@ def salary_offer(
     # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
     brutto = median * 13
     rounded = round_up(brutto, step)
+    monthly = int(round(rounded / 13))
+    low, high = pensum_range(pensum)
     region = region_of(canton)
     if level:
         basis = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
@@ -713,13 +851,25 @@ def salary_offer(
         "group": group,
         "group_label": _GROUP_LABEL.get(group, group),
         "age": age,
+        "age_band": age_band_text(age),
         "gender": _GENDER_LABEL[_gender_index(profile)],
         "median": median,
         "brutto": brutto,
         "rounded": rounded,
+        "monthly": monthly,
         "step": step,
         "region": region,
         "basis": basis,
+        "data_year": DATA_YEAR,
+        # Pensum der Anzeige: der Betrag gilt für 100 %.
+        "pensum_low": low,
+        "pensum_high": high,
+        "pensum_label": pensum_label(pensum),
+        "monthly_low": int(round(monthly * low / 100)),
+        "monthly_high": int(round(monthly * high / 100)),
+        "rounded_high": int(round(rounded * high / 100)),
+        "rounding_extra": rounded - brutto,
+        "rounding_warning": rounding_warning(rounded, brutto, step),
     }
 
 
@@ -731,6 +881,7 @@ def annual_expectation(
     today: date | None = None,
     canton: str = "",
     asks: bool | None = None,
+    pensum: str = "",
 ) -> int | None:
     """Jahreslohn inkl. 13. Monatslohn, aufgerundet - oder ``None``.
 
@@ -738,13 +889,16 @@ def annual_expectation(
     Inserat, sondern aus dem Median der BFS-Löhne; eine Zahl im Text kann
     eine PLZ oder eine Telefonnummer sein. ``canton`` ist der Kanton der
     Stelle und wählt die Grossregion. ``asks`` ist der Befund der KI oder der
-    Spalte «G»; ohne Angabe entscheidet die Wortprüfung.
+    Spalte «G»; ohne Angabe entscheidet die Wortprüfung. Der Betrag gilt für
+    ein Pensum von 100 %.
     """
     if asks is None:
         asks = asks_for_salary(description)
     if not asks:
         return None
-    offer = salary_offer(profile, title, description, today=today, canton=canton)
+    offer = salary_offer(
+        profile, title, description, today=today, canton=canton, pensum=pensum
+    )
     return int(offer["rounded"])
 
 
@@ -786,13 +940,32 @@ def salary_sentence(
     today: date | None = None,
     canton: str = "",
     asks: bool | None = None,
+    pensum: str = "",
 ) -> str:
-    """Satz für das Anschreiben; leer, wenn die Anzeige nicht fragt."""
+    """Satz für das Anschreiben; leer, wenn die Anzeige nicht fragt.
+
+    Nennt die Anzeige ein Pensum unter 100 %, steht es im Satz: Der Betrag
+    gilt für ein volles Pensum.
+    """
     amount = annual_expectation(
-        profile, title, description, today=today, canton=canton, asks=asks
+        profile,
+        title,
+        description,
+        today=today,
+        canton=canton,
+        asks=asks,
+        pensum=pensum,
     )
     if amount is None:
         return ""
+    _low, high = pensum_range(pensum)
+    if high < 100:
+        return (
+            f"Meine Lohnvorstellung liegt bei CHF {format_chf(amount)} "
+            "(Jahreslohn inklusive 13. Monatslohn). Für die ausgeschriebenen "
+            f"{high} % ergibt das CHF "
+            f"{format_chf(int(round(amount * high / 100 / 13)))} im Monat."
+        )
     return (
         f"Meine Lohnvorstellung liegt bei CHF {format_chf(amount)} "
         "(Jahreslohn inklusive 13. Monatslohn)."
@@ -807,12 +980,14 @@ def salary_basis(
     today: date | None = None,
     canton: str = "",
     asks: bool | None = None,
+    pensum: str = "",
 ) -> str:
     """Worauf die Lohnvorstellung beruht - eine Zeile für die Vorschau.
 
     Nennt das Ausbildungsniveau, den Median mit Geschlecht, das Altersband,
-    den Rechenweg und den gerundeten Betrag. Leer, wenn die Anzeige nicht
-    nach dem Lohn fragt.
+    den Rechenweg und den gerundeten Betrag. Nennt die Anzeige ein Pensum
+    unter 100 %, folgt der Lohn bei diesem Pensum. Leer, wenn die Anzeige
+    nicht nach dem Lohn fragt.
     """
     if asks is None:
         asks = asks_for_salary(description)
@@ -833,20 +1008,25 @@ def salary_basis(
     )
     if region:
         source += f", Region {REGION_LABEL[region]}"
-    if age is not None and 40 <= age <= 49:
-        band = "Altersband 40–49"
-    elif age is not None and 50 <= age <= 64:
-        band = "Altersband 50–64"
-    else:
+    band = age_band_text(age)
+    if not age_band(age):
         band = "kein Altersband (Alter ohne Einfluss)"
     brutto = median * 13
     rounded = round_up(brutto, step)
-    return (
+    monthly = int(round(rounded / 13))
+    text = (
         f"{source}, Median CHF {format_chf(median)} im Monat "
         f"({_GENDER_LABEL[index]}), {band}, x 13 = CHF {format_chf(brutto)}, "
         f"Jahreslohn aufgerundet auf CHF {format_chf(rounded)}, "
-        f"Monatslohn CHF {format_chf(int(round(rounded / 13)))}."
+        f"Monatslohn CHF {format_chf(monthly)}."
     )
+    _low, high = pensum_range(pensum)
+    if high < 100:
+        text += (
+            f" Pensum der Stelle {pensum_label(pensum)}: "
+            f"CHF {format_chf(int(round(monthly * high / 100)))} im Monat."
+        )
+    return text
 
 
 def salary_calculation(
@@ -856,6 +1036,7 @@ def salary_calculation(
     *,
     today: date | None = None,
     canton: str = "",
+    pensum: str = "",
 ) -> list[tuple[str, str]]:
     """Aufstellung der Lohnvorstellung: je Zeile eine Angabe mit Wert.
 
@@ -889,7 +1070,7 @@ def salary_calculation(
     # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
     brutto = median_value * 13
     rounded = round_up(brutto, step)
-    return [
+    rows = [
         ("Medianlohn", median),
         (
             "Aufrundung",
@@ -902,6 +1083,15 @@ def salary_calculation(
             f"CHF {format_chf(int(round(rounded / 13)))}",
         ),
     ]
+    _low, high = pensum_range(pensum)
+    if high < 100:
+        rows.append(
+            (
+                f"Monatslohn bei Pensum {pensum_label(pensum)}",
+                f"CHF {format_chf(int(round(rounded / 13 * high / 100)))}",
+            )
+        )
+    return rows
 
 
 def salary_sources(
@@ -927,7 +1117,7 @@ def salary_sources(
     rows: list[tuple[str, str]] = [
         (
             "Grundlage",
-            "BFS-Lohnstrukturerhebung 2022, Median des Bruttomonatslohns",
+            f"{DATA_LABEL}, Median des Bruttomonatslohns",
         ),
         (
             "Profil: Ausbildung",
@@ -949,8 +1139,7 @@ def salary_sources(
             "Profil: Geburtsdatum",
             (
                 f"{str(profile.get('geburtsdatum') or '').strip()} "
-                f"({age} Jahre), Altersband "
-                f"{'40–49' if 40 <= age <= 49 else '50–64' if 50 <= age <= 64 else 'keines'}"
+                f"({age} Jahre), {age_band_text(age)}"
                 if age is not None
                 else "keine Angabe – kein Altersband"
             ),
@@ -993,7 +1182,8 @@ def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
     rounded = int(offer["rounded"])
     brutto = int(offer["brutto"])
     step = int(offer["step"])
-    return [
+    monthly = int(offer.get("monthly") or round(rounded / 13))
+    rows = [
         ("Median im Monat", f"CHF {format_chf(int(offer['median']))}"),
         ("Grundlage", f"{offer['basis']}, {offer['gender']}"),
         ("x 13 Monate", f"CHF {format_chf(brutto)}"),
@@ -1003,8 +1193,19 @@ def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
             f"(Schritte von CHF {format_chf(step)})",
         ),
         ("Jahreslohn inkl. 13. Monatslohn", f"CHF {format_chf(rounded)}"),
-        ("Monatslohn (Jahreslohn : 13)", f"CHF {format_chf(int(round(rounded / 13)))}"),
+        ("Monatslohn (Jahreslohn : 13)", f"CHF {format_chf(monthly)}"),
     ]
+    if int(offer.get("pensum_high") or 100) < 100:
+        rows.append(
+            (
+                f"Monatslohn bei Pensum {offer.get('pensum_label') or ''}".strip(),
+                f"CHF {format_chf(int(offer['monthly_high']))}",
+            )
+        )
+    warning = str(offer.get("rounding_warning") or "")
+    if warning:
+        rows.append(("Hinweis zur Aufrundung", warning))
+    return rows
 
 
 def salary_options(
@@ -1014,6 +1215,7 @@ def salary_options(
     *,
     today: date | None = None,
     canton: str = "",
+    pensum: str = "",
 ) -> list[dict[str, Any]]:
     """Was Sie fordern können: mit Ihrer Ausbildung und mit der der Stelle.
 
@@ -1027,7 +1229,13 @@ def salary_options(
 
     def card(label: str, caption: str, level: str) -> dict[str, Any]:
         offer = salary_offer(
-            profile, title, description, level=level, today=today, canton=canton
+            profile,
+            title,
+            description,
+            level=level,
+            today=today,
+            canton=canton,
+            pensum=pensum,
         )
         return {
             "label": label,
@@ -1065,8 +1273,13 @@ def salary_details(
     *,
     today: date | None = None,
     canton: str = "",
+    pensum: str = "",
 ) -> list[tuple[str, str]]:
-    """Die Angaben, die den Betrag bestimmen: Geschlecht, Alter, Aufrundung."""
+    """Die Angaben, die den Betrag bestimmen: Geschlecht, Alter, Aufrundung.
+
+    Dazu das Erhebungsjahr der Tabellen, das Pensum der Stelle und die Quelle
+    jeder Tabelle.
+    """
     index = _gender_index(profile)
     birth = str(profile.get("geburtsdatum") or "").strip()
     age = age_on(birth, today)
@@ -1079,8 +1292,7 @@ def salary_details(
             else "keine Angabe – kein Altersband"
         )
     else:
-        band = "40–49" if 40 <= age <= 49 else "50–64" if 50 <= age <= 64 else "keines"
-        birth_text = f"{birth} ({age} Jahre), Altersband {band}"
+        birth_text = f"{birth} ({age} Jahre), {age_band_text(age)}"
     return [
         (
             "Geschlecht",
@@ -1104,6 +1316,156 @@ def salary_details(
                 else "nicht gesetzt – Median der ganzen Schweiz"
             ),
         ),
+        (
+            "Pensum der Stelle",
+            (
+                f"{pensum_label(pensum)} – der Betrag gilt für 100 %"
+                if pensum_range(pensum)[1] < 100
+                else "100 % oder keine Angabe"
+            ),
+        ),
+        (
+            "Datengrundlage",
+            f"{DATA_LABEL}, Median des standardisierten Bruttomonatslohns "
+            "(Vollzeit)",
+        ),
+        # Jede Tabelle mit ihrer Quelle: Das BFS verlangt die Quellenangabe.
+        *DATA_SOURCES,
+    ]
+
+
+# Betrag mit Währung: «CHF 6'500», «6'500.–», «7'500 Franken».
+_AMOUNT = r"\d{1,3}(?:['’´.\u2009\u202f ]\d{3})+(?:[.,]\d{2})?|\d{4,6}"
+_CURRENCY = r"CHF|Fr\.?|SFr\.?|Franken"
+_MONEY = re.compile(
+    rf"(?:{_CURRENCY})\s*({_AMOUNT})"
+    rf"(?:\s*(?:bis|–|—|-)\s*(?:(?:{_CURRENCY})\s*)?({_AMOUNT}))?"
+    rf"|({_AMOUNT})\s*(?:{_CURRENCY}|\.–|\.-)"
+    rf"(?:\s*(?:bis|–|—|-)\s*({_AMOUNT}))?",
+    re.IGNORECASE,
+)
+
+
+def _franken(raw: str) -> int:
+    """«6'500» oder «6 500.00» als Zahl; 0, wenn nichts Lesbares übrig ist."""
+    text = re.sub(r"[.,]\d{2}$", "", str(raw or "").strip())
+    digits = re.sub(r"\D", "", text)
+    return int(digits) if digits else 0
+
+
+def _money_amounts(text: str) -> list[int]:
+    """Alle Beträge mit Währung, in der Reihenfolge des Textes.
+
+    Ein Bereich wie «CHF 6'500 – 7'500» ergibt zwei Beträge.
+    """
+    found: list[int] = []
+    for match in _MONEY.finditer(text):
+        for group in match.groups():
+            value = _franken(group or "")
+            if value:
+                found.append(value)
+    return found
+
+
+def ad_salary_band(*texts: str | None) -> dict[str, Any] | None:
+    """Der Lohn, den die Anzeige selbst nennt – nur als Vergleich.
+
+    Gesucht wird ein Betrag mit Währungszeichen («CHF 6'500», «6'500.–»,
+    «7'500 Franken»). Eine blosse Zahl zählt nicht: Sie kann eine PLZ oder
+    eine Telefonnummer sein. Liegt ein zweiter, höherer Betrag gleich daneben,
+    gilt er als obere Grenze. Ab CHF 25'000 gilt der Betrag als Jahreslohn,
+    darunter als Monatslohn. Ohne Betrag bleibt das Ergebnis leer.
+    """
+    for text in texts:
+        plain = plain_ad_text(text)
+        if not plain:
+            continue
+        amounts = _money_amounts(plain)
+        for index, value in enumerate(amounts):
+            if not 2000 <= value <= 400_000:
+                continue
+            unit = "Jahr" if value >= 25_000 else "Monat"
+            low = high = value
+            if index + 1 < len(amounts):
+                next_value = amounts[index + 1]
+                same_unit = (next_value >= 25_000) == (value >= 25_000)
+                if (
+                    2000 <= next_value <= 400_000
+                    and next_value > value
+                    and same_unit
+                ):
+                    high = next_value
+            label = (
+                f"CHF {format_chf(low)}"
+                if low == high
+                else f"CHF {format_chf(low)}–{format_chf(high)}"
+            )
+            return {
+                "low": low,
+                "high": high,
+                "unit": unit,
+                "text": f"{label} im {unit}",
+            }
+    return None
+
+
+def salary_comparison(
+    profile: dict[str, Any],
+    title: str = "",
+    description: str = "",
+    *,
+    pensum: str = "",
+    today: date | None = None,
+    canton: str = "",
+) -> list[tuple[str, str]]:
+    """Wie der Lohn der Anzeige zu Ihrer Vorstellung steht – nur als Vergleich.
+
+    Nennt die Anzeige keinen Betrag, bleibt die Liste leer. Der Betrag der
+    Vorstellung kommt weiter aus dem Median; die Zahlen der Anzeige bestimmen
+    ihn nicht.
+    """
+    band = ad_salary_band(description, title)
+    if band is None:
+        return []
+    offer = salary_offer(
+        profile, title, description, today=today, canton=canton, pensum=pensum
+    )
+    rounded = int(offer["rounded"])
+    low = int(band["low"])
+    high = int(band["high"])
+    if band["unit"] == "Monat":
+        yearly_low, yearly_high = low * 13, high * 13
+        detail = (
+            f"{band['text']}, inklusive 13. Monatslohn CHF "
+            f"{format_chf(yearly_low)}"
+            + (
+                ""
+                if yearly_low == yearly_high
+                else f"–{format_chf(yearly_high)}"
+            )
+            + " im Jahr"
+        )
+    else:
+        yearly_low, yearly_high = low, high
+        detail = band["text"]
+    if rounded < yearly_low:
+        verdict = (
+            f"Ihre Vorstellung CHF {format_chf(rounded)} liegt unter dem Band "
+            "der Anzeige."
+        )
+    elif rounded > yearly_high:
+        verdict = (
+            f"Ihre Vorstellung CHF {format_chf(rounded)} liegt über dem Band "
+            "der Anzeige."
+        )
+    else:
+        verdict = (
+            f"Ihre Vorstellung CHF {format_chf(rounded)} liegt im Band der "
+            "Anzeige."
+        )
+    return [
+        ("Lohn in der Anzeige", detail),
+        ("Anzeige und Vorstellung", f"{verdict} Der Betrag kommt aus dem Median."),
     ]
 
 
