@@ -6,10 +6,12 @@ Statistik: Median des standardisierten Bruttomonatslohns je Hauptgruppe
 50-64 (Tabelle T9_b). Der Monatslohn enthält 1/12 des 13. Monatslohns.
 
 Der Betrag kommt nie aus dem Inserat: Zahlen dort sind oft eine PLZ oder eine
-Telefonnummer. Grundlage ist immer der Median (mal 12, weil der 13. Monatslohn
-darin schon steckt) - zuerst nach Ausbildungsniveau (Tabelle nach Ausbildung
-und Geschlecht), ohne Angabe zur Ausbildung nach Berufsgruppe. Gerundet wird
-auf die Schrittweite aus den Einstellungen, ohne Angabe auf 10 000 Franken.
+Telefonnummer. Grundlage ist immer der Median - zuerst nach Ausbildungsniveau
+(Tabelle nach Ausbildung und Geschlecht), ohne Angabe zur Ausbildung nach
+Berufsgruppe. Der Median mal 13 ergibt den Jahreslohn mit 13 Monatslöhnen;
+er wird auf die Schrittweite aus den Einstellungen aufgerundet (ohne Angabe
+auf 10 000 Franken). Der Jahreslohn durch 13 ist der Monatslohn. Wegen der
+Aufrundung liegt er leicht über dem Median.
 """
 
 from __future__ import annotations
@@ -695,8 +697,8 @@ def salary_offer(
     age = age_on(profile.get("geburtsdatum"), today)
     step = rounding_step(profile)
     median = _median_monthly(profile, group, age, level, canton)
-    # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
-    brutto = median * 12
+    # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
+    brutto = median * 13
     rounded = round_up(brutto, step)
     region = region_of(canton)
     if level:
@@ -837,11 +839,13 @@ def salary_basis(
         band = "Altersband 50–64"
     else:
         band = "kein Altersband (Alter ohne Einfluss)"
-    brutto = median * 12
+    brutto = median * 13
+    rounded = round_up(brutto, step)
     return (
         f"{source}, Median CHF {format_chf(median)} im Monat "
-        f"({_GENDER_LABEL[index]}), {band}, x 12 = CHF {format_chf(brutto)}, "
-        f"Jahreslohn aufgerundet auf CHF {format_chf(round_up(brutto, step))}."
+        f"({_GENDER_LABEL[index]}), {band}, x 13 = CHF {format_chf(brutto)}, "
+        f"Jahreslohn aufgerundet auf CHF {format_chf(rounded)}, "
+        f"Monatslohn CHF {format_chf(int(round(rounded / 13)))}."
     )
 
 
@@ -882,8 +886,8 @@ def salary_calculation(
         f"CHF {format_chf(median_value)} im Monat ({source}, "
         f"{_GENDER_LABEL[_gender_index(profile)]})"
     )
-    # Der BFS-Monatslohn enthält 1/12 des 13. Monatslohns: zwölf Monate.
-    brutto = median_value * 12
+    # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
+    brutto = median_value * 13
     rounded = round_up(brutto, step)
     return [
         ("Medianlohn", median),
@@ -978,7 +982,7 @@ def salary_sources(
         (
             "Vergleich: nur Berufsgruppe",
             f"CHF {format_chf(compare)} im Monat, "
-            f"CHF {format_chf(compare * 12)} im Jahr",
+            f"CHF {format_chf(compare * 13)} im Jahr",
         )
     )
     return rows
@@ -992,7 +996,7 @@ def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
     return [
         ("Median im Monat", f"CHF {format_chf(int(offer['median']))}"),
         ("Grundlage", f"{offer['basis']}, {offer['gender']}"),
-        ("x 12 Monate", f"CHF {format_chf(brutto)}"),
+        ("x 13 Monate", f"CHF {format_chf(brutto)}"),
         (
             "Aufrundung",
             f"+CHF {format_chf(rounded - brutto)} auf CHF {format_chf(rounded)} "

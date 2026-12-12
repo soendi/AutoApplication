@@ -83,8 +83,8 @@ def test_numbers_in_the_ad_never_become_the_wage() -> None:
 def test_median_of_the_occupation_gives_the_expectation() -> None:
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     profile = {"geschlecht": "m", "geburtsdatum": "01.01.1980"}
-    # Dienstleistung/Verkauf, Mann, 40-49: 5313 * (7734/7066) * 12 = 69 780
-    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 70_000
+    # Dienstleistung/Verkauf, Mann, 40-49: 5815 x 13 = 75 595 -> 80 000.
+    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 80_000
 
 
 def test_occupation_group_from_the_title() -> None:
@@ -168,12 +168,12 @@ def test_education_wins_over_the_occupation_group() -> None:
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
     }
-    # Universität, Mann, 40-49: 11035 * (7734/7066) * 12 = 144 936
-    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 150_000
+    # Universität, Mann, 40-49: 12078 x 13 = 157 014 -> 160 000.
+    assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 160_000
 
-    # Ohne Ausbildung zählt die Berufsgruppe: Verkauf, Mann = 70 000.
+    # Ohne Ausbildung zählt die Berufsgruppe: Verkauf, Mann = 80 000.
     plain = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
-    assert annual_expectation(plain, "Verkäufer", text, today=TODAY) == 70_000
+    assert annual_expectation(plain, "Verkäufer", text, today=TODAY) == 80_000
 
 
 def test_no_second_salary_when_the_letter_already_names_one() -> None:
@@ -242,7 +242,7 @@ def test_salary_basis_names_level_median_band_and_amount() -> None:
     assert "Ausbildung Berufsausbildung (EFZ/EBA)" in basis
     assert re.search(r"Median CHF [0-9']+ im Monat \(Mann\)", basis)
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 90'000" in basis
+    assert "aufgerundet auf CHF 100'000" in basis
 
     # Ohne Lohnfrage in der Anzeige gibt es keine Grundlage.
     assert salary_basis({"geschlecht": "m"}, "Verkäufer", "Nur Aufgaben.", today=TODAY) == ""
@@ -272,9 +272,9 @@ def test_fachhochschule_pays_the_fh_median() -> None:
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
     }
-    # FH 9866, Uni 11035, Altersband 40-49: 130 000 gegen 150 000.
-    assert annual_expectation(fh, "Verkäufer", text, today=TODAY) == 130_000
-    assert annual_expectation(uni, "Verkäufer", text, today=TODAY) == 150_000
+    # FH und Uni, Mann, Altersband 40-49: 150 000 gegen 160 000.
+    assert annual_expectation(fh, "Verkäufer", text, today=TODAY) == 150_000
+    assert annual_expectation(uni, "Verkäufer", text, today=TODAY) == 160_000
 
 
 def test_region_of_reads_short_and_long_canton_names() -> None:
@@ -296,10 +296,10 @@ def test_canton_gives_the_regional_median() -> None:
         "geburtsdatum": "01.05.1980",
     }
     # Der Kanton kommt von der Stelle, nicht aus dem Profil.
-    assert annual_expectation(base, "Verkäufer", text, today=TODAY) == 130_000
-    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="ZH") == 140_000
-    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="SG") == 130_000
-    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="TI") == 110_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY) == 150_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="ZH") == 150_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="SG") == 140_000
+    assert annual_expectation(base, "Verkäufer", text, today=TODAY, canton="TI") == 120_000
     assert "Region Zürich" in salary_basis(
         base, "Verkäufer", text, today=TODAY, canton="Zürich"
     )
@@ -308,8 +308,8 @@ def test_canton_gives_the_regional_median() -> None:
 def test_canton_scales_the_group_median_without_education() -> None:
     text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
     man = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
-    # Verkauf, Mann: 5313 x (5755/7066) x Altersband x 12 = 56 833 -> 60 000.
-    assert annual_expectation(man, "Verkäufer", text, today=TODAY, canton="TI") == 60_000
+    # Verkauf, Mann, Tessin: 4734 x 13 = 61 542 -> 70 000.
+    assert annual_expectation(man, "Verkäufer", text, today=TODAY, canton="TI") == 70_000
 
 
 def test_canton_for_zip_reads_the_place_of_the_job() -> None:
@@ -437,8 +437,8 @@ def test_salary_calculation_lists_the_four_lines() -> None:
     ]
     median = _chf(rows[0][1])
     annual = _chf(rows[2][1])
-    # Der Jahreslohn ist der Median mal 12, aufgeschlagen auf 5000 Franken.
-    assert annual == round_up(median * 12, 5000)
+    # Der Jahreslohn ist der Median mal 13, aufgeschlagen auf 5000 Franken.
+    assert annual == round_up(median * 13, 5000)
     assert annual % 5000 == 0
     assert "Schritte von CHF 5'000" in rows[1][1]
     assert _chf(rows[3][1]) == round(annual / 13)

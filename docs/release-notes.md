@@ -1,3 +1,18 @@
+## AutoApplication 1.2.33
+
+### Geändert
+
+- **Die Lohnvorstellung rechnet mit 13 Monatslöhnen.** Bisher galt der Median
+  mal 12, und der Monatslohn lag darunter. Jetzt gilt: Median mal 13, dann
+  aufrunden auf die Schrittweite aus **Persönliches → Gehalt (aufrunden auf)**.
+  Das ist der Jahreslohn inklusive 13. Monatslohn. Der Monatslohn ist dieser
+  Jahreslohn geteilt durch 13. Wegen der Aufrundung liegt er leicht über dem
+  Median. Beispiel: Median CHF 5'815 → mal 13 = CHF 75'595 → Jahreslohn
+  CHF 80'000 → Monatslohn CHF 6'154.
+- **Das Lohnfenster zeigt die neue Rechnung.** Die Zeile heisst «x 13 Monate».
+  Darunter stehen der Jahreslohn inkl. 13. Monatslohn und der Monatslohn
+  (Jahreslohn : 13). Der Satz im Anschreiben nennt weiter den Jahreslohn.
+
 ## AutoApplication 1.2.32
 
 ### Behoben

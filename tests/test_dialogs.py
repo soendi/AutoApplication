@@ -137,9 +137,9 @@ def test_draft_preview_shows_the_salary_basis(app) -> None:
     from autoapplication.ui.dialogs import DraftPreviewDialog
 
     basis = (
-        "Ausbildung Berufsausbildung (EFZ/EBA), Median CHF 7'049 im Monat "
-        "(Mann), Altersband 40–49, x 12 = CHF 84'588, Jahreslohn "
-        "aufgerundet auf CHF 90'000."
+        "Ausbildung Berufsausbildung (EFZ/EBA), Median CHF 7'050 im Monat "
+        "(Mann), Altersband 40–49, x 13 = CHF 91'650, Jahreslohn "
+        "aufgerundet auf CHF 100'000, Monatslohn CHF 7'692."
     )
     dialog = DraftPreviewDialog(
         None, subject="Bewerbung", body="Text.", letter="Text.", salary_basis=basis

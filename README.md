@@ -1,4 +1,4 @@
-# AutoApplication 1.2.32
+# AutoApplication 1.2.33
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -257,9 +257,10 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Kantonsfeld des Inserats, sonst aus dessen PLZ. Dann gilt der Median der
   BFS-Grossregion (Zürich, Ostschweiz, Ticino …) statt der ganzen Schweiz. Die
   private Adresse zählt dafür nicht. Ohne Angabe zur Ausbildung zählt die
-  Berufsgruppe aus dem Stellentitel, mit dem regionalen Faktor. Nennt die Anzeige einen Monatslohn, zählt dieser mal 13; sonst
-  der Median mal 12 (der 13. Monatslohn steckt im BFS-Monatslohn schon drin).
-  Aufgerundet wird auf die nächsten 10 000 Franken. Beim Speichern prüft das
+  Berufsgruppe aus dem Stellentitel, mit dem regionalen Faktor. Der Median mal
+  13 ergibt den Jahreslohn; er wird auf die nächsten 10 000 Franken
+  aufgerundet und durch 13 geteilt. Der Monatslohn liegt so leicht über dem
+  Median. Beim Speichern prüft das
   Programm das Geburtsdatum: Ein unlesbares Datum, ein Datum in der Zukunft
   oder ein Alter ausserhalb von 14 bis 80 Jahren gibt einen Hinweis und wird
   nicht gespeichert.
@@ -295,7 +296,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.32-Setup.exe` von der
+`AutoApplication-1.2.33-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

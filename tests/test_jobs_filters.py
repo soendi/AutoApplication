@@ -550,7 +550,7 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
     assert rows == [
         "Median im Monat",
         "Grundlage",
-        "x 12 Monate",
+        "x 13 Monate",
         "Aufrundung",
         "Jahreslohn inkl. 13. Monatslohn",
         "Monatslohn (Jahreslohn : 13)",

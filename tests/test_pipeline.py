@@ -3670,7 +3670,7 @@ def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
 
     assert "Berufsausbildung (EFZ/EBA)" in basis
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 90'000" in basis
+    assert "aufgerundet auf CHF 100'000" in basis
 
 
 def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
@@ -3693,7 +3693,7 @@ def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
 
     preview = pipeline.draft_preview(job.id)
     assert "Region Ostschweiz" in preview["salary_basis"]
-    assert "CHF 130'000" in preview["salary_basis"]
+    assert "CHF 140'000" in preview["salary_basis"]
 
 
 def test_new_jobs_get_the_canton_from_the_zip(tmp_path) -> None:
