@@ -29,9 +29,11 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QRadioButton,
+    QScrollArea,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
+    QWidget,
 )
 
 from ..core.appointments import NextSteps
@@ -1312,7 +1314,8 @@ class SalaryDialog(QDialog):
 
     Oben stehen die Beträge als Karten, darunter die Rechnung je Betrag und
     zuletzt die Angaben, die den Betrag bestimmen: Geschlecht, Geburtsdatum,
-    Aufrundung und Kanton.
+    Aufrundung, Kanton und die Quelle jeder Tabelle. Der Inhalt lässt sich
+    rollen, damit das Fenster auf kleine Bildschirme passt.
     """
 
     def __init__(
@@ -1325,10 +1328,22 @@ class SalaryDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Gehalt")
-        # Platz für zwei Beträge, die Rechnung und die Angaben.
-        self.resize(900, 680)
 
-        layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+
+        # Der Inhalt steht in einem rollbaren Bereich: Auf einem kleinen
+        # Bildschirm bleibt so jede Zeile erreichbar.
+        area = QScrollArea()
+        area.setWidgetResizable(True)
+        area.setFrameShape(QFrame.Shape.NoFrame)
+        area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        body = QWidget()
+        area.setWidget(body)
+        outer.addWidget(area, 1)
+
+        layout = QVBoxLayout(body)
         layout.setContentsMargins(18, 16, 18, 16)
         layout.setSpacing(12)
 
@@ -1371,11 +1386,23 @@ class SalaryDialog(QDialog):
             layout.addWidget(hint)
         layout.addStretch(1)
 
+        # Der Knopf steht unter dem rollbaren Bereich und bleibt sichtbar.
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
-        layout.addWidget(buttons)
-        # Das Fenster wächst mit dem Inhalt, damit keine Zeile abgeschnitten ist.
-        self.resize(900, max(660, self.sizeHint().height()))
+        footer = QHBoxLayout()
+        footer.setContentsMargins(18, 10, 18, 12)
+        footer.addStretch(1)
+        footer.addWidget(buttons)
+        outer.addLayout(footer)
+
+        # Das Fenster wächst mit dem Inhalt, bleibt aber auf dem Bildschirm.
+        wanted = body.sizeHint().height() + buttons.sizeHint().height() + 40
+        screen = self.screen()
+        if screen is not None:
+            limit = screen.availableGeometry().height() - 80
+            if limit > 0:
+                wanted = min(wanted, limit)
+        self.resize(900, max(420, wanted))
 
     def _amount_card(self, option: dict[str, Any]) -> QFrame:
         """Eine Karte: Bezeichnung, Betrag gross, darunter die Grundlage."""

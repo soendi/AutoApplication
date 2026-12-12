@@ -223,11 +223,6 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
         "und Quartilbereich) nach Lebensalter, beruflicher Stellung und "
         "Geschlecht», Stand 25.11.2025",
     ),
-    (
-        "Quellenangabe",
-        "Bundesamt für Statistik (BFS), Schweizerische Lohnstrukturerhebung "
-        "(LSE) 2024, bfs.admin.ch, OPEN-BY – Quellenangabe Pflicht",
-    ),
 )
 # Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
 # Quelle: BFS, LSE 2024, Tabelle T9_b, Total (privater und öffentlicher
@@ -1327,7 +1322,7 @@ def salary_details(
         (
             "Datengrundlage",
             f"{DATA_LABEL}, Median des standardisierten Bruttomonatslohns "
-            "(Vollzeit)",
+            "(Vollzeit) – bfs.admin.ch, OPEN-BY, Quellenangabe Pflicht",
         ),
         # Jede Tabelle mit ihrer Quelle: Das BFS verlangt die Quellenangabe.
         *DATA_SOURCES,

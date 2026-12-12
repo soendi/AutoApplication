@@ -1,3 +1,16 @@
+## AutoApplication 1.2.35
+
+### Behoben
+
+- **Das Lohnfenster passt auf kleine Bildschirme.** Der Inhalt war über 1000
+  Pixel hoch und wurde unten abgeschnitten. Jetzt lässt sich der Inhalt rollen,
+  und der Knopf «Close» bleibt sichtbar. Die Höhe folgt dem Inhalt, endet aber
+  80 Pixel vor dem Bildschirmrand (mindestens 420 Pixel). Auf einem grossen
+  Bildschirm steht weiter alles ohne Rollen da.
+- **Die Zeile «Quellenangabe» ist weg.** Sie nannte dasselbe wie
+  «Datengrundlage». Die drei Quellenzeilen je Tabelle bleiben. Der Hinweis
+  «OPEN-BY, Quellenangabe Pflicht» steht am Ende von «Datengrundlage».
+
 ## AutoApplication 1.2.34
 
 ### Neu
