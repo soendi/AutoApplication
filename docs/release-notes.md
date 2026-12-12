@@ -1,3 +1,25 @@
+## AutoApplication 1.2.32
+
+### Behoben
+
+- **Der Lauf wiederholt bekannte Stellen nicht mehr.** War eine Zeile schon
+  fertig, hing der nächste Lauf trotzdem an ihr: Netz und KI wurden für Titel,
+  Adresse und Kontakt erneut gefragt. Damit dauerte jeder Lauf so lange wie
+  der erste. Jetzt überspringt der Lauf jede fertige Zeile. Fertig heisst:
+  Status gesetzt, Formular geprüft, Ansprechperson und E-Mail gefunden, PLZ,
+  Ort, Strasse und Arbeitsweg vorhanden. Die Zahlen des Laufs bleiben gleich.
+- **Eine vergebliche Kontaktsuche wird nicht jeden Lauf wiederholt.** Fehlt
+  eine Angabe, sucht das Programm erst nach sieben Tagen wieder danach. Die
+  Knöpfe «Neu laden» und «Alle Adressen vervollständigen» suchen sofort.
+- **Der Arbeitsweg bleibt stehen.** Meldet eine Anzeige beim Neuladen keinen
+  Arbeitsweg, behält die Stelle ihren gespeicherten Wert. Bisher wurde die
+  Zahl leer, und die Stelle musste den Weg neu rechnen.
+
+### Tipp
+
+- **Doppelklick auf «Jetzt Stellen neu suchen» prüft weiter alles.** Er
+  ignoriert die fertigen Zeilen und liest jede Anzeige erneut.
+
 ## AutoApplication 1.2.31
 
 ### Neu

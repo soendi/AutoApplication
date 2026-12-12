@@ -1793,7 +1793,8 @@ class Pipeline:
         row = self.store.get_job(job_id)
         if row is None:
             return False
-        return self._complete_job(Job.from_row(row))
+        # Ein Klick auf die Stelle darf sofort neu suchen.
+        return self._complete_job(Job.from_row(row), retry=True)
 
     @staticmethod
     def _form_source(job: Job) -> str:
@@ -2079,6 +2080,24 @@ class Pipeline:
             missing.append("zip")
         return missing
 
+    # So lange gilt eine vergebliche Kontaktsuche als frisch.
+    CONTACT_RETRY = timedelta(days=7)
+
+    def _tried_recently(self, job: Job, missing: list[str]) -> bool:
+        """Wurde fuer genau diese fehlenden Angaben gerade schon gesucht?"""
+        row = self.store.get_job(job.id) or {}
+        tried = str(row.get("contact_tried_at") or "")
+        fields = str(row.get("contact_tried_for") or "")
+        if not tried or fields != ",".join(missing):
+            return False
+        try:
+            moment = datetime.fromisoformat(tried)
+        except ValueError:
+            return False
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) - moment < self.CONTACT_RETRY
+
     def drop_if_expired(self, job_id: str) -> bool:
         """Anzeige holen und entfernen, wenn sie nicht mehr verfuegbar ist.
 
@@ -2123,7 +2142,7 @@ class Pipeline:
             setattr(job, key, value)
         return True
 
-    def _complete_job(self, job: Job) -> bool:
+    def _complete_job(self, job: Job, *, retry: bool = False) -> bool:
         """Name, E-Mail und Adresse nachschauen, solange sie fehlen.
 
         Gelesen wird nur, was Anzeige, Portal, PDF-Beilage oder Firmenseite
@@ -2134,6 +2153,12 @@ class Pipeline:
         """
         missing = self._missing_contact_fields(job)
         if not missing:
+            return False
+        if not retry and self._tried_recently(job, missing):
+            # Dieselben Angaben fehlten vor wenigen Tagen schon. Netze und KI
+            # geben so bald nichts Neues her; der Lauf haengt nicht wieder an
+            # dieser Anzeige. Nach einer Woche wird erneut gesucht, und die
+            # Klicks «Neu laden» und «Adressen prüfen» suchen sofort.
             return False
         # Zuerst die Angaben aus der Anzeige selbst: Strasse aus der Klammer
         # des Ortes, Ort ohne Klammer. Erst danach fragt das Programm Netze.
@@ -2346,6 +2371,26 @@ class Pipeline:
             )
         return True
 
+    @staticmethod
+    def _settled(row: dict[str, Any]) -> bool:
+        """Ist die gespeicherte Zeile fertig - keine weitere Suche noetig?
+
+        Fertig heisst: PLZ, Ort, Arbeitsweg, Formularpruefung und ein Urteil
+        stehen in der Ablage. Dann bringt eine erneute Suche im Netz und bei
+        der KI nichts Neues; der Lauf ueberspringt die Zeile. Fehlt eine
+        Angabe, wird wie bisher weitergesucht.
+        """
+        if not str(row.get("status") or ""):
+            return False
+        if not int(row.get("form_checked") or 0):
+            return False
+        job = Job.from_row(row)
+        if Pipeline._missing_contact_fields(job):
+            return False
+        if not job.city or job.distance_km is None:
+            return False
+        return True
+
     def _ignore_far_jobs(self) -> int:
         """Stellen jenseits des maximalen Arbeitswegs auf «ignoriert» setzen.
 
@@ -2398,7 +2443,7 @@ class Pipeline:
             checked += 1
             job = Job.from_row(row)
             # Auch die Ansprechperson: Anrede oder Vorname ist Pflicht.
-            job_changed = self._complete_job(job)
+            job_changed = self._complete_job(job, retry=True)
             stored = self.store.get_job(job.id)
             if stored is not None and self._complete_address(Job.from_row(stored)):
                 job_changed = True
@@ -2448,6 +2493,9 @@ class Pipeline:
             if not job_id or job_id in seen:
                 continue
             if str(row.get("status") or "") in {"ignoriert", "archiviert"}:
+                continue
+            if self._settled(row):
+                # Zeile ist fertig: der Nachzieh-Lauf laesst sie stehen.
                 continue
             job = Job.from_row(row)
             self._say(f"Adresse und PLZ: {job.title} ({position} von {total})")
@@ -3312,6 +3360,7 @@ class Pipeline:
         min_percent = int(self.settings.number("matching.min_percent", 50))
         # Die Formularpruefung kostet hoechstens eine Seite je Stelle. Sie
         # laeuft fuer jede gefundene Anzeige, damit das F sofort stimmt.
+        settled = 0
 
         for position, job in enumerate(jobs, start=1):
             if self._stopped():
@@ -3354,6 +3403,18 @@ class Pipeline:
             known = self.store.get_job(job.id) or {}
             if known.get("status") == "ignoriert":
                 summary.skipped += 1
+                continue
+            # Fertige Zeile: Adresse, Arbeitsweg, Formular und Urteil stehen
+            # schon fest. Sie wird nicht noch einmal im Netz und bei der KI
+            # gesucht - sonst haengt jeder Lauf an denselben bekannten
+            # Anzeigen. «Neu suchen» (Doppelklick) prueft alles erneut.
+            if not is_new and not full and self._settled(known):
+                if str(known.get("status") or "") == "ohne_passung":
+                    summary.skipped += 1
+                    summary.not_matching += 1
+                else:
+                    summary.matched += 1
+                settled += 1
                 continue
 
             # Neue Anzeigen einmal auslesen: Titel und Beschreibung bereinigt
@@ -3458,6 +3519,12 @@ class Pipeline:
             self.store.log("lauf", "Stellensuche abgebrochen.")
             self._save_run_report(summary, full=full)
             return summary
+        if settled:
+            self.store.log(
+                "hinweis",
+                f"{settled} bekannte Anzeige(n) waren schon vollständig "
+                "und wurden übersprungen.",
+            )
 
         # Aeltere Datensaetze mit Luecken ebenfalls nachziehen; im normalen
         # Lauf begrenzt, damit er nicht an vielen fremden Seiten haengt.

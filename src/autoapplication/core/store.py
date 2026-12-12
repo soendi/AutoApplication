@@ -367,8 +367,13 @@ class Store:
                 # Bekannte Stelle: nur der letzte Sichtkontakt wird nachgefuehrt.
                 # Adresse nachtragen: das Portal liefert sie erst spaeter oder
                 # eine neue Fassung der Anzeige bringt sie mit.
+                                # Der Arbeitsweg wird nur ersetzt, wenn die Quelle einen
+                # mitbringt. Sonst wuerde jeder Lauf den gespeicherten Wert
+                # loeschen, und der Weg muesste neu gerechnet werden.
                 db.execute(
-                    "UPDATE jobs SET last_seen = ?, published = ?, distance_km = ?, "
+                    "UPDATE jobs SET last_seen = ?, published = ?, "
+                    "distance_km = CASE WHEN ? IS NOT NULL THEN ? "
+                    "ELSE distance_km END,"
                     # Wieder in der Suche gefunden: die Anzeige ist zurueck.
                     "expired_at = '', "
                     "street = CASE WHEN ? <> '' THEN ? ELSE street END, "
@@ -388,6 +393,7 @@ class Store:
                     (
                         stamp,
                         row["published"],
+                        row["distance_km"],
                         row["distance_km"],
                         row["street"],
                         row["street"],

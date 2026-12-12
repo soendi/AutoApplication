@@ -3871,3 +3871,57 @@ def test_the_manual_run_reports_the_address_correction(tmp_path) -> None:
     pipeline.complete_all_addresses()
 
     assert any("Adressen" in message for message in messages)
+
+
+def test_second_run_skips_finished_jobs(tmp_path) -> None:
+    """Eine fertige Zeile wird im naechsten Lauf nicht wieder gesucht.
+
+    Sonst haengt jeder Lauf an den bekannten Anzeigen: Netz und KI werden fuer
+    Titel, Adresse und Kontakt erneut gefragt, obwohl alles schon dasteht.
+    """
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    pipeline.run_search()
+    for job_id, status in ((MATCHING.id, "passend"), (UNRELATED.id, "ohne_passung")):
+        store.update_job(
+            job_id,
+            contact_name="Frau Meier",
+            street="Hauptstrasse 1",
+            zip="9436",
+            city="Balgach",
+            distance_km=12.0,
+            form_checked=1,
+            status=status,
+        )
+    touched: list[str] = []
+    pipeline._complete_job = lambda job, retry=False: (
+        bool(touched.append(job.id)) or False
+    )
+    pipeline._complete_address = lambda job: bool(touched.append(job.id)) or False
+
+    summary = pipeline.run_search()
+
+    assert touched == []
+    # Die Zahlen des Laufs bleiben: eine passende, eine nicht passende Stelle.
+    assert summary.new == 0
+    assert summary.matched == 1
+    assert summary.skipped == 1
+
+
+def test_a_hopeless_contact_is_not_searched_every_run(tmp_path) -> None:
+    """Fehlt dieselbe Angabe seit Kurzem, fragt der naechste Lauf nicht wieder.
+
+    «Neu laden» an der Zeile sucht sofort weiter.
+    """
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    pipeline.run_search()
+    # Ohne Ansprechperson bleibt die Zeile unvollstaendig.
+    assert store.get_job(MATCHING.id)["contact_tried_for"]
+
+    found: list[str] = []
+    pipeline._find_contact = lambda job: (found.append(job.id), ("", ""))[1]
+
+    pipeline.run_search()
+    assert found == []
+
+    pipeline.complete_job(MATCHING.id)
+    assert found == [MATCHING.id]
