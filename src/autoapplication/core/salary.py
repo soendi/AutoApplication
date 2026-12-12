@@ -38,17 +38,23 @@ log = logging.getLogger(__name__)
 # Median des Bruttomonatslohns 2024 je Hauptgruppe, (Frauen, Männer).
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_205 «Monatlicher Bruttolohn
 # nach Grossregion, Berufsgruppe, Alter und Geschlecht», Schweiz, alle
-# Altersgruppen, Stand 29.04.2026.
+# Altersgruppen, Stand 29.04.2026. Die Zeilen «14», «33» und «91» sind
+# Untergruppen aus Tabelle T17, Stand 24.02.2026: dort liegen Kader im Handel,
+# kaufmännische Fachkräfte und Reinigung tiefer als ihre Hauptgruppe.
 MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {
     "1": (9088, 10787),  # Führungskräfte
+    "13": (9316, 9711),  # Kader in Produktion und Technik
+    "14": (6048, 7167),  # Kader im Handel und Gastgewerbe
     "2": (8492, 9652),  # akademische Berufe
     "3": (6927, 7964),  # Technik und gleichrangige Berufe
+    "33": (7408, 8719),  # kaufmännische Fachkräfte
     "4": (6400, 6319),  # Büro und Verwaltung
     "5": (4984, 5439),  # Dienstleistung und Verkauf
     "6": (5158, 5725),  # Land- und Forstwirtschaft
     "7": (5333, 6273),  # Handwerk und verwandte Berufe
     "8": (5091, 6055),  # Anlagen- und Maschinenbedienung
     "9": (4591, 5498),  # Hilfsarbeit
+    "91": (4460, 4798),  # Reinigung
 }
 # Median je Ausbildungsniveau (LSE 2024, Berufliche Stellung total), in CHF.
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn
@@ -223,6 +229,12 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
         "Quartilbereich) nach Lebensalter, beruflicher Stellung und "
         "Geschlecht», Stand 25.11.2025",
     ),
+    (
+        "Quelle Untergruppe",
+        "BFS, LSE 2024, Tabelle T17 «Monatlicher Bruttolohn nach "
+        "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
+        "Fachkräfte, Reinigung; Stand 24.02.2026",
+    ),
 )
 # Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
 # Quelle: BFS, LSE 2024, Tabelle T9_b, Total (privater und öffentlicher
@@ -267,12 +279,23 @@ _ASK = re.compile(
     re.IGNORECASE,
 )
 # Berufsgruppen: Stichworte in der Reihenfolge der Hauptgruppen.
+# Kader unterhalb der Geschäftsleitung: Die Untergruppe hängt vom Feld ab.
+# Ein Team- oder Schichtleiter in der Technik zählt als Kader in Produktion
+# und Technik (13), im Handel und Gastgewerbe als Kader im Handel (14).
+_LEADER_WORDS = (
+    "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
+    "verkaufsleit", "restaurantleit", "stationsleit",
+)
+_MARKET_WORDS = (
+    "verkauf", "handel", "filial", "restaurant", "hotel", "gastro",
+    "markt", "shop", "service",
+)
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "1",
         (
             "geschäftsführ", "geschaeftsfuehr", "direktor", "direktorin",
-            "kader", "teamleit", "filialleit", "betriebsleit", "abteilungsleit",
+            "kader", "betriebsleit", "abteilungsleit",
             "bereichsleit", "geschäftsleit", "manager", "leiter", "leiterin",
         ),
     ),
@@ -293,11 +316,13 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "chemiker", "physiker", "statistiker", "designer",
         ),
     ),
+    # Untergruppe 33: kaufmännische Fachkräfte. Steht vor «4», weil ein
+    # «Sachbearbeiter» in den Lohnerhebungen über der Bürokraft liegt.
+    ("33", ("sachbearbeit", "buchhalter", "buchhalterin")),
     (
         "4",
         (
-            "kaufmann", "kauffrau", "sachbearbeiter", "sachbearbeiterin",
-            "buchhalter", "buchhalterin", "sekretär", "sekretärin", "assistent",
+            "kaufmann", "kauffrau", "sekretär", "sekretärin", "assistent",
             "assistentin", "empfang", "administration", "verwaltung",
             "call center", "backoffice", "personalwesen",
         ),
@@ -328,11 +353,21 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         "8",
         (
             "maschinenführer", "maschinenfuehrer", "anlagenführer", "stapler",
-            "lagerist", "magaziner", "chauffeur", "fahrer", "fahrerin",
-            "produktionsmitarbeiter", "versand",
+            "lagerist", "magaziner", "lager", "logistik", "kommissionier",
+            "chauffeur", "fahrer", "fahrerin", "produktionsmitarbeiter",
+            "versand",
         ),
     ),
-    ("9", ("hilfsarbeit", "reinigung", "abwart", "hauswart", "küchenhilfe", "packer")),
+    # Untergruppe 91: Reinigung. Steht vor «9», weil Reinigung unter dem
+    # Median aller Hilfsarbeiten liegt.
+    (
+        "91",
+        (
+            "reinigung", "raumpfleg", "putz", "gebäudereinig",
+            "hauswart", "abwart", "zimmermädchen",
+        ),
+    ),
+    ("9", ("hilfsarbeit", "küchenhilfe", "packer")),
 )
 
 # Eine Lohnangabe, die schon im Brief steht (etwa von der KI).
@@ -460,8 +495,20 @@ def salary_mention(text: str | None) -> str:
 
 
 def occupational_group(*texts: str) -> str:
-    """Hauptgruppe (1-9) aus Titel und Beschreibung; sonst «3»."""
+    """Berufsgruppe aus Titel und Beschreibung; sonst «3».
+
+    Meist ist es eine Hauptgruppe (1-9). Für vier Fälle zählt die genauere
+    Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
+    im Handel und Gastgewerbe (14), kaufmännische Fachkräfte (33) und
+    Reinigung (91). Die Hauptgruppe allein läge dort zu hoch oder zu tief.
+    """
     haystack = " ".join(str(item or "") for item in texts).casefold()
+    if any(word in haystack for word in _LEADER_WORDS):
+        # «Teamleiter Technik» ist kein Handelskader: Ohne Handel oder
+        # Gastgewerbe im Text gilt die Untergruppe für Produktion und Technik.
+        if any(word in haystack for word in _MARKET_WORDS):
+            return "14"
+        return "13"
     for group, words in _GROUPS:
         if any(word in haystack for word in words):
             return group
@@ -532,9 +579,10 @@ def age_on(birth: str | None, today: date | None = None) -> int | None:
 def age_band(age: int | None) -> str:
     """Altersband zu einem Alter; leer, wenn das Alter fehlt.
 
-    Jedes Band hat einen eigenen Median (T9_b der LSE 2024). So zählt bei
-    jüngeren und bei älteren Bewerbungen nicht mehr der Median aller Alters-
-    gruppen.
+    Jedes Band hat einen eigenen Median (T9_b der LSE 2024). Er wirkt als
+    Abschlag: Junge und ältere Bewerbungen liegen tiefer. Für mittlere
+    Jahrgänge gibt es keinen Zuschlag – sonst zählt das Alter doppelt, weil
+    die Mediane bereits alle Altersgruppen enthalten.
     """
     if age is None:
         return ""
@@ -555,6 +603,30 @@ def age_band_text(age: int | None) -> str:
     """«Altersband 40–49» oder «kein Altersband»."""
     band = age_band(age)
     return f"Altersband {AGE_LABEL[band]}" if band else "kein Altersband"
+
+
+def age_discount(profile: dict[str, Any], age: int | None) -> bool:
+    """Senkt das Altersband den Median? Nur dann zählt das Alter.
+
+    Für mittlere Jahrgänge liegt das Band über dem Gesamtmedian. Dieser
+    Zuschlag entfällt: Er zählte das Alter doppelt, weil die Mediane schon
+    alle Altersgruppen enthalten.
+    """
+    band = age_band(age)
+    if not band:
+        return False
+    band_women, band_men = AGE_MEDIAN[band]
+    overall_women, overall_men = OVERALL
+    index = _gender_index(profile)
+    if index == 0:
+        factor = band_women / overall_women
+    elif index == 1:
+        factor = band_men / overall_men
+    else:
+        factor = ((band_women + band_men) / 2) / (
+            (overall_women + overall_men) / 2
+        )
+    return factor < 1
 
 
 def pensum_range(value: Any) -> tuple[int, int]:
@@ -700,27 +772,51 @@ def _region_scale(profile: dict[str, Any], region: str) -> float:
     return ((women + men) / 2) / ((overall_women + overall_men) / 2)
 
 
-def _median_monthly(
+def _pick(women: int, men: int, index: int | None) -> float:
+    """Wert für das Geschlecht; ohne Angabe das Mittel von Frau und Mann."""
+    if index == 0:
+        return women
+    if index == 1:
+        return men
+    return (women + men) / 2
+
+
+def _group_value(profile: dict[str, Any], group: str, region: str) -> float:
+    """Median der Berufsgruppe, mit dem Faktor der Grossregion."""
+    women, men = MEDIAN_MONTHLY.get(group, MEDIAN_MONTHLY["3"])
+    return _pick(women, men, _gender_index(profile)) * _region_scale(
+        profile, region
+    )
+
+
+def _median_and_cap(
     profile: dict[str, Any],
     group: str,
     age: int | None,
     education: str = "",
     canton: str = "",
-) -> int:
-    """Median für Ausbildung und Region, sonst Berufsgruppe, sonst alle."""
+) -> tuple[int, bool]:
+    """Median der Stelle und ob die Berufsgruppe ihn gedeckelt hat.
+
+    Die Stelle gibt die Höhe vor: Eine Reinigungskraft verdient nicht den
+    Median einer höheren Ausbildung, auch wenn sie eine hat. Darum gilt der
+    tiefere von beiden Werten – der Median der Berufsgruppe oder der Median
+    der Ausbildung. ``True`` heisst: Die Ausbildung liegt über der Stelle.
+    """
     region = region_of(canton)
-    scale = 1.0
+    index = _gender_index(profile)
+    base = _group_value(profile, group, region)
+    capped = False
     if education in EDUCATION_MEDIAN:
         women, men = EDUCATION_MEDIAN[education]
         if region:
             # Eigene Medianlöhne je Region und Ausbildungsniveau.
             women, men = REGION_MEDIAN[region].get(education, (women, men))
-    else:
-        women, men = MEDIAN_MONTHLY.get(group, MEDIAN_MONTHLY["3"])
-        scale = _region_scale(profile, region)
-    index = _gender_index(profile)
-    base = women if index == 0 else men if index == 1 else (women + men) / 2
-    base *= scale
+        wanted = _pick(women, men, index)
+        if wanted <= base:
+            base = wanted
+        else:
+            capped = True
     band = age_band(age)
     if band:
         band_women, band_men = AGE_MEDIAN[band]
@@ -731,8 +827,26 @@ def _median_monthly(
             factor = band_men / overall_men
         else:
             factor = ((band_women + band_men) / 2) / ((overall_women + overall_men) / 2)
-        base *= factor
-    return int(round(base))
+        # Nur ein Abschlag: Junge und ältere Bewerbungen liegen tiefer. Für
+        # mittlere Jahrgänge gibt es keinen Zuschlag, sonst zählt das Alter
+        # doppelt – die Mediane enthalten bereits alle Altersgruppen.
+        if factor < 1:
+            base *= factor
+    return int(round(base)), capped
+
+
+def _median_monthly(
+    profile: dict[str, Any],
+    group: str,
+    age: int | None,
+    education: str = "",
+    canton: str = "",
+) -> int:
+    """Median der Stelle: der tiefere Wert von Berufsgruppe und Ausbildung.
+
+    Dazu der Faktor der Grossregion und das Altersband.
+    """
+    return _median_and_cap(profile, group, age, education, canton)[0]
 
 
 def birth_date_problem(value: str | None) -> str:
@@ -824,17 +938,23 @@ def salary_offer(
     """
     if level is None:
         level = education_level(profile.get("ausbildung"))
-    group = "" if level else occupational_group(title, description)
+    group = occupational_group(title, description)
     age = age_on(profile.get("geburtsdatum"), today)
     step = rounding_step(profile)
-    median = _median_monthly(profile, group, age, level, canton)
+    median, capped = _median_and_cap(profile, group, age, level, canton)
     # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
     brutto = median * 13
     rounded = round_up(brutto, step)
     monthly = int(round(rounded / 13))
     low, high = pensum_range(pensum)
     region = region_of(canton)
-    if level:
+    if level and capped:
+        # Die Stelle liegt unter der Ausbildung: Es gilt ihr Median.
+        basis = (
+            f"Berufsgruppe {_GROUP_LABEL.get(group, group)} – die Stelle "
+            f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)}"
+        )
+    elif level:
         basis = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
     else:
         basis = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
@@ -843,6 +963,7 @@ def salary_offer(
     return {
         "level": level,
         "level_label": _EDUCATION_LABEL.get(level, level),
+        "capped": capped,
         "group": group,
         "group_label": _GROUP_LABEL.get(group, group),
         "age": age,
@@ -866,6 +987,34 @@ def salary_offer(
         "rounding_extra": rounded - brutto,
         "rounding_warning": rounding_warning(rounded, brutto, step),
     }
+
+
+def job_level_wage(
+    title: str = "",
+    description: str = "",
+    *,
+    canton: str = "",
+    step: int = ROUNDING,
+) -> int:
+    """Jahreslohn, den die Stelle selbst erwarten lässt – ohne Profil.
+
+    Grundlage ist der Median der Berufsgruppe aus dem Stellentitel, dazu der
+    Faktor der Grossregion. Frauen und Männer zählen im Mittel, ein Altersband
+    gibt es nicht: Der Wert soll die Stellen untereinander vergleichbar machen.
+    Gerundet wird auf die nächste Stufe, nicht aufgerundet: Die Spalte zeigt
+    eine Schätzung, keine Forderung. Die Lohnvorstellung im Fenster rechnet
+    dagegen mit dem eigenen Profil und rundet auf.
+    """
+    offer = salary_offer(
+        {"gehalt_rundung": str(step)},
+        title,
+        description,
+        level="",
+        canton=canton,
+    )
+    if step <= 0:
+        return int(offer["brutto"])
+    return int(round(int(offer["brutto"]) / step)) * step
 
 
 def annual_expectation(
@@ -914,6 +1063,10 @@ _EDUCATION_LABEL = {
     "obligatorisch": "ohne Berufsausbildung",
 }
 _GROUP_LABEL = {
+    "13": "Kader in Produktion und Technik",
+    "14": "Kader im Handel und Gastgewerbe",
+    "33": "kaufmännische Fachkräfte",
+    "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",
     "3": "Technik",
@@ -991,21 +1144,28 @@ def salary_basis(
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
-    group = "" if level else occupational_group(title, description)
+    group = occupational_group(title, description)
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
-    median = _median_monthly(profile, group, age, level, canton)
+    median, capped = _median_and_cap(profile, group, age, level, canton)
     index = _gender_index(profile)
-    source = (
-        f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
-        if level
-        else f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
-    )
+    if level and capped:
+        source = (
+            f"Berufsgruppe {_GROUP_LABEL.get(group, group)} (die Stelle "
+            f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)})"
+        )
+    elif level:
+        source = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+    else:
+        source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
     if region:
         source += f", Region {REGION_LABEL[region]}"
     band = age_band_text(age)
     if not age_band(age):
         band = "kein Altersband (Alter ohne Einfluss)"
+    elif not age_discount(profile, age):
+        # Ein Zuschlag für mittlere Jahrgänge gibt es nicht.
+        band += " (ohne Zuschlag)"
     brutto = median * 13
     rounded = round_up(brutto, step)
     monthly = int(round(rounded / 13))
@@ -1042,19 +1202,23 @@ def salary_calculation(
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
-    group = "" if level else occupational_group(title, description)
-    median_value = _median_monthly(
+    group = occupational_group(title, description)
+    median_value, capped = _median_and_cap(
         profile,
         group,
         age_on(profile.get("geburtsdatum"), today),
         level,
         canton,
     )
-    source = (
-        f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
-        if level
-        else f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
-    )
+    if level and capped:
+        source = (
+            f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+            f" (tiefer als {_EDUCATION_LABEL.get(level, level)})"
+        )
+    elif level:
+        source = f"Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+    else:
+        source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
     region = region_of(canton)
     if region:
         source += f", Region {REGION_LABEL[region]}"
@@ -1109,6 +1273,7 @@ def salary_sources(
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
     index = _gender_index(profile)
+    _median, capped = _median_and_cap(profile, group, age, level, canton)
     rows: list[tuple[str, str]] = [
         (
             "Grundlage",
@@ -1135,6 +1300,11 @@ def salary_sources(
             (
                 f"{str(profile.get('geburtsdatum') or '').strip()} "
                 f"({age} Jahre), {age_band_text(age)}"
+                + (
+                    ""
+                    if age_discount(profile, age)
+                    else " (kein Zuschlag)"
+                )
                 if age is not None
                 else "keine Angabe – kein Altersband"
             ),
@@ -1152,9 +1322,11 @@ def salary_sources(
             (
                 f"{_GROUP_LABEL.get(group, group)}"
                 + (
-                    " – zählt nicht, weil die Ausbildung im Profil steht"
-                    if level
+                    " – begrenzt den Median, weil die Stelle tiefer liegt"
+                    if capped
                     else " – zählt für den Median"
+                    if not level
+                    else " – liegt über dem Median der Ausbildung"
                 )
             ),
         ),
@@ -1237,6 +1409,7 @@ def salary_options(
             "caption": caption,
             "amount": f"CHF {format_chf(int(offer['rounded']))}",
             "rows": _offer_rows(offer),
+            "capped": bool(offer.get("capped")),
         }
 
     options = [
@@ -1288,6 +1461,8 @@ def salary_details(
         )
     else:
         birth_text = f"{birth} ({age} Jahre), {age_band_text(age)}"
+        if not age_discount(profile, age):
+            birth_text += " (kein Zuschlag)"
     return [
         (
             "Geschlecht",

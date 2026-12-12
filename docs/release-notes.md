@@ -1,3 +1,41 @@
+## AutoApplication 1.2.37
+
+### Neu
+
+- **Löhne nach BFS-Untergruppen.** Vier Berufe zählen jetzt nach der
+  Untergruppe aus Tabelle T17 statt nach der weiten Hauptgruppe:
+  - Kader im Handel und Gastgewerbe (14, Median 6'723): Filialleiter, Team-,
+    Schicht- und Gruppenleiter im Verkauf und in der Gastronomie.
+  - Kader in Produktion und Technik (13, 9'594): technische Team- und
+    Schichtleiter.
+  - Kaufmännische Fachkräfte (33, 7'900): Sachbearbeiter und Buchhalter.
+  - Reinigung (91, 4'549): Reinigungskraft, Raumpflegerin, Hauswart.
+  Die Hauptgruppe lag bei diesen Berufen zu hoch oder zu tief. Beispiel
+  Filialleiter: vorher CHF 130'000, jetzt CHF 85'000. Beispiel Sachbearbeiter:
+  vorher CHF 85'000, jetzt CHF 105'000. Die neue Zeile «Quelle Untergruppe»
+  steht im Lohnfenster. `packaging/make_salary.py` liest T17 mit, prüft die
+  Werte und nimmt den Stand über `--stand-sub` entgegen.
+- **Lohn der Stelle im Fenster.** Das Lohnfenster nennt in einer eigenen Zeile
+  den Betrag aus der Spalte **Lohn** und sagt, warum er von den Beträgen oben
+  abweicht: Die Spalte rechnet ohne Profil und rundet auf die nächste Stufe,
+  die Beträge oben rechnen mit dem Profil und runden auf.
+
+### Behoben
+
+- **Das Alter gibt keinen Zuschlag mehr.** Für die Jahrgänge 30 bis 64
+  rechnete das Programm bis zu 9 Prozent auf den Median. Damit zählte das
+  Alter doppelt, weil die BFS-Mediane schon alle Altersgruppen enthalten. Das
+  Alter wirkt jetzt nur noch als Abschlag für junge (bis 29) und ältere
+  Bewerbungen (über 64). Die Zeile heisst dann «Altersband 40–49 (kein
+  Zuschlag)». Ein Kaufmann EFZ in der Ostschweiz sieht so CHF 85'000 statt
+  CHF 95'000.
+- **Die Spalte «Lohn» rundet nicht mehr auf.** Sie zeigt die nächste Stufe
+  statt der nächsten höheren. Eine Schätzung soll nicht über dem Median
+  liegen. Ein Lagermitarbeiter steht damit bei CHF 70'000 statt CHF 100'000.
+- **Lager- und Logistikberufe zählen zu den Anlagen- und Maschinenberufen.**
+  «Lager», «Logistik» und «Kommissionier» standen nicht in der Liste; solche
+  Stellen landeten in der Technik und zeigten darum zu viel.
+
 ## AutoApplication 1.2.36
 
 ### Neu

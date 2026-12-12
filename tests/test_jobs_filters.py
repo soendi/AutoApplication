@@ -563,10 +563,12 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
         "Aufrundung",
         "Kanton der Stelle",
         "Pensum der Stelle",
+        "Lohn der Stelle",
         "Datengrundlage",
         "Quelle Berufsgruppe",
         "Quelle Ausbildung und Region",
         "Quelle Altersband",
+        "Quelle Untergruppe",
     ]
     # Jede Tabelle nennt ihre Quelle und das Erhebungsjahr.
     for label, value in seen["details"]:

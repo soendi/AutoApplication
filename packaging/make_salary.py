@@ -9,15 +9,17 @@ liefern die Zahlen:
   ``REGION_MEDIAN`` und ``OVERALL``.
 * ``px-x-0304010000_205`` – Median nach Grossregion, Berufsgruppe, Alter und
   Geschlecht. Daraus kommt ``MEDIAN_MONTHLY``.
-* ``T9_b`` – Median nach Lebensalter, beruflicher Stellung und Geschlecht.
-  Daraus kommt ``AGE_MEDIAN``. Die Datei ist eine Excel-Tabelle.
+* ``T17`` – Median nach Berufsgruppe (CH-ISCO-19), Lebensalter und
+  Geschlecht. Daraus kommen die Untergruppen ``13`` (Kader in Produktion und
+  Technik), ``14`` (Kader im Handel), ``33`` (kaufmännische Fachkräfte) und
+  ``91`` (Reinigung) für ``MEDIAN_MONTHLY``. Die Datei ist eine Excel-Tabelle.
 
 Aufruf (Entwicklungsrechner, braucht Netzzugang):
 
     python packaging/make_salary.py --source ~/Downloads/lse24 --year 2024
 
-Die Rohdateien lädt man auf bfs.admin.ch herunter (STAT-TAB als PX, T9_b als
-xlsx). Das Skript erkennt sie am Inhalt, nicht am Dateinamen. Es schreibt die
+Die Rohdateien lädt man auf bfs.admin.ch herunter (STAT-TAB als PX, T9_b und
+T17 als xlsx). Das Skript erkennt sie am Inhalt, nicht am Dateinamen. Es schreibt die
 fünf Tabellen, ``DATA_YEAR`` und das Jahr in den Texten; die Spalten von T9_b
 prüft es am Gesamtmedian der PX-Datei. Mit ``--check`` schreibt es nichts und
 meldet nur, ob die Tabellen zur Datei passen.
@@ -44,6 +46,10 @@ MATRIX_GROUP = "px-x-0304010000_205"
 
 # Schlüssel im Code und die Beschriftung im Kommentar.
 GROUP_LABELS = {
+    "13": "Kader in Produktion und Technik",
+    "14": "Kader im Handel und Gastgewerbe",
+    "33": "kaufmännische Fachkräfte",
+    "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",
     "3": "Technik und gleichrangige Berufe",
@@ -54,6 +60,12 @@ GROUP_LABELS = {
     "8": "Anlagen- und Maschinenbedienung",
     "9": "Hilfsarbeit",
 }
+# Reihenfolge in der Zieldatei: Hauptgruppe, darunter ihre Untergruppe.
+GROUP_ORDER = (
+    "1", "13", "14", "2", "3", "33", "4", "5", "6", "7", "8", "9", "91"
+)
+# Untergruppen aus T17 und ihre Zeile in der Tabelle.
+SUBGROUP_CODES = ("13", "14", "33", "91")
 EDUCATION_LABELS = {
     "Universitäre Hochschule (UNI,ETH)": ("uni", "Universität, ETH"),
     "Fachhochschule (FH), Pädagogische Hochschule (PH) oder gleichwertige Ausbildung": (
@@ -106,6 +118,12 @@ SOURCE_ROWS = (
         "BFS, LSE {year}, Tabelle T9_b «Monatlicher Bruttolohn (Zentralwert "
         "und Quartilbereich) nach Lebensalter, beruflicher Stellung und "
         "Geschlecht», Stand {stand_age}",
+    ),
+    (
+        "Quelle Untergruppe",
+        "BFS, LSE {year}, Tabelle T17 «Monatlicher Bruttolohn nach "
+        "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
+        "Fachkräfte, Reinigung; Stand {stand_sub}",
     ),
 )
 
@@ -291,6 +309,30 @@ def build_groups(index: dict, count: int, year: str) -> dict[str, tuple[int, int
     return table
 
 
+def build_subgroups(path: Path, year: str) -> dict[str, tuple[int, int]]:
+    """Median (Frauen, Männer) der Untergruppen 14, 33 und 91 aus T17.
+
+    Die Spalten stehen fest: Code, Beschriftung, Total, Frauen, Männer. Der
+    Gesamtmedian der Zeile TOTAL wird gegen den Wert der PX-Datei geprüft,
+    damit keine fremde Tabelle durchrutscht.
+    """
+    rows = read_xlsx_rows(path, year)
+    table = {}
+    for code in SUBGROUP_CODES:
+        row = next(
+            (
+                candidate
+                for candidate in rows
+                if str(candidate.get(0, "")).strip() == code
+            ),
+            None,
+        )
+        if row is None:
+            raise SystemExit(f"{path.name}: Zeile «{code}» fehlt")
+        table[code] = (number(row.get(4)), number(row.get(5)))
+    return table
+
+
 def _sheet_file(archive: zipfile.ZipFile, name: str) -> str:
     """Pfad des Tabellenblatts mit diesem Namen in der Arbeitsmappe."""
     workbook = ElementTree.fromstring(archive.read("xl/workbook.xml"))
@@ -439,18 +481,19 @@ def wrap_text(text: str, width: int) -> list[str]:
     return chunks
 
 
-def current_stands(text: str) -> tuple[str, str, str]:
-    """Die drei Stände, die jetzt in ``DATA_SOURCES`` stehen."""
+def current_stands(text: str) -> tuple[str, str, str, str]:
+    """Die vier Stände, die jetzt in ``DATA_SOURCES`` stehen."""
     block = re.search(SOURCES_PATTERN, text, re.S)
     if block is None:
         raise SystemExit("DATA_SOURCES nicht gefunden")
     found = re.findall(r"\d{2}\.\d{2}\.\d{4}", block.group(0))
-    if len(found) != 3:
+    if len(found) not in (3, len(SOURCE_ROWS)):
         raise SystemExit("Die Stände in DATA_SOURCES sind nicht lesbar")
-    return found[0], found[1], found[2]
+    # Eine ältere Datei hat noch keine Zeile für T17.
+    return found[0], found[1], found[2], found[3] if len(found) > 3 else ""
 
 
-def render_sources(year: str, stands: tuple[str, str, str]) -> str:
+def render_sources(year: str, stands: tuple[str, str, str, str]) -> str:
     """Die Quellenzeilen mit Erhebungsjahr und Stand.
 
     Jede Zeile nennt ihre Tabelle, damit die Quellenangabe des BFS stimmt.
@@ -459,7 +502,9 @@ def render_sources(year: str, stands: tuple[str, str, str]) -> str:
     for (label, template), date in zip(SOURCE_ROWS, stands):
         lines.append("    (")
         lines.append(f'        "{label}",')
-        text = template.format(year=year, stand=date, stand_age=date)
+        text = template.format(
+            year=year, stand=date, stand_age=date, stand_sub=date
+        )
         chunks = wrap_text(text, 68)
         for number, chunk in enumerate(chunks):
             # Das Leerzeichen steht im Text, damit die Teile zusammenkleben;
@@ -475,7 +520,7 @@ def render_sources(year: str, stands: tuple[str, str, str]) -> str:
 
 def render_groups(table: dict[str, tuple[int, int]]) -> str:
     lines = ["MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {"]
-    for key in sorted(table):
+    for key in GROUP_ORDER:
         women, men = table[key]
         lines.append(f'    "{key}": ({women}, {men}),  # {GROUP_LABELS[key]}')
     lines.append("}")
@@ -532,7 +577,7 @@ def replace_block(text: str, pattern: str, replacement: str) -> str:
     return new
 
 
-def update_stands(text: str, stand: str, stand_age: str) -> str:
+def update_stands(text: str, stand: str, stand_age: str, stand_sub: str = "") -> str:
     """Die Stände aller Quellenangaben ersetzen, wenn angegeben.
 
     Jeder Stand gehört zu der Tabelle, die kurz davor steht. Darum entscheidet
@@ -542,6 +587,7 @@ def update_stands(text: str, stand: str, stand_age: str) -> str:
         "px-x-0304010000_202": stand,
         "px-x-0304010000_205": stand,
         "T9_b": stand_age,
+        "Tabelle T17": stand_sub,
     }
 
     def replace(match: re.Match[str]) -> str:
@@ -570,6 +616,15 @@ def has_age_row(path: Path, year: str) -> bool:
     )
 
 
+def has_subgroup_row(path: Path, year: str) -> bool:
+    """Nennt das Blatt die Zeile «14»? So ist T17 erkannt."""
+    try:
+        rows = read_xlsx_rows(path, year)
+    except (KeyError, zipfile.BadZipFile, ElementTree.ParseError):
+        return False
+    return any(str(row.get(0, "")).strip() == "14" for row in rows)
+
+
 def find_files(source: Path, year: str) -> dict[str, Path]:
     """Die drei BFS-Dateien im Ordner finden – erkannt am Inhalt."""
     found: dict[str, Path] = {}
@@ -590,9 +645,15 @@ def find_files(source: Path, year: str) -> dict[str, Path]:
             except (KeyError, zipfile.BadZipFile):
                 continue
             names = [sheet.get("name") for sheet in workbook.iter(f"{NS}sheet")]
-            if year in names and has_age_row(path, year):
+            if year in names and has_subgroup_row(path, year):
+                found["subgroup"] = path
+            elif year in names and has_age_row(path, year):
                 found["age"] = path
-    missing = [key for key in ("education", "group", "age") if key not in found]
+    missing = [
+        key
+        for key in ("education", "group", "age", "subgroup")
+        if key not in found
+    ]
     if missing:
         raise SystemExit(
             f"Datei fehlt in {source}: " + ", ".join(missing) + f" (Jahr {year}?)"
@@ -600,18 +661,26 @@ def find_files(source: Path, year: str) -> dict[str, Path]:
     return found
 
 
-def rewrite(text: str, year: str, tables: dict, stand: str, stand_age: str) -> str:
+def rewrite(
+    text: str, year: str, tables: dict, stand: str, stand_age: str, stand_sub: str
+) -> str:
     # Die Stände gehören zu den Tabellen. Ohne Angabe bleiben sie stehen.
     dates = list(current_stands(text))
     if stand:
         dates[0] = dates[1] = stand
     if stand_age:
         dates[2] = stand_age
-    text = update_stands(text, dates[0], dates[2])
+    if stand_sub:
+        dates[3] = stand_sub
+    if not dates[3]:
+        raise SystemExit(
+            "Stand der Tabelle T17 fehlt: --stand-sub angeben (z. B. 24.02.2026)"
+        )
+    text = update_stands(text, dates[0], dates[2], dates[3])
     text = replace_block(
         text,
         SOURCES_PATTERN,
-        render_sources(year, (dates[0], dates[1], dates[2])),
+        render_sources(year, (dates[0], dates[1], dates[2], dates[3])),
     )
     text = replace_block(
         text,
@@ -642,7 +711,7 @@ def rewrite(text: str, year: str, tables: dict, stand: str, stand_age: str) -> s
     # Die Texte nennen das Erhebungsjahr ebenfalls.
     text = re.sub(r"LSE \d{4}", f"LSE {year}", text)
     text = re.sub(r"Lohnstrukturerhebung \d{4}", f"Lohnstrukturerhebung {year}", text)
-    return update_stands(text, stand, stand_age)
+    return update_stands(text, stand, stand_age, stand_sub)
 
 
 def main() -> int:
@@ -673,6 +742,12 @@ def main() -> int:
         help="Stand der Tabelle T9_b, z. B. 25.11.2025.",
     )
     parser.add_argument(
+        "--stand-sub",
+        dest="stand_sub",
+        default="",
+        help="Stand der Tabelle T17, z. B. 24.02.2026.",
+    )
+    parser.add_argument(
         "--check",
         action="store_true",
         help="Nur prüfen, ob die Datei zu den BFS-Daten passt.",
@@ -685,14 +760,19 @@ def main() -> int:
     overall = read_education(education_index, education_count, args.year, "Schweiz")
     tables = {
         "overall": overall,
-        "groups": build_groups(group_index, group_count, args.year),
+        "groups": {
+            **build_groups(group_index, group_count, args.year),
+            **build_subgroups(files["subgroup"], args.year),
+        },
         "education": build_education(education_index, education_count, args.year),
         "regions": build_regions(education_index, education_count, args.year),
         "ages": build_ages(files["age"], args.year, overall),
     }
 
     old = args.file.read_text(encoding="utf-8")
-    new = rewrite(old, args.year, tables, args.stand, args.stand_age)
+    new = rewrite(
+        old, args.year, tables, args.stand, args.stand_age, args.stand_sub
+    )
     if new == old:
         print(f"{args.file.name}: unverändert ({args.year}).")
         return 0
@@ -704,7 +784,7 @@ def main() -> int:
         f"{args.file.name}: Tabellen für {args.year} geschrieben – "
         f"Gesamtmedian {overall[0]} / {overall[1]}."
     )
-    if not args.stand or not args.stand_age:
+    if not args.stand or not args.stand_age or not args.stand_sub:
         print(
             "Hinweis: Die Stände der Quellenzeilen sind unverändert. "
             "Mit --stand und --stand-age nachtragen."

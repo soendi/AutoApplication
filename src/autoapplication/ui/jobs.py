@@ -61,9 +61,11 @@ from ..core.salary import (
     canton_code,
     format_chf,
     job_education_level,
+    job_level_wage,
     pensum_label,
     pensum_range,
     raw_text,
+    rounding_step,
     salary_comparison,
     salary_details,
     salary_hint,
@@ -512,11 +514,14 @@ def _salary_of(job: dict[str, Any]) -> str:
 
 
 def job_salary_amount(profile: dict[str, Any], job: dict[str, Any]) -> int:
-    """Errechneter Jahreslohn einer Stelle – dieselbe Rechnung wie im Fenster.
+    """Errechneter Jahreslohn einer Stelle – nach ihrer Berufsgruppe.
 
-    Grundlage sind die Mediane des BFS, nie Zahlen aus dem Inserat. Der Betrag
-    gilt für 100 %; das Lohnfenster nennt zusätzlich den Lohn beim Pensum der
-    Stelle.
+    Der Betrag hängt an der Stelle, nicht am Profil: Median der Berufsgruppe
+    aus Titel und Anzeige, dazu der Faktor der Grossregion. So sind zwei
+    Stellen vergleichbar, auch wenn dieselbe Person sie liest. Nur die
+    Schrittweite der Aufrundung kommt aus den Einstellungen. Die
+    Lohnvorstellung im Fenster rechnet dagegen mit dem eigenen Profil
+    (Ausbildung, Alter).
     """
     text = "\n".join(
         str(part)
@@ -527,13 +532,12 @@ def job_salary_amount(profile: dict[str, Any], job: dict[str, Any]) -> int:
         )
         if part
     )
-    offer = salary_offer(
-        profile,
+    return job_level_wage(
         str(job.get("title") or ""),
         text,
         canton=_canton_of(job),
+        step=rounding_step(profile),
     )
-    return int(offer["rounded"])
 
 
 def _sort_value(
@@ -810,8 +814,8 @@ class JobsPage(QWidget):
             self.salary_filter.addItem(f"Lohn ab CHF {format_chf(value)}", value)
         self.salary_filter.setToolTip(
             "Nur Stellen zeigen, deren errechneter Jahreslohn mindestens so "
-            "hoch ist. Der Betrag kommt aus dem Median des BFS, nicht aus dem "
-            "Inserat."
+            "hoch ist. Der Betrag kommt aus dem Median der Berufsgruppe im "
+            "BFS, nicht aus dem Inserat."
         )
         saved_salary = int(
             self.window.settings.number("search.min_salary", 0) or 0
@@ -1602,7 +1606,8 @@ class JobsPage(QWidget):
         # Bewerbungsreife je Zeile: Pflichtanforderungen aus der Anzeige gegen
         # Profil, Werdegang und Sprachtabelle.
         profile = self.window.settings.profile()
-        # Jahreslohn je Zeile: dieselbe Rechnung wie im Lohnfenster.
+        # Jahreslohn je Zeile: Median der Berufsgruppe der Stelle. Das Fenster
+        # rechnet dagegen mit dem eigenen Profil.
         self._salary_amounts = {
             str(job.get("id") or ""): job_salary_amount(profile, job)
             for job in jobs
@@ -1781,9 +1786,12 @@ class JobsPage(QWidget):
                         )
                 elif header == "Lohn":
                     item.setToolTip(
-                        "Errechneter Jahreslohn inklusive 13. Monatslohn, "
-                        "aufgerundet. Der Betrag kommt aus dem Median des "
-                        "BFS; Zahlen aus dem Inserat zählen nicht."
+                        "Errechneter Jahreslohn inklusive 13. Monatslohn: "
+                        "Median der Berufsgruppe dieser Stelle aus dem BFS, mit "
+                        "dem Faktor der Grossregion, auf die nächste Stufe "
+                        "gerundet. Der Wert gilt für die Stelle und ist darum "
+                        "mit anderen Stellen vergleichbar; Zahlen aus dem "
+                        "Inserat zählen nicht."
                         if salary_amount
                         else "Für diese Stelle ist kein Betrag errechenbar."
                     )
@@ -2076,7 +2084,27 @@ class JobsPage(QWidget):
         )
         # Geschlecht, Geburtsdatum, Aufrundung, Pensum und Kanton gelten für
         # beide Beträge. Der Lohn der Anzeige steht nur als Vergleich da.
-        details = salary_details(profile, canton=canton, pensum=pensum)
+        details = list(salary_details(profile, canton=canton, pensum=pensum))
+        # Die Spalte «Lohn» nennt den Wert ohne Profil. Der Unterschied zu den
+        # Beträgen oben steht als eigene Zeile da, gleich vor der Grundlage.
+        rows = [
+            (
+                "Lohn der Stelle",
+                f"CHF {format_chf(job_salary_amount(profile, job))} – wie in der "
+                "Spalte «Lohn»: Median der Berufsgruppe ohne Ihr Profil, auf die "
+                "nächste Stufe gerundet. Die Beträge oben rechnen mit Ihrem "
+                "Profil und runden auf.",
+            )
+        ]
+        position = next(
+            (
+                number
+                for number, (label, _value) in enumerate(details)
+                if label == "Datengrundlage"
+            ),
+            len(details),
+        )
+        details = details[:position] + rows + details[position:]
         details = details + salary_comparison(
             profile, title, text, canton=canton, pensum=pensum
         )
@@ -2109,6 +2137,12 @@ class JobsPage(QWidget):
                 "Zahlen aus dem Inserat bestimmen den Betrag nicht: Sie sind "
                 "oft eine PLZ. Steht ein Lohn darin, zeigt das Fenster ihn "
                 "nur zum Vergleich."
+            )
+        if any(option.get("capped") for option in options):
+            note += (
+                " Die Stelle liegt unter dem Niveau Ihrer Ausbildung: Sie "
+                "können nicht mehr fordern, als die Stelle hergibt. Darum gilt "
+                "der Median der Berufsgruppe der Stelle."
             )
         if pensum_range(pensum)[1] < 100:
             note += (
