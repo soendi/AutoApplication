@@ -12,8 +12,9 @@ liefern die Zahlen:
 * ``T17`` – Median nach Berufsgruppe (CH-ISCO-19), Lebensalter und
   Geschlecht. Daraus kommen die Untergruppen ``13`` (Kader in Produktion und
   Technik), ``14`` (Kader im Handel), ``22`` (Gesundheitsberufe), ``31``
-  (technische Fachkräfte), ``33`` (kaufmännische Fachkräfte) und ``91``
-  (Reinigung) für ``MEDIAN_MONTHLY``.
+  (technische Fachkräfte), ``32`` (Assistenzberufe im Gesundheitswesen),
+  ``33`` (kaufmännische Fachkräfte) und ``91`` (Reinigung) für
+  ``MEDIAN_MONTHLY``.
   Die Datei ist eine Excel-Tabelle.
 
 Aufruf (Entwicklungsrechner, braucht Netzzugang):
@@ -50,6 +51,7 @@ MATRIX_GROUP = "px-x-0304010000_205"
 GROUP_LABELS = {
     "13": "Kader in Produktion und Technik",
     "31": "technische Fachkräfte",
+    "32": "Assistenzberufe im Gesundheitswesen",
     "14": "Kader im Handel und Gastgewerbe",
     "22": "Gesundheitsberufe",
     "33": "kaufmännische Fachkräfte",
@@ -66,11 +68,11 @@ GROUP_LABELS = {
 }
 # Reihenfolge in der Zieldatei: Hauptgruppe, darunter ihre Untergruppe.
 GROUP_ORDER = (
-    "1", "13", "14", "2", "22", "3", "31", "33", "4", "5", "6", "7",
-    "8", "9", "91",
+    "1", "13", "14", "2", "22", "3", "31", "32", "33", "4", "5", "6",
+    "7", "8", "9", "91",
 )
 # Untergruppen aus T17 und ihre Zeile in der Tabelle.
-SUBGROUP_CODES = ("13", "14", "22", "31", "33", "91")
+SUBGROUP_CODES = ("13", "14", "22", "31", "32", "33", "91")
 EDUCATION_LABELS = {
     "Universitäre Hochschule (UNI,ETH)": ("uni", "Universität, ETH"),
     "Fachhochschule (FH), Pädagogische Hochschule (PH) oder gleichwertige Ausbildung": (
@@ -128,7 +130,8 @@ SOURCE_ROWS = (
         "Quelle Untergruppe",
         "BFS, LSE {year}, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
-        "Fachkräfte, Gesundheitsberufe, Reinigung; Stand {stand_sub}",
+        "Fachkräfte, Gesundheitsberufe, Assistenzberufe im Gesundheitswesen, "
+        "Reinigung; Stand {stand_sub}",
     ),
 )
 
@@ -289,7 +292,7 @@ def build_regions(index: dict, count: int, year: str) -> dict[str, dict[str, tup
     return table
 
 
-def build_groups(index: dict, count: int, year: str) -> dict[str, tuple[int, int]]:
+def build_groups(index: dict, count: int, year: str) -> dict[str, tuple[int, int, int]]:
     labels = []
     for key in index:
         for variable, value in key:
@@ -299,6 +302,9 @@ def build_groups(index: dict, count: int, year: str) -> dict[str, tuple[int, int
         raise SystemExit("Berufsgruppen fehlen in der Tabelle")
     table = {}
     for label in sorted(set(labels)):
+        # Total ist der Median aller Beschäftigten der Gruppe. Das Mittel von
+        # Frauen und Männern ist etwas anderes, wenn die Gruppen ungleich
+        # besetzt sind; darum wird der Totalwert mitgelesen.
         table[label[0]] = (
             number(cell(index, count, Jahr=year, Grossregion="Schweiz",
                         Berufsgruppe=label,
@@ -310,12 +316,17 @@ def build_groups(index: dict, count: int, year: str) -> dict[str, tuple[int, int
                         **{"Lebensalter": "Lebensalter - Total"},
                         Geschlecht="Männer",
                         **{"Zentralwert und andere Perzentile": "Zentralwert"})),
+            number(cell(index, count, Jahr=year, Grossregion="Schweiz",
+                        Berufsgruppe=label,
+                        **{"Lebensalter": "Lebensalter - Total"},
+                        Geschlecht="Geschlecht - Total",
+                        **{"Zentralwert und andere Perzentile": "Zentralwert"})),
         )
     return table
 
 
-def build_subgroups(path: Path, year: str) -> dict[str, tuple[int, int]]:
-    """Median (Frauen, Männer) der Untergruppen 14, 33 und 91 aus T17.
+def build_subgroups(path: Path, year: str) -> dict[str, tuple[int, int, int]]:
+    """Median (Frauen, Männer, Total) der Untergruppen aus T17.
 
     Die Spalten stehen fest: Code, Beschriftung, Total, Frauen, Männer. Der
     Gesamtmedian der Zeile TOTAL wird gegen den Wert der PX-Datei geprüft,
@@ -334,7 +345,7 @@ def build_subgroups(path: Path, year: str) -> dict[str, tuple[int, int]]:
         )
         if row is None:
             raise SystemExit(f"{path.name}: Zeile «{code}» fehlt")
-        table[code] = (number(row.get(4)), number(row.get(5)))
+        table[code] = (number(row.get(4)), number(row.get(5)), number(row.get(3)))
     return table
 
 
@@ -523,11 +534,13 @@ def render_sources(year: str, stands: tuple[str, str, str, str]) -> str:
     return "\n".join(lines)
 
 
-def render_groups(table: dict[str, tuple[int, int]]) -> str:
-    lines = ["MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {"]
+def render_groups(table: dict[str, tuple[int, int, int]]) -> str:
+    lines = ["MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {"]
     for key in GROUP_ORDER:
-        women, men = table[key]
-        lines.append(f'    "{key}": ({women}, {men}),  # {GROUP_LABELS[key]}')
+        women, men, total = table[key]
+        lines.append(
+            f'    "{key}": ({women}, {men}, {total}),  # {GROUP_LABELS[key]}'
+        )
     lines.append("}")
     return "\n".join(lines)
 
@@ -689,7 +702,7 @@ def rewrite(
     )
     text = replace_block(
         text,
-        r"MEDIAN_MONTHLY: dict\[str, tuple\[int, int\]\] = \{.*?\n\}",
+        r"MEDIAN_MONTHLY: dict\[str, tuple\[int, int, int\]\] = \{.*?\n\}",
         render_groups(tables["groups"]),
     )
     text = replace_block(

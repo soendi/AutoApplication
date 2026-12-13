@@ -43,7 +43,7 @@ from ..core.ai import (
     OPENAI_BASE,
     OPENAI_MODEL,
 )
-from ..core.config import Settings
+from ..core.config import DEFAULTS, Settings
 from ..core.documents import (
     ensure_default_letter_template,
     letter_template_folder,
@@ -1976,7 +1976,8 @@ class SettingsPage(QWidget):
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
         settings.set(
             "profile.gehalt_rundung",
-            re.sub(r"\D", "", self.gehalt_rundung.text()) or "10000",
+            re.sub(r"\D", "", self.gehalt_rundung.text())
+            or DEFAULTS["profile"]["gehalt_rundung"],
         )
         settings.set(
             "profile.merkmale",

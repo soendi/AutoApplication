@@ -58,6 +58,7 @@ from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.salary import (
     DATA_LABEL,
+    TRAINEE_HINT,
     canton_code,
     format_chf,
     job_education_level,
@@ -2087,13 +2088,18 @@ class JobsPage(QWidget):
         details = list(salary_details(profile, canton=canton, pensum=pensum))
         # Die Spalte «Lohn» nennt den Wert ohne Profil. Der Unterschied zu den
         # Beträgen oben steht als eigene Zeile da, gleich vor der Grundlage.
+        amount = job_salary_amount(profile, job)
         rows = [
             (
                 "Lohn der Stelle",
-                f"CHF {format_chf(job_salary_amount(profile, job))} – wie in der "
-                "Spalte «Lohn»: Median der Berufsgruppe ohne Ihr Profil, auf die "
-                "nächste Stufe gerundet. Die Beträge oben rechnen mit Ihrem "
-                "Profil und runden auf.",
+                (
+                    f"CHF {format_chf(amount)} – wie in der Spalte «Lohn»: "
+                    "Median der Berufsgruppe ohne Ihr Profil, auf die nächste "
+                    "Stufe gerundet. Die Beträge oben rechnen mit Ihrem Profil "
+                    "und runden auf."
+                    if amount
+                    else f"kein Betrag – {TRAINEE_HINT}"
+                ),
             )
         ]
         position = next(

@@ -7,8 +7,10 @@ from datetime import date
 import pytest
 
 from autoapplication.core.salary import (
+    TRAINEE_HINT,
     add_salary_line,
     canton_for_zip,
+    is_trainee,
     canton_code,
     rounding_step,
     job_education_level,
@@ -129,6 +131,21 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Pflegefachfrau") == "22"
     assert occupational_group("Pflegehelfer") == "5"
     assert job_level_wage("Pflegefachfrau", canton="SG") == 100_000
+    # «Pflegeassistentin» enthält «assistent», ist aber ein Pflegeberuf: Das
+    # BFS führt sie unter 53 210, Hauptgruppe 5. Früher stand dort Gruppe 4
+    # (Büro und Verwaltung) mit 80 000 Franken.
+    assert occupational_group("Pflegeassistentin") == "5"
+    assert occupational_group("Pflegeassistent SRK") == "5"
+    assert occupational_group("Assistentin Gesundheit und Soziales") == "5"
+    assert job_level_wage("Pflegeassistentin", canton="SG") == 60_000
+    # Die Fachfrau Gesundheit trägt den ISCO-Code 32 210. Sie fiel früher auf
+    # die Auffanggruppe 3 und zeigte 90 000 Franken. T17 nennt für 32 6 203
+    # Franken im Monat, das BFS für das Personal Sek. II 5 900.
+    assert occupational_group("Fachfrau Gesundheit") == "32"
+    assert occupational_group("Fachmann Gesundheit") == "32"
+    assert occupational_group("FaGe") == "32"
+    assert job_level_wage("Fachfrau Gesundheit", canton="SG") == 80_000
+    assert job_level_wage("Pflegehelfer", canton="SG") == 60_000
     # «Raumpflegerin» enthält «pflege» und galt darum als Verkauf.
     assert occupational_group("Raumpflegerin") == "91"
     assert occupational_group("Hilfsarbeiter") == "9"
@@ -149,6 +166,32 @@ def test_a_contact_person_does_not_decide_the_group() -> None:
         "Aufgaben: Montage von Baugruppen.\nIhre Ansprechpartnerin: "
         "die Geschäftsführerin.",
     ) == "7"
+
+
+def test_a_teaching_position_gets_no_salary() -> None:
+    # Für Lehrstellen, Praktika und Aushilfen erhebt das BFS keinen
+    # Medianlohn. Früher stand dort der Median der Hilfsarbeit (CHF 60'000).
+    profile = {"ausbildung": "EFZ", "geburtsdatum": "01.01.1990"}
+    text = "Bitte senden Sie uns Ihre Gehaltsvorstellung."
+    for title in (
+        "Lernende Kauffrau",
+        "Lernender",
+        "Praktikant",
+        "Aushilfe",
+        "Lehrstelle Detailhandel",
+        "Schnupperlehre",
+    ):
+        assert is_trainee(title)
+        assert job_level_wage(title, text, canton="SG") == 0
+        assert annual_expectation(profile, title, text, today=TODAY) is None
+        assert salary_sentence(profile, title, text, today=TODAY) == ""
+        assert salary_calculation(profile, title, text) == [
+            ("Lohn", "kein Betrag"),
+            ("Grund", TRAINEE_HINT),
+        ]
+    # Eine Dauerstelle behält ihren Median.
+    assert not is_trainee("Sachbearbeiter")
+    assert job_level_wage("Sachbearbeiter", canton="SG") == 100_000
 
 
 def test_age_from_the_birthday() -> None:
@@ -614,6 +657,15 @@ def test_salary_details_name_gender_birth_and_rounding() -> None:
     assert "Altersband 40–49" in rows["Geburtsdatum"]
     assert "CHF 5'000" in rows["Aufrundung"]
     assert "Region Ostschweiz" in rows["Kanton der Stelle"]
+
+
+def test_the_rounding_fallback_is_the_setting_itself() -> None:
+    # Kein zweiter Wert im Code: Der Standard steht in den Einstellungen.
+    from autoapplication.core import config, salary
+
+    default = config.DEFAULTS["profile"]["gehalt_rundung"]
+    assert salary.ROUNDING == int(default)
+    assert rounding_step({}) == salary.ROUNDING
 
 
 def test_the_rounding_step_comes_from_the_settings() -> None:

@@ -31,32 +31,37 @@ from datetime import date
 from pathlib import Path
 from typing import Any
 
+from .config import DEFAULTS
 from .text import CANTONS, strip_html
 
 log = logging.getLogger(__name__)
 
-# Median des Bruttomonatslohns 2024 je Hauptgruppe, (Frauen, Männer).
+# Median des Bruttomonatslohns 2024 je Hauptgruppe, (Frauen, Männer, Total).
+# Der Totalwert gilt für «Frau und Mann»: Das BFS rechnet ihn über alle
+# Beschäftigten der Gruppe, das Mittel der beiden Spalten weicht davon ab,
+# weil die Gruppen ungleich besetzt sind.
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_205 «Monatlicher Bruttolohn
 # nach Grossregion, Berufsgruppe, Alter und Geschlecht», Schweiz, alle
 # Altersgruppen, Stand 29.04.2026. Die Zeilen «14», «33» und «91» sind
 # Untergruppen aus Tabelle T17, Stand 24.02.2026: dort liegen Kader im Handel,
 # kaufmännische Fachkräfte und Reinigung tiefer als ihre Hauptgruppe.
-MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {
-    "1": (9088, 10787),  # Führungskräfte
-    "13": (9316, 9711),  # Kader in Produktion und Technik
-    "14": (6048, 7167),  # Kader im Handel und Gastgewerbe
-    "2": (8492, 9652),  # akademische Berufe
-    "22": (7821, 8685),  # Gesundheitsberufe
-    "3": (6927, 7964),  # Technik und gleichrangige Berufe
-    "31": (6912, 7592),  # technische Fachkräfte
-    "33": (7408, 8719),  # kaufmännische Fachkräfte
-    "4": (6400, 6319),  # Büro und Verwaltung
-    "5": (4984, 5439),  # Dienstleistung und Verkauf
-    "6": (5158, 5725),  # Land- und Forstwirtschaft
-    "7": (5333, 6273),  # Handwerk und verwandte Berufe
-    "8": (5091, 6055),  # Anlagen- und Maschinenbedienung
-    "9": (4591, 5498),  # Hilfsarbeit
-    "91": (4460, 4798),  # Reinigung
+MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
+    "1": (9088, 10787, 10208),  # Führungskräfte
+    "13": (9316, 9711, 9594),  # Kader in Produktion und Technik
+    "14": (6048, 7167, 6723),  # Kader im Handel und Gastgewerbe
+    "2": (8492, 9652, 9027),  # akademische Berufe
+    "22": (7821, 8685, 8000),  # Gesundheitsberufe
+    "3": (6927, 7964, 7523),  # Technik und gleichrangige Berufe
+    "31": (6912, 7592, 7507),  # technische Fachkräfte
+    "32": (6133, 6807, 6203),  # Assistenzberufe im Gesundheitswesen
+    "33": (7408, 8719, 7900),  # kaufmännische Fachkräfte
+    "4": (6400, 6319, 6370),  # Büro und Verwaltung
+    "5": (4984, 5439, 5136),  # Dienstleistung und Verkauf
+    "6": (5158, 5725, 5670),  # Land- und Forstwirtschaft
+    "7": (5333, 6273, 6190),  # Handwerk und verwandte Berufe
+    "8": (5091, 6055, 5897),  # Anlagen- und Maschinenbedienung
+    "9": (4591, 5498, 5120),  # Hilfsarbeit
+    "91": (4460, 4798, 4549),  # Reinigung
 }
 # Median je Ausbildungsniveau (LSE 2024, Berufliche Stellung total), in CHF.
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn
@@ -235,7 +240,8 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
         "Quelle Untergruppe",
         "BFS, LSE 2024, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
-        "Fachkräfte, Gesundheitsberufe, Reinigung; Stand 24.02.2026",
+        "Fachkräfte, Gesundheitsberufe, Assistenzberufe im Gesundheitswesen, "
+        "Reinigung; Stand 24.02.2026",
     ),
 )
 # Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
@@ -258,7 +264,13 @@ AGE_LABEL = {
     "50-64": "50–64",
     "über 64": "über 64",
 }
-ROUNDING = 10_000
+# Schrittweite der Aufrundung, wenn das Profil keine brauchbare Angabe hat:
+# Sie kommt aus der Einstellung «Gehalt (aufrunden auf)». So gibt es nur eine
+# Zahl und nicht zwei.
+ROUNDING = int(
+    re.sub(r"\D", "", str(DEFAULTS["profile"].get("gehalt_rundung") or ""))
+    or 10_000
+)
 
 # Wörter, mit denen eine Anzeige nach dem Lohn FRAGT. Ein blosser Lohn,
 # «Entschädigung» oder «Vergütung» ist keine Frage: solche Zeilen gaben
@@ -306,6 +318,15 @@ _MARKET_WORDS = (
 # Verwaltung. Ohne diese Regel trifft «geschäftsleit» in ihrem Titel zu und
 # macht aus 80 000 Franken 120 000.
 _ASSIST_WORDS = ("assistenz", "assistent", "sekretär", "sekretaer")
+# Pflegeassistenz ist ein Pflegeberuf, kein Büro. Das BFS führt sie mit den
+# Pflegehelfern unter 53 210 «Pflegehelfer in Institutionen», das ist die
+# Hauptgruppe 5; Obsan nennt dafür 5'439 Franken im Monat. «assistent» allein
+# machte daraus Büro und Verwaltung (Gruppe 4, 80'000). Auch die
+# Assistentin Gesundheit und Soziales (AGS) zählt zu dieser Stufe.
+_CARE_WORDS = (
+    "pflegeassistenz", "pflegeassistent", "pflegehilf", "pflegehelfer",
+    "gesundheit und soziales",
+)
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "1",
@@ -337,6 +358,17 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     # (5) – das sind 20 000 Franken zu wenig. «Pflege» allein bleibt
     # Dienstleistung, weil Pflegehilfe dort hingehört.
     ("22", ("pflegefach", "diplompflege", "dipl. pflege", "pflegeexpert")),
+    # Untergruppe 32: Assistenzberufe im Gesundheitswesen. Die Fachfrau
+    # Gesundheit (FaGe) trägt den ISCO-Code 32 210 und lag als Auffanggruppe 3
+    # bei 90 000 Franken; T17 nennt für 32 6'203 Franken im Monat. Das BFS
+    # nennt für das Personal Sek. II 5 900 Franken (Obsan, LSE 2024).
+    (
+        "32",
+        (
+            "fachfrau gesundheit", "fachmann gesundheit", "fage",
+            "fachperson gesundheit",
+        ),
+    ),
     # Untergruppe 33: kaufmännische Fachkräfte. Steht vor «4», weil ein
     # «Sachbearbeiter» in den Lohnerhebungen über der Bürokraft liegt.
     ("33", ("sachbearbeit", "buchhalter", "buchhalterin")),
@@ -552,6 +584,9 @@ def _group_from_text(haystack: str) -> str:
         if any(word in haystack for word in _MARKET_WORDS):
             return "14"
         return "31"
+    if any(word in haystack for word in _CARE_WORDS):
+        # Vor der Assistenten-Regel: «Pflegeassistentin» enthält «assistent».
+        return "5"
     if any(word in haystack for word in _ASSIST_WORDS):
         return "4"
     for group, words in _GROUPS:
@@ -560,13 +595,39 @@ def _group_from_text(haystack: str) -> str:
     return ""
 
 
+# Lehrstellen, Praktika und Aushilfen sind keine Dauerstellen. Das BFS
+# erhebt für sie keinen Medianlohn: Die Lohnstrukturerhebung fragt nach
+# festen Stellen, und die Entschädigung von Lernenden folgt den
+# Branchenempfehlungen (rund CHF 1'000 im Monat). Der Median der Hilfsarbeit
+# (CHF 4'591) gilt für eine Dauerstelle und läge hier 40 000 Franken zu hoch.
+_TRAINEE_WORDS = (
+    "lernende", "lernender", "lehrstelle", "lehrling", "lehrtochter",
+    "praktikant", "praktikum", "schnupper", "aushilfe", "ferienjob",
+    "nebenjob",
+)
+TRAINEE_HINT = (
+    "Lehrstelle, Praktikum oder Aushilfe: Für solche Stellen erhebt das BFS "
+    "keinen Medianlohn. Darum steht kein Betrag."
+)
+
+
+def is_trainee(title: str = "") -> bool:
+    """Lehrstelle, Praktikum oder Aushilfe? Dann gibt es keinen Medianlohn.
+
+    Geprüft wird der Titel, wie bei der Berufsgruppe: Er nennt die Stelle.
+    """
+    haystack = f" {str(title or '').casefold()} "
+    return any(word in haystack for word in _TRAINEE_WORDS)
+
+
 def occupational_group(*texts: str) -> str:
     """Berufsgruppe aus dem Titel; die Beschreibung zählt nur als Ersatz.
 
-    Meist ist es eine Hauptgruppe (1-9). Für sechs Fälle zählt die genauere
+    Meist ist es eine Hauptgruppe (1-9). Für sieben Fälle zählt die genauere
     Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
     im Handel und Gastgewerbe (14), Gesundheitsberufe (22), technische
-    Fachkräfte (31), kaufmännische Fachkräfte (33) und Reinigung (91). Die
+    Fachkräfte (31), Assistenzberufe im Gesundheitswesen (32), kaufmännische
+    Fachkräfte (33) und Reinigung (91). Die
     Hauptgruppe allein läge dort zu hoch oder zu tief. Bauleiter und Bauführer
     zählen zu den technischen Fachkräften, Leiter einer Gruppe ebenso.
 
@@ -845,19 +906,28 @@ def _region_scale(profile: dict[str, Any], region: str) -> float:
     return ((women + men) / 2) / ((overall_women + overall_men) / 2)
 
 
-def _pick(women: int, men: int, index: int | None) -> float:
-    """Wert für das Geschlecht; ohne Angabe das Mittel von Frau und Mann."""
+def _pick(
+    women: int, men: int, index: int | None, total: int | None = None
+) -> float:
+    """Wert für das Geschlecht; ohne Angabe der Totalwert.
+
+    Ohne Geschlecht im Profil gilt der Median aller Beschäftigten (Total) -
+    nicht das Mittel der beiden Spalten. Nur wo es keinen Totalwert gibt,
+    bleibt das Mittel.
+    """
     if index == 0:
         return women
     if index == 1:
         return men
+    if total is not None:
+        return total
     return (women + men) / 2
 
 
 def _group_value(profile: dict[str, Any], group: str, region: str) -> float:
     """Median der Berufsgruppe, mit dem Faktor der Grossregion."""
-    women, men = MEDIAN_MONTHLY.get(group, MEDIAN_MONTHLY["3"])
-    return _pick(women, men, _gender_index(profile)) * _region_scale(
+    women, men, total = MEDIAN_MONTHLY.get(group, MEDIAN_MONTHLY["3"])
+    return _pick(women, men, _gender_index(profile), total) * _region_scale(
         profile, region
     )
 
@@ -959,7 +1029,7 @@ def rounding_step(profile: dict[str, Any]) -> int:
     """Schritt für die Aufrundung aus den Einstellungen.
 
     «Gehalt (aufrunden auf)» in «Persönlich»; ohne brauchbare Angabe gilt
-    der Standardwert von 10 000 Franken.
+    der Standard aus derselben Einstellung (``DEFAULTS``).
     """
     raw = re.sub(r"\D", "", str(profile.get("gehalt_rundung") or ""))
     value = int(raw) if raw else 0
@@ -1012,17 +1082,27 @@ def salary_offer(
     """
     if level is None:
         level = education_level(profile.get("ausbildung"))
+    # Lehrstelle, Praktikum oder Aushilfe: Das BFS erhebt dafür keinen
+    # Medianlohn. Ein Betrag wäre erfunden, darum steht keiner.
+    trainee = is_trainee(title)
     group = occupational_group(title, description)
     age = age_on(profile.get("geburtsdatum"), today)
     step = rounding_step(profile)
-    median, capped = _median_and_cap(profile, group, age, level, canton)
+    median, capped = (
+        (0, False)
+        if trainee
+        else _median_and_cap(profile, group, age, level, canton)
+    )
     # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
     brutto = median * 13
     rounded = round_up(brutto, step)
     monthly = int(round(rounded / 13))
     low, high = pensum_range(pensum)
     region = region_of(canton)
-    if capped:
+    if trainee:
+        # Kein Median, also auch keine Aufrundung.
+        basis = TRAINEE_HINT
+    elif capped:
         # Die Stelle liegt unter der Ausbildung: Es gilt ihr Median.
         basis = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)} – die Stelle "
@@ -1036,6 +1116,7 @@ def salary_offer(
         "level": level,
         "level_label": _EDUCATION_LABEL.get(level, level),
         "capped": capped,
+        "trainee": trainee,
         "group": group,
         "group_label": _GROUP_LABEL.get(group, group),
         "age": age,
@@ -1084,6 +1165,9 @@ def job_level_wage(
         level="",
         canton=canton,
     )
+    if is_trainee(title):
+        # Kein Median, also kein Betrag: Die Spalte «Lohn» zeigt «–».
+        return 0
     if step <= 0:
         return int(offer["brutto"])
     return int(round(int(offer["brutto"]) / step)) * step
@@ -1108,6 +1192,9 @@ def annual_expectation(
     Spalte «G»; ohne Angabe entscheidet die Wortprüfung. Der Betrag gilt für
     ein Pensum von 100 %.
     """
+    if is_trainee(title):
+        # Ohne Median gibt es keinen Satz im Brief.
+        return None
     if asks is None:
         asks = asks_for_salary(description)
     if not asks:
@@ -1140,6 +1227,7 @@ _GROUP_LABEL = {
     "14": "Kader im Handel und Gastgewerbe",
     "33": "kaufmännische Fachkräfte",
     "22": "Gesundheitsberufe",
+    "32": "Assistenzberufe im Gesundheitswesen",
     "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",
@@ -1269,8 +1357,12 @@ def salary_calculation(
 
     Medianlohn, Aufrundung, Jahreslohn inklusive 13. Monatslohn und der
     Monatslohn daraus. Die Rechnung steht immer zur Verfügung, auch wenn die
-    Anzeige keine Gehaltsvorstellung verlangt.
+    Anzeige keine Gehaltsvorstellung verlangt. Bei einer Lehrstelle, einem
+    Praktikum oder einer Aushilfe gibt es keinen Median; dann nennt die
+    Aufstellung den Grund statt Beträgen.
     """
+    if is_trainee(title):
+        return [("Lohn", "kein Betrag"), ("Grund", TRAINEE_HINT)]
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
@@ -1337,6 +1429,11 @@ def salary_sources(
     Betrag bestimmt - und warum zwei Stellen denselben Median ergeben können.
     Dazu der Median allein nach Berufsgruppe der Stelle, als Vergleich.
     """
+    if is_trainee(title):
+        return [
+            ("Grundlage", f"{DATA_LABEL}, Median des Bruttomonatslohns"),
+            ("Stelle", TRAINEE_HINT),
+        ]
     level = education_level(profile.get("ausbildung"))
     education_text = str(profile.get("ausbildung") or "").strip()
     group = occupational_group(title, description)
@@ -1363,7 +1460,7 @@ def salary_sources(
             (
                 _GENDER_LABEL[index]
                 if index is not None
-                else "keine Angabe – Mittel von Frau und Mann"
+                else "keine Angabe – Median aller Beschäftigten (Total)"
             ),
         ),
         (
@@ -1452,6 +1549,16 @@ def salary_options(
     offer = salary_offer(
         profile, title, description, today=today, canton=canton, pensum=pensum
     )
+    if offer.get("trainee"):
+        return [
+            {
+                "label": "Kein Betrag",
+                "caption": TRAINEE_HINT,
+                "amount": "–",
+                "rows": [("Grund", TRAINEE_HINT)],
+                "capped": False,
+            }
+        ]
     return [
         {
             "label": "Mit Ihrer Ausbildung",
@@ -1502,7 +1609,7 @@ def salary_details(
             (
                 _GENDER_LABEL[index]
                 if index is not None
-                else "keine Angabe – Mittel von Frau und Mann"
+                else "keine Angabe – Median aller Beschäftigten (Total)"
             ),
         ),
         ("Geburtsdatum", birth_text),
@@ -1628,7 +1735,7 @@ def salary_comparison(
     ihn nicht.
     """
     band = ad_salary_band(description, title)
-    if band is None:
+    if band is None or is_trainee(title):
         return []
     offer = salary_offer(
         profile, title, description, today=today, canton=canton, pensum=pensum

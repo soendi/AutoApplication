@@ -1,3 +1,38 @@
+## AutoApplication 1.2.41
+
+### Behoben
+
+- **Die Fachfrau Gesundheit zählt als Assistenzberuf.** Sie fiel mit
+  CHF 90'000 auf die Auffanggruppe Technik. Das BFS führt sie unter dem Code
+  32 210; die Untergruppe 32 «Assistenzberufe im Gesundheitswesen» nennt
+  CHF 6'203 im Monat, das BFS für das Personal Sek. II CHF 5'900 (Obsan). Die
+  Spalte «Lohn» zeigt jetzt CHF 80'000 statt CHF 90'000, im Fenster CHF
+  90'000 statt CHF 100'000. Der Fachmann Gesundheit und «FaGe» zählen gleich.
+- **Pflegeassistenz ist kein Büro.** «Pflegeassistentin» enthielt das Wort
+  «assistent» und zählte als Büro und Verwaltung (CHF 80'000). Das BFS führt
+  sie mit den Pflegehelfern unter 53 210 (Hauptgruppe 5). Die Spalte zeigt
+  jetzt CHF 70'000; das BFS nennt für Pflegehelfer CHF 5'439 im Monat
+  (CHF 70'707 im Jahr). Dasselbe gilt für die Assistentin Gesundheit und
+  Soziales.
+- **Ohne Geschlecht gilt der BFS-Totalwert.** Bisher rechnete das Programm mit
+  dem Mittel der Frauen- und Männer-Mediane. Das weicht ab, wenn eine Gruppe
+  ungleich besetzt ist: bei den Assistenzberufen im Gesundheitswesen 6'470
+  statt 6'203. Jetzt gilt die Spalte «Total» aus den BFS-Tabellen PX und T17.
+- **Die Aufrundung kommt aus den Einstellungen.** Der Ersatzwert von
+  CHF 10'000 stand doppelt im Code. Jetzt liest das Programm ihn aus
+  «Gehalt (aufrunden auf)». Eine geänderte Einstellung wirkt damit überall.
+
+### Neu
+
+- **Kein Lohn bei Lehrstellen, Praktika und Aushilfen.** Für solche Stellen
+  erhebt das BFS keinen Medianlohn; die Entschädigung von Lernenden folgt den
+  Branchenempfehlungen und liegt weit unter jeder Berufsgruppe. Bisher stand
+  dort der Median der Hilfsarbeit (CHF 60'000). Jetzt bleibt die Spalte «Lohn»
+  leer («–»), das Lohnfenster nennt den Grund, und das Anschreiben enthält
+  keinen Satz zur Lohnvorstellung. Der Titel entscheidet: Wörter wie
+  «Lernende», «Lehrstelle», «Praktikant», «Schnupperlehre» oder «Aushilfe»
+  genügen.
+
 ## AutoApplication 1.2.40
 
 ### Behoben
