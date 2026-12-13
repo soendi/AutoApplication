@@ -13,7 +13,8 @@ liefern die Zahlen:
   Geschlecht. Daraus kommen die Untergruppen ``13`` (Kader in Produktion und
   Technik), ``14`` (Kader im Handel), ``22`` (Gesundheitsberufe), ``31``
   (technische Fachkräfte), ``32`` (Assistenzberufe im Gesundheitswesen),
-  ``33`` (kaufmännische Fachkräfte) und ``91`` (Reinigung) für
+  ``33`` (kaufmännische Fachkräfte), ``34`` (soziale und juristische
+  Fachkräfte), ``53`` (Betreuungsberufe) und ``91`` (Reinigung) für
   ``MEDIAN_MONTHLY``.
   Die Datei ist eine Excel-Tabelle.
 
@@ -49,11 +50,13 @@ MATRIX_GROUP = "px-x-0304010000_205"
 
 # Schlüssel im Code und die Beschriftung im Kommentar.
 GROUP_LABELS = {
-    "13": "Kader in Produktion und Technik",
+    "13": "Führungskräfte in Produktion und spezialisierten Dienstleistungen",
     "31": "technische Fachkräfte",
     "32": "Assistenzberufe im Gesundheitswesen",
     "14": "Kader im Handel und Gastgewerbe",
     "22": "Gesundheitsberufe",
+    "34": "soziale und juristische Fachkräfte",
+    "53": "Betreuungsberufe",
     "33": "kaufmännische Fachkräfte",
     "91": "Reinigung",
     "1": "Führungskräfte",
@@ -68,11 +71,11 @@ GROUP_LABELS = {
 }
 # Reihenfolge in der Zieldatei: Hauptgruppe, darunter ihre Untergruppe.
 GROUP_ORDER = (
-    "1", "13", "14", "2", "22", "3", "31", "32", "33", "4", "5", "6",
-    "7", "8", "9", "91",
+    "1", "13", "14", "2", "22", "3", "31", "32", "33", "34", "4", "5",
+    "53", "6", "7", "8", "9", "91",
 )
 # Untergruppen aus T17 und ihre Zeile in der Tabelle.
-SUBGROUP_CODES = ("13", "14", "22", "31", "32", "33", "91")
+SUBGROUP_CODES = ("13", "14", "22", "31", "32", "33", "34", "53", "91")
 EDUCATION_LABELS = {
     "Universitäre Hochschule (UNI,ETH)": ("uni", "Universität, ETH"),
     "Fachhochschule (FH), Pädagogische Hochschule (PH) oder gleichwertige Ausbildung": (
@@ -131,7 +134,8 @@ SOURCE_ROWS = (
         "BFS, LSE {year}, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
         "Fachkräfte, Gesundheitsberufe, Assistenzberufe im Gesundheitswesen, "
-        "Reinigung; Stand {stand_sub}",
+        "soziale und juristische Fachkräfte, Betreuungsberufe, Reinigung; "
+        "Stand {stand_sub}",
     ),
 )
 

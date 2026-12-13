@@ -1,3 +1,28 @@
+## AutoApplication 1.2.42
+
+### Behoben
+
+- **Die Kita-Leitung zählt als Führungskraft in spezialisierten
+  Dienstleistungen.** «Kitaleiterin» enthielt «leiter» und fiel damit auf die
+  Gruppe 1 der Führungskräfte: CHF 130'000 im Kanton St. Gallen. Der CH-ISCO-
+  Code 1341 «Führungskräfte in der Erbringung von Dienstleistungen der
+  Kinderbetreuung» liegt in der Untergruppe 13. Die Spalte «Lohn» zeigt jetzt
+  CHF 120'000. Gruppe 14 «Führungskräfte in Hotels, Restaurants, Handel und
+  sonst. Dienstleistungen» nennt CHF 6'723 im Monat und trifft die
+  Stadt-Zürich-Studie (CHF 90'447) nur zufällig: Mit dem Faktor der Region
+  Zürich ergäbe sie CHF 100'000. Darum bleibt es bei 13.
+- **Die Zeile «Grundlage» nennt die Gruppe mit dem Namen aus T17.** Gruppe 13
+  hiess «Kader in Produktion und Technik». Das passte nicht zu einer
+  Kita-Leitung. Jetzt heisst sie «Führungskräfte in Produktion und
+  spezialisierten Dienstleistungen».
+- **Die Fachfrau Betreuung (FaBe) zählt als Betreuungsberuf.** Sie fiel auf die
+  Auffanggruppe Technik und zeigte CHF 100'000. Der CH-ISCO-Code 53 222 liegt
+  in der Untergruppe 53; die Tabelle T17 nennt CHF 5'629 im Monat. Die Spalte
+  zeigt jetzt CHF 70'000. Der Fachmann Betreuung und «FaBe» zählen gleich.
+- **Sozialpädagoginnen zählen als soziale Fachkräfte.** Sie fielen auf die
+  Auffanggruppe Technik und zeigten CHF 100'000. Die Untergruppe 34 nennt
+  CHF 7'078 im Monat; die Spalte zeigt jetzt CHF 90'000.
+
 ## AutoApplication 1.2.41
 
 ### Behoben

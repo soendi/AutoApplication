@@ -1,4 +1,4 @@
-# AutoApplication 1.2.41
+# AutoApplication 1.2.42
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -256,18 +256,22 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   kein Geschlecht, gilt der Median aller Beschäftigten (die Spalte «Total» aus
   PX und T17), nicht das Mittel der Frauen- und Männer-Mediane. Beispiel
   Assistenzberufe im Gesundheitswesen: Total 6'203, Mittel 6'470.
-  Für sieben Berufe zählt die genauere Untergruppe aus Tabelle T17: Kader in
-  Produktion und Technik (Produktions-, Fertigungs- und Betriebsleiter),
+  Für neun Berufe zählt die genauere Untergruppe aus Tabelle T17:
+  Führungskräfte in Produktion und spezialisierten Dienstleistungen
+  (Produktions-, Fertigungs- und Betriebsleiter, auch Kita- und Hortleitung),
   technische Fachkräfte (Team-, Schicht- und Gruppenleiter), Kader im Handel
   und Gastgewerbe (Filial-, Verkaufs- und Teamleiter im Handel),
   Gesundheitsberufe (Pflegefachfrau, Pflegefachmann), Assistenzberufe im
-  Gesundheitswesen (Fachfrau und Fachmann Gesundheit, FaGe), kaufmännische
-  Fachkräfte (Sachbearbeiter, Buchhalter) und Reinigung (Reinigungskraft,
-  Hauswart). Die Hauptgruppe allein läge dort zu hoch oder zu tief. Der Median
-  der Gesundheitsberufe beträgt CHF 8'000 im Monat; das BFS nennt für das
+  Gesundheitswesen (Fachfrau und Fachmann Gesundheit, FaGe),   kaufmännische
+  Fachkräfte (Sachbearbeiter, Buchhalter), soziale und juristische Fachkräfte
+  (Sozialpädagoge), Betreuungsberufe (Fachfrau und Fachmann Betreuung, FaBe)
+  und Reinigung (Reinigungskraft, Hauswart). Die
+  Hauptgruppe allein läge dort zu hoch oder zu tief. Der Median der
+  Gesundheitsberufe beträgt CHF 8'000 im Monat; das BFS nennt für das
   Pflegefachpersonal CHF 7'719 (LSE 2024). Die Assistenzberufe im
   Gesundheitswesen stehen bei CHF 6'203; das BFS nennt für das Pflege- und
-  Betreuungspersonal Sek. II CHF 5'900.
+  Betreuungspersonal Sek. II CHF 5'900. Die Betreuungsberufe stehen bei
+  CHF 5'629.
   **Das Alter gibt nur einen Abschlag:** Junge (bis 29) und ältere Bewerbungen
   (über 64) liegen tiefer. Für mittlere Jahrgänge gibt es keinen Zuschlag –
   sonst zählte das Alter doppelt, weil die Mediane schon alle Altersgruppen
@@ -357,7 +361,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.41-Setup.exe` von der
+`AutoApplication-1.2.42-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

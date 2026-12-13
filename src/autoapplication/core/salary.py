@@ -47,7 +47,7 @@ log = logging.getLogger(__name__)
 # kaufmännische Fachkräfte und Reinigung tiefer als ihre Hauptgruppe.
 MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
     "1": (9088, 10787, 10208),  # Führungskräfte
-    "13": (9316, 9711, 9594),  # Kader in Produktion und Technik
+    "13": (9316, 9711, 9594),  # Führungskräfte in Produktion und spezialisierten Dienstleistungen
     "14": (6048, 7167, 6723),  # Kader im Handel und Gastgewerbe
     "2": (8492, 9652, 9027),  # akademische Berufe
     "22": (7821, 8685, 8000),  # Gesundheitsberufe
@@ -55,8 +55,10 @@ MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
     "31": (6912, 7592, 7507),  # technische Fachkräfte
     "32": (6133, 6807, 6203),  # Assistenzberufe im Gesundheitswesen
     "33": (7408, 8719, 7900),  # kaufmännische Fachkräfte
+    "34": (7051, 7124, 7078),  # soziale und juristische Fachkräfte
     "4": (6400, 6319, 6370),  # Büro und Verwaltung
     "5": (4984, 5439, 5136),  # Dienstleistung und Verkauf
+    "53": (5592, 5835, 5629),  # Betreuungsberufe
     "6": (5158, 5725, 5670),  # Land- und Forstwirtschaft
     "7": (5333, 6273, 6190),  # Handwerk und verwandte Berufe
     "8": (5091, 6055, 5897),  # Anlagen- und Maschinenbedienung
@@ -241,7 +243,8 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
         "BFS, LSE 2024, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
         "Fachkräfte, Gesundheitsberufe, Assistenzberufe im Gesundheitswesen, "
-        "Reinigung; Stand 24.02.2026",
+        "soziale und juristische Fachkräfte, Betreuungsberufe, Reinigung; "
+        "Stand 24.02.2026",
     ),
 )
 # Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
@@ -306,6 +309,12 @@ _PLANT_WORDS = (
 # Kader in Produktion (13) gilt für das Management des ganzen Betriebs; der
 # Median des Handwerks (7) liegt bei den Facharbeitern. Beides passt nicht.
 _SITE_WORDS = ("bauleit", "bauführ", "baufuehr")
+# Einrichtungen der Kinderbetreuung: Kita, Hort, Tagesheim, Kinderkrippe.
+_CHILD_CARE_WORDS = (
+    "kita", "kinderhort", "hortleit", "hort leit", "tagesheim",
+    "kinderkrippe", "kindertagesstätte", "kindertagesstaette",
+    "kinderbetreuung",
+)
 _LEADER_WORDS = (
     "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
     "verkaufsleit", "restaurantleit", "stationsleit",
@@ -367,6 +376,26 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "fachfrau gesundheit", "fachmann gesundheit", "fage",
             "fachperson gesundheit",
+        ),
+    ),
+    # Untergruppe 34: soziale und juristische Fachkräfte. Sozialpädagogen
+    # zählten als Technik (3) und damit zu hoch; T17 nennt für 34 7 078 Franken
+    # im Monat. Die Berufsliste des SGB führt sie unter 34.
+    (
+        "34",
+        (
+            "sozialpädagog", "soziopädagog", "sozialpaedagog",
+            "soziopaedagog",
+        ),
+    ),
+    # Untergruppe 53: Betreuungsberufe. Die Fachfrau Betreuung (FaBe) trägt
+    # den ISCO-Code 53 222 und lag als Auffanggruppe 3 bei 100 000 Franken;
+    # T17 nennt für 53 5 629 Franken im Monat.
+    (
+        "53",
+        (
+            "fachfrau betreuung", "fachmann betreuung",
+            "fachperson betreuung", "betreuungsfach", "fabe",
         ),
     ),
     # Untergruppe 33: kaufmännische Fachkräfte. Steht vor «4», weil ein
@@ -576,6 +605,18 @@ def _group_from_text(haystack: str) -> str:
     """Berufsgruppe aus einem Text; leer, wenn kein Stichwort passt."""
     if any(word in haystack for word in _PLANT_WORDS):
         return "13"
+    # Kita-, Hort- und Tagesheimleitung: CH-ISCO 1341 «Führungskräfte in der
+    # Erbringung von Dienstleistungen der Kinderbetreuung». 1341 liegt in 134
+    # und damit in Gruppe 13 «Führungskräfte in Produktion und spezialisierten
+    # Dienstleistungen». «leiter» allein machte daraus Gruppe 1 und 130 000
+    # Franken. Gruppe 14 «Führungskräfte in Hotels, Restaurants, Handel und
+    # sonst. Dienstleistungen» (6'723) trifft die Stadt-Zürich-Studie (90'447)
+    # nur zufällig: Mit dem Faktor der Region Zürich ergäbe sie 100'000. Die
+    # Zuordnung bleibt darum bei 13.
+    if any(word in haystack for word in _CHILD_CARE_WORDS) and any(
+        word in haystack for word in ("leit", "chefin", "chef")
+    ):
+        return "13"
     if any(word in haystack for word in _SITE_WORDS):
         return "31"
     if any(word in haystack for word in _LEADER_WORDS):
@@ -623,11 +664,13 @@ def is_trainee(title: str = "") -> bool:
 def occupational_group(*texts: str) -> str:
     """Berufsgruppe aus dem Titel; die Beschreibung zählt nur als Ersatz.
 
-    Meist ist es eine Hauptgruppe (1-9). Für sieben Fälle zählt die genauere
-    Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
+    Meist ist es eine Hauptgruppe (1-9). Für neun Fälle zählt die genauere
+    Untergruppe aus Tabelle T17: Führungskräfte in Produktion und
+    spezialisierten Dienstleistungen (13), Kader
     im Handel und Gastgewerbe (14), Gesundheitsberufe (22), technische
     Fachkräfte (31), Assistenzberufe im Gesundheitswesen (32), kaufmännische
-    Fachkräfte (33) und Reinigung (91). Die
+    Fachkräfte (33), soziale und juristische Fachkräfte (34), Betreuungsberufe
+    (53) und Reinigung (91). Die
     Hauptgruppe allein läge dort zu hoch oder zu tief. Bauleiter und Bauführer
     zählen zu den technischen Fachkräften, Leiter einer Gruppe ebenso.
 
@@ -1222,12 +1265,14 @@ _EDUCATION_LABEL = {
     "obligatorisch": "ohne Berufsausbildung",
 }
 _GROUP_LABEL = {
-    "13": "Kader in Produktion und Technik",
+    "13": "Führungskräfte in Produktion und spezialisierten Dienstleistungen",
     "31": "technische Fachkräfte",
     "14": "Kader im Handel und Gastgewerbe",
     "33": "kaufmännische Fachkräfte",
     "22": "Gesundheitsberufe",
     "32": "Assistenzberufe im Gesundheitswesen",
+    "34": "soziale und juristische Fachkräfte",
+    "53": "Betreuungsberufe",
     "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",

@@ -138,6 +138,34 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Pflegeassistent SRK") == "5"
     assert occupational_group("Assistentin Gesundheit und Soziales") == "5"
     assert job_level_wage("Pflegeassistentin", canton="SG") == 60_000
+    # Die Fachfrau Betreuung (FaBe) trägt den ISCO-Code 53 222 und gehört zu
+    # den Betreuungsberufen (T17: 5 629 Franken im Monat). Früher stand dort
+    # die Auffanggruppe Technik mit 100 000 Franken.
+    assert occupational_group("Fachfrau Betreuung") == "53"
+    assert occupational_group("Fachmann Betreuung") == "53"
+    assert occupational_group("FaBe") == "53"
+    assert job_level_wage("Fachfrau Betreuung", canton="SG") == 70_000
+    # Sozialpädagogen sind soziale Fachkräfte (34), nicht Technik. T17 nennt
+    # 7 078 Franken im Monat; auf die nächste Stufe sind das 90 000.
+    assert occupational_group("Sozialpädagogin") == "34"
+    assert job_level_wage("Sozialpädagogin", canton="SG") == 90_000
+    # Kita-, Hort- und Tagesheimleitung: BFS-Code 1341, Untergruppe 13.
+    # «leiter» allein machte daraus Gruppe 1 mit 130 000 Franken.
+    assert occupational_group("Kitaleiterin") == "13"
+    assert occupational_group("Hortleiterin") == "13"
+    assert occupational_group("Leiterin Kita") == "13"
+    assert job_level_wage("Kitaleiterin", canton="SG") == 120_000
+    # Die Zeile «Grundlage» nennt die Gruppe mit dem Namen aus T17.
+    # «Kader in Produktion und Technik» passte nicht zu einer Kita-Leitung.
+    assert "spezialisierten Dienstleistungen" in salary_basis(
+        {"gehalt_rundung": "10000"},
+        "Kitaleiterin",
+        "Bitte senden Sie uns Ihre Gehaltsvorstellung.",
+        today=TODAY,
+        canton="SG",
+    )
+    # Eine Betreuungsperson ohne Leitung bleibt in der Dienstleistung.
+    assert occupational_group("Kita-Betreuerin") == "5"
     # Die Fachfrau Gesundheit trägt den ISCO-Code 32 210. Sie fiel früher auf
     # die Auffanggruppe 3 und zeigte 90 000 Franken. T17 nennt für 32 6 203
     # Franken im Monat, das BFS für das Personal Sek. II 5 900.
