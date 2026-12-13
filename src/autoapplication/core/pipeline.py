@@ -71,6 +71,7 @@ from .salary import (
     canton_of_job,
     salary_basis,
     salary_sentence,
+    salary_statement,
 )
 from .readiness import Readiness, check_readiness
 from .sources import identity_key, search_all
@@ -3984,6 +3985,12 @@ class Pipeline:
                 asks=asks,
                 pensum=job.workload,
             )
+        # Ob die Lohnvorstellung im Brief steht, hängt von der Anzeige ab und
+        # davon, ob der Satz wirklich im Brief gelandet ist. Die Zeile für die
+        # Vorschau entsteht einmal.
+        statement = salary_statement(
+            job.title, text, asks=asks, letter=letter, sentence=sentence
+        )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.
         warnings: list[str] = []
@@ -4008,6 +4015,8 @@ class Pipeline:
             "body": body,
             "letter": letter,
             "salary_basis": basis,
+            "salary_statement": statement,
+            "salary_sentence": sentence,
         }
         return {
             "job_id": job.id,
@@ -4024,6 +4033,8 @@ class Pipeline:
             "body": body,
             "letter": letter,
             "salary_basis": basis,
+            "salary_statement": statement,
+            "salary_sentence": sentence,
             "company_source": self._company_sources.get(job.id, ""),
             "attachments": attachments,
             # Dateien aus dem Unterlagenordner mit ihrer Art: im Fenster

@@ -57,21 +57,20 @@ from ..core.matching import (
 from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.salary import (
-    DATA_LABEL,
     NO_GROUP_HINT,
     TRAINEE_HINT,
     canton_code,
     format_chf,
+    group_proof,
     is_trainee,
     job_education_level,
     job_level_wage,
-    pensum_label,
-    pensum_range,
     raw_text,
     rounding_step,
     salary_comparison,
     salary_details,
     salary_hint,
+    salary_note,
     salary_offer,
     salary_options,
 )
@@ -2108,6 +2107,16 @@ class JobsPage(QWidget):
                 ),
             )
         ]
+        # Der Beleg: welche Zeile der Berufsliste oder welches Stichwort die
+        # Gruppe bestimmt. So ist sichtbar, warum der Betrag so hoch ist.
+        proof = group_proof(title, text)
+        if proof["group"]:
+            rows.append(
+                (
+                    "Berufsgruppe der Stelle",
+                    f"{proof['label']} – Beleg {proof['detail']}",
+                )
+            )
         position = next(
             (
                 number
@@ -2123,26 +2132,7 @@ class JobsPage(QWidget):
         heading = str(job.get("title") or "Stelle")
         if job.get("company"):
             heading = f"{heading} – {job.get('company')}"
-        note = (
-            f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Die "
-            "Berufsgruppe der Stelle gibt die Höhe vor. Eine höhere Ausbildung "
-            "in Ihrem Profil hebt den Betrag nicht über die Stelle, eine "
-            "tiefere senkt ihn nicht. Zahlen aus dem Inserat bestimmen den "
-            "Betrag nicht: Sie sind oft eine PLZ. Steht ein Lohn darin, zeigt "
-            "das Fenster ihn nur zum Vergleich."
-        )
-        if any(option.get("capped") for option in options):
-            note += (
-                " Die Stelle liegt unter dem Niveau Ihrer Ausbildung: Sie "
-                "können nicht mehr fordern, als die Stelle hergibt. Darum gilt "
-                "der Median der Berufsgruppe der Stelle."
-            )
-        if pensum_range(pensum)[1] < 100:
-            note += (
-                f" Die Anzeige schreibt ein Pensum von {pensum_label(pensum)} "
-                "aus. Der Betrag gilt für 100 %; die eigene Zeile nennt den "
-                "Lohn bei diesem Pensum."
-            )
+        note = salary_note(options, pensum)
         SalaryDialog(self, heading, options, details, note).exec()
 
     def show_route(self, job: dict[str, Any]) -> None:

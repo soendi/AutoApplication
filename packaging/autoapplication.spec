@@ -29,6 +29,11 @@ datas = [
         str(SRC / "autoapplication" / "data" / "plz_kanton.csv"),
         "autoapplication/data",
     ),
+    # Berufsliste des SGB: Beruf und Berufsgruppe (CH-ISCO-19).
+    (
+        str(SRC / "autoapplication" / "data" / "berufe.csv"),
+        "autoapplication/data",
+    ),
 ]
 
 OCR_MODULES = (

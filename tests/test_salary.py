@@ -28,6 +28,7 @@ from autoapplication.core.salary import (
     birth_date_problem,
     education_level,
     format_chf,
+    group_proof,
     mentions_salary,
     raw_text,
     region_of,
@@ -115,8 +116,11 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Buchhalterin") == "33"
     assert occupational_group("Reinigungskraft") == "91"
     assert occupational_group("Hauswart") == "91"
-    assert occupational_group("Speditionskaufmann") == "3"
-    assert occupational_group("Verkäuferin") == "5"
+    # Die Berufsliste nennt «Speditionskaufmann» (34501016) in 33 und
+    # «Verkäuferin» (31102002) in 52. Die Untergruppe verfeinert das grobe
+    # Stichwort, das nur die Hauptgruppe 3 oder 5 nannte.
+    assert occupational_group("Speditionskaufmann") == "33"
+    assert occupational_group("Verkäuferin") == "52"
     assert occupational_group("Schreiner") == "7"
     assert occupational_group("Magaziner") == "8"
     assert occupational_group("Maschinenführer") == "8"
@@ -131,7 +135,9 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Metzger") == "7"
     assert occupational_group("Automobilmechatroniker") == "7"
     assert occupational_group("Kurier") == "8"
-    assert occupational_group("Coiffeur") == "5"
+    # «Coiffeur» (SGB 41301008) steht in 51: Die Untergruppe verfeinert die
+    # Hauptgruppe 5.
+    assert occupational_group("Coiffeur") == "51"
     assert occupational_group("Detaillist") == "5"
     # Gesundheitsberufe: «Pflegefachfrau» enthält «pflege» und galt darum als
     # Dienstleistung. T17 nennt für Gruppe 22 8'000 Franken im Monat.
@@ -306,8 +312,9 @@ def test_occupation_group_from_the_title() -> None:
     assert job_level_wage("Küchenchef", step=10_000) == 90_000
     assert job_level_wage("Chefkoch", step=10_000) == 90_000
     assert job_level_wage("Küchenchef", canton="ZH", step=10_000) == 100_000
-    # Ein Koch ohne Küchenleitung bleibt in der Dienstleistung.
-    assert occupational_group("Koch") == "5"
+    # Ein Koch ohne Küchenleitung bleibt bei den personenbezogenen
+    # Dienstleistungen (51, SGB 39105001).
+    assert occupational_group("Koch") == "51"
     assert occupational_group("Küchenhilfe") == "9"
     # Die Assistenz führt nichts und bleibt Büro und Verwaltung.
     assert occupational_group("Assistenz der Hoteldirektion") == "4"
@@ -345,8 +352,9 @@ def test_occupation_group_from_the_title() -> None:
     # «Bankettmitarbeiter» hat keine Zeile in der Liste: keine Gruppe, also
     # kein Betrag. Früher stand dort die Auffanggruppe Technik (3).
     assert occupational_group("Bankettmitarbeiter") == ""
-    # Ein Koch ohne Leitung bleibt in der Dienstleistung.
-    assert occupational_group("Koch") == "5"
+    # Ein Koch ohne Leitung bleibt bei den personenbezogenen Dienstleistungen
+    # (51, SGB 39105001).
+    assert occupational_group("Koch") == "51"
     # Spitexleitung: Die Berufsliste des SGB führt «Spitexleiter» in Gruppe
     # 13. Über «leiter» galt der Titel bisher als Führungskraft (140 000).
     assert occupational_group("Spitexleiter") == "13"
@@ -505,6 +513,245 @@ def test_a_plant_worker_is_one_of_the_lowest_levels() -> None:
     assert job_level_wage(title, canton="SG", step=10_000) == 60_000
     assert job_level_wage("Betriebsarbeiter", canton="SG", step=10_000) == 60_000
     assert job_level_wage("Fabrikangestellter", canton="SG", step=10_000) == 60_000
+
+
+def test_the_occupation_list_names_the_group() -> None:
+    # Die Berufsliste des SGB führt «ICT Supporter» (51101007) in ISCO 35 und
+    # den «System Engineer» (29102014) in ISCO 25. Vorher traf kein Stichwort:
+    # Beide Titel zeigten keinen Betrag.
+    assert occupational_group("ICT Supporter") == "3"
+    assert occupational_group("System Engineer") == "2"
+    assert job_level_wage("System Engineer", step=10_000) == 120_000
+    # Zwei Titel derselben Gruppe zahlen gleich viel: Die Liste nennt die
+    # Gruppe, nicht den Lohn.
+    assert occupational_group("ICT Supporter & Systemadministrator") == "3"
+    # Ein Name mit Bindestrich trifft wie der Name mit Abstand.
+    assert occupational_group("IT-Supporter") == "3"
+    # Ein Name ohne Beruf entscheidet nicht: Die Liste führt «Mitarbeiter»
+    # (29402027) in 31. Der Titel allein sagt nichts über die Stelle.
+    assert occupational_group("Mitarbeiter/in") == ""
+
+
+def test_english_title_words_are_translated() -> None:
+    # Feste Tabelle: «Mechanical Engineer» wird zu «mechanical ingenieur», und
+    # die Liste kennt «Ingenieur» (SGB 29102020, ISCO 25).
+    assert occupational_group("Mechanical Engineer") == "2"
+    proof = group_proof("Mechanical Engineer")
+    assert proof["source"] == "Berufsliste"
+    assert "Ingenieur" in proof["detail"]
+    assert "29102020" in proof["detail"]
+    # Die Tabelle ersetzt nur Wörter. Ein unbekanntes englisches Wort bleibt
+    # stehen und ergibt keine Gruppe.
+    assert occupational_group("Chief Happiness Officer") == ""
+    assert job_level_wage("Chief Happiness Officer", step=10_000) == 0
+    # Ein Titel, den die Liste selbst auf Englisch führt, trifft direkt.
+    assert occupational_group("Network Administrator") == "2"
+
+
+def test_the_original_name_comes_first() -> None:
+    # Die Liste führt «Accountant» (33203066) und «Buchhalter» (33203029).
+    # Der Titel steht auf Englisch da, darum gilt «Accountant»: Die
+    # Übersetzung kommt erst, wenn der Titel selbst nichts trifft.
+    proof = group_proof("Accountant")
+    assert proof["group"] == "33"
+    assert "Accountant" in proof["detail"]
+    assert "33203066" in proof["detail"]
+
+
+def test_a_lower_education_lowers_the_amount() -> None:
+    # Ein «Speditionskaufmann» steht in der Berufsgruppe 33 (Median 7 900).
+    # Der Median nach Ausbildung EFZ liegt tiefer: 6 624 x 13 = 86 112 ->
+    # 90 000 statt 120 000.
+    profile = {"geschlecht": "m", "ausbildung": "EFZ", "gehalt_rundung": "10000"}
+    offer = salary_offer(profile, "Speditionskaufmann")
+    assert offer["group"] == "33"
+    assert offer["lowered"] is True
+    assert offer["rounded"] == 90_000
+    assert "Median nach Ausbildung" in offer["basis"]
+    # Bei einer Führungskraft zählt die Stelle: Der Abschluss senkt nichts.
+    boss = salary_offer(profile, "Geschäftsführer")
+    assert boss["lowered"] is False
+    # Gruppe 1, Mann: 10 787 x 13 = 140 231 -> 150 000.
+    assert boss["rounded"] == 150_000
+
+
+def test_the_note_names_a_lowered_education() -> None:
+    # Der Hinweis im Lohnfenster nennt beide Fälle: die Stelle deckelt die
+    # Ausbildung, und die Ausbildung senkt den Betrag.
+    from autoapplication.core.salary import salary_note
+
+    lowered = salary_options(
+        {"ausbildung": "EFZ", "gehalt_rundung": "10000"}, "Speditionskaufmann"
+    )
+    note = salary_note(lowered)
+    assert "Median Ihrer Ausbildung liegt tiefer" in note
+    assert "liegt unter dem Niveau Ihrer Ausbildung" not in note
+
+    capped = salary_options(
+        {"ausbildung": "Universität", "gehalt_rundung": "10000"},
+        "Speditionskaufmann",
+    )
+    note = salary_note(capped)
+    assert "liegt unter dem Niveau Ihrer Ausbildung" in note
+    assert "Median Ihrer Ausbildung liegt tiefer" not in note
+
+    # Beide Fälle können in einem Fenster stehen, dazu das Pensum.
+    both = salary_note(lowered + capped, pensum="80 %")
+    assert "Median Ihrer Ausbildung liegt tiefer" in both
+    assert "liegt unter dem Niveau Ihrer Ausbildung" in both
+    assert "Pensum von 80 %" in both
+
+
+def test_the_note_names_a_broad_group() -> None:
+    # Der Median einer Gruppe mit vielen Berufen ist nicht der Lohn eines
+    # Berufs. Das Fenster sagt es und nennt die Zahl der Berufe.
+    from autoapplication.core.salary import salary_note
+
+    options = salary_options(
+        {"ausbildung": "Universität", "gehalt_rundung": "10000"},
+        "Speditionskaufmann",
+    )
+    note = salary_note(options)
+    assert "nicht der Lohn Ihres Berufs" in note
+    assert "kaufmännische Fachkräfte" in note
+    assert "Berufe in dieser Gruppe" in note
+    # Gilt der Median der Ausbildung, ist es nicht der Median der Gruppe.
+    lowered = salary_options(
+        {"ausbildung": "EFZ", "gehalt_rundung": "10000"}, "Speditionskaufmann"
+    )
+    assert "nicht der Lohn Ihres Berufs" not in salary_note(lowered)
+
+
+def test_the_basis_says_it_is_no_wage_for_the_occupation() -> None:
+    # Die Vorschau des Entwurfs nennt die Grundlage. Sie sagt auch, dass der
+    # Gruppenmedian nicht der Lohn des Berufs ist.
+    text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    profile = {"geschlecht": "m", "ausbildung": "Universität", "gehalt_rundung": "10000"}
+    basis = salary_basis(profile, "Speditionskaufmann", text)
+    assert "nicht der Lohn Ihres Berufs" in basis
+    assert "kaufmännische Fachkräfte" in basis
+    # Gilt der Median der Ausbildung, ist es nicht der Gruppenmedian.
+    lowered = salary_basis(
+        {"geschlecht": "m", "ausbildung": "EFZ", "gehalt_rundung": "10000"},
+        "Speditionskaufmann",
+        text,
+    )
+    assert "nicht der Lohn Ihres Berufs" not in lowered
+
+
+def test_the_statement_names_whether_the_letter_asks_for_a_wage() -> None:
+    # Die Lohnvorstellung steht nur im Brief, wenn die Anzeige danach fragt.
+    # Die Zeile folgt dem fertigen Brief, nicht nur der Anzeige.
+    from autoapplication.core.salary import salary_statement
+
+    asked = "Bitte nennen Sie Ihre Gehaltsvorstellung."
+    satz = "Meine Lohnvorstellung liegt bei CHF 90'000 (Jahreslohn inklusive 13. Monatslohn)."
+    brief = f"Sehr geehrte Damen und Herren\n\n{satz}\n\nFreundliche Grüsse\nMax Muster"
+    # Der Satz steht im Brief: Die Zeile bestätigt es.
+    assert "Lohnvorstellung steht im Brief" in salary_statement(
+        "Speditionskaufmann", asked, letter=brief, sentence=satz
+    )
+    # Die Anzeige fragt, aber der Satz fehlt im Brief: Das sagt die Zeile.
+    leer = "Sehr geehrte Damen und Herren\n\nFreundliche Grüsse\nMax Muster"
+    assert "steht nicht im Brief" in salary_statement(
+        "Speditionskaufmann", asked, letter=leer, sentence=satz
+    )
+    # Der Brief nennt schon einen Lohn: Der berechnete Satz bleibt draussen.
+    assert "bereits eine Lohnvorstellung" in salary_statement(
+        "Speditionskaufmann",
+        asked,
+        letter="Ich verlange CHF 95'000.\nFreundliche Grüsse",
+        sentence=satz,
+    )
+    # Ohne Frage steht kein Satz im Brief, und die Zeile sagt warum.
+    plain = "Wir bieten eine spannende Aufgabe."
+    assert "fragt nicht nach dem Lohn" in salary_statement(
+        "Speditionskaufmann", plain, letter=leer
+    )
+    # Eine Lehrstelle bekommt auch bei einer Frage keinen Betrag.
+    assert "keinen Median" in salary_statement(
+        "Lernende Informatikerin", asked, letter=leer
+    )
+    # Ein Titel ohne Berufsgruppe ebenso.
+    assert "keiner Berufsgruppe" in salary_statement(
+        "Fachkraft für besondere Aufgaben", asked, letter=leer
+    )
+
+
+def test_the_salary_line_goes_in_and_out_of_the_letter() -> None:
+    # Der Haken in der Vorschau setzt den Satz ein und nimmt ihn wieder weg.
+    from autoapplication.core.salary import add_salary_line, remove_salary_line
+
+    brief = (
+        "Sehr geehrte Damen und Herren\n\nGerne bewerbe ich mich.\n\n"
+        "Freundliche Grüsse\nMax Muster"
+    )
+    satz = "Meine Lohnvorstellung liegt bei CHF 90'000."
+    mit = add_salary_line(brief, satz)
+    assert satz in mit
+    assert mit.index(satz) < mit.index("Freundliche Grüsse")
+    zurueck = remove_salary_line(mit, satz)
+    assert satz not in zurueck
+    assert "Gerne bewerbe ich mich." in zurueck
+    assert "Freundliche Grüsse" in zurueck
+    assert "\n\n\n" not in zurueck
+
+
+def test_the_list_refines_a_coarse_keyword() -> None:
+    # «Verkäufer» nennt die Liste in 52 (SGB 31102002), das Stichwort nur die
+    # Hauptgruppe 5. Die Untergruppe gilt: Sie hat einen eigenen Median.
+    assert occupational_group("Verkäufer") == "52"
+    assert occupational_group("Koch") == "51"
+    assert occupational_group("Techniker") == "31"
+    # Eine geprüfte Untergruppe bleibt stehen: «Hauswart» zählt zur Reinigung
+    # (91), auch wenn die Liste für den Namen 51 nennt.
+    assert occupational_group("Hauswart") == "91"
+    # «Sachbearbeiter» bleibt bei den kaufmännischen Fachkräften (33), auch
+    # wenn die Liste 43 nennt.
+    assert occupational_group("Sachbearbeiter") == "33"
+
+
+def test_the_list_decides_only_in_the_title() -> None:
+    # In einer langen Anzeige steht fast immer ein Berufsname. Die Liste darf
+    # darum nur im Titel entscheiden: Sonst bekäme «Mitarbeiter» über den Satz
+    # «Sie arbeiten mit unseren System Engineers» einen Betrag.
+    description = (
+        "Wir sind ein IT-Dienstleister. Sie arbeiten mit unseren System "
+        "Engineers zusammen und betreuen die Anwender."
+    )
+    assert occupational_group("Mitarbeiter", description) == ""
+    assert job_level_wage("Mitarbeiter", description, step=10_000) == 0
+    # Im Titel entscheidet die Liste weiter.
+    assert occupational_group("System Engineer") == "2"
+    # Auch der Beleg kommt dann aus dem Titel, nicht aus der Beschreibung.
+    proof = group_proof("Mitarbeiter", description)
+    assert proof["group"] == ""
+    assert proof["detail"] == ""
+
+
+def test_the_proof_names_the_line_of_the_list() -> None:
+    # Jeder Treffer nennt seine Zeile mit Stammcode. So ist sichtbar, warum
+    # ein Titel in dieser Gruppe liegt.
+    proof = group_proof("ICT Supporter")
+    assert proof["group"] == "3"
+    assert proof["label"] == "Technik"
+    assert proof["source"] == "Berufsliste"
+    assert "ICT Supporter" in proof["detail"]
+    assert "51101007" in proof["detail"]
+    offer = salary_offer({"gehalt_rundung": "10000"}, "ICT Supporter")
+    assert "Beleg" in offer["basis"]
+    assert "51101007" in offer["basis"]
+    rows = dict(salary_sources({}, "ICT Supporter", ""))
+    assert "51101007" in rows["Berufsgruppe der Stelle"]
+    # Auch ein Stichwort-Titel nennt seine Zeile, wenn die Liste sie kennt.
+    proof = group_proof("Raumpflegerin")
+    assert proof["group"] == "91"
+    assert proof["source"] == "Berufsliste"
+    # Ohne Zeile in der Liste bleibt das Stichwort der Beleg.
+    proof = group_proof("Cateringleiter")
+    assert proof["group"] == "1"
+    assert proof["source"] == "Stichwort"
+    assert "catering" in proof["detail"]
 
 
 def test_an_unknown_title_gets_no_amount() -> None:
@@ -694,11 +941,14 @@ def test_salary_basis_names_level_median_band_and_amount() -> None:
         "gehalt_rundung": "10000",
     }
     basis = salary_basis(profile, "Speditionskaufmann", text, today=TODAY)
-    # Die Ausbildung senkt den Median nicht: Es gilt die Berufsgruppe.
-    assert "Berufsgruppe Technik" in basis
+    # Die Ausbildung (EFZ) liegt tiefer als die Berufsgruppe 33
+    # (kaufmännische Fachkräfte, SGB 34501016 für «Speditionskaufmann»):
+    # Darum gilt der Median nach Ausbildung.
+    assert "Median nach Ausbildung" in basis
+    assert "Berufsgruppe kaufmännische Fachkräfte" in basis
     assert re.search(r"Median CHF [0-9']+ im Monat \(Mann\)", basis)
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 110'000" in basis
+    assert "aufgerundet auf CHF 90'000" in basis
 
     # Ohne Lohnfrage in der Anzeige gibt es keine Grundlage.
     assert salary_basis({"geschlecht": "m"}, "Verkäufer", "Nur Aufgaben.", today=TODAY) == ""
@@ -730,7 +980,9 @@ def test_a_higher_education_meets_the_ceiling_of_the_job() -> None:
         "geburtsdatum": "01.05.1980",
         "gehalt_rundung": "10000",
     }
-    # Eine Technikstelle, Mann, 40-49: 7 964 x 13 = 103 532 -> 110 000.
+    # «Techniker» steht in 31 (SGB 11401110): Mann, 40-49 ergibt
+    # 7 592 x 13 = 98 696 -> 100 000. Der Median der Ausbildung EFZ liegt
+    # tiefer: 6 624 x 13 = 86 112 -> 90 000.
     efz = {
         "geschlecht": "m",
         "ausbildung": "Speditionskaufmann EFZ",
@@ -742,12 +994,12 @@ def test_a_higher_education_meets_the_ceiling_of_the_job() -> None:
         "geburtsdatum": "01.05.1980",
         "gehalt_rundung": "10000",
     }
-    assert annual_expectation(eigen, "Techniker", text, today=TODAY) == 110_000
-    # EFZ liegt tiefer und senkt nichts. FH und Universität liegen darüber;
-    # die Stelle deckelt sie auf denselben Betrag.
-    assert annual_expectation(efz, "Techniker", text, today=TODAY) == 110_000
-    assert annual_expectation(fh, "Techniker", text, today=TODAY) == 110_000
-    assert annual_expectation(uni, "Techniker", text, today=TODAY) == 110_000
+    assert annual_expectation(eigen, "Techniker", text, today=TODAY) == 100_000
+    # EFZ liegt tiefer als die Stelle und senkt den Betrag. FH und Universität
+    # liegen darüber; die Stelle deckelt sie auf denselben Betrag.
+    assert annual_expectation(efz, "Techniker", text, today=TODAY) == 90_000
+    assert annual_expectation(fh, "Techniker", text, today=TODAY) == 100_000
+    assert annual_expectation(uni, "Techniker", text, today=TODAY) == 100_000
     assert "liegt tiefer als Fachhochschule/PH" in salary_basis(
         fh, "Techniker", text, today=TODAY
     )
@@ -773,10 +1025,10 @@ def test_canton_gives_the_regional_median() -> None:
         "geburtsdatum": "01.05.1980",
         "gehalt_rundung": "10000",
     }
-    assert annual_expectation(base, "Techniker", text, today=TODAY) == 110_000
-    assert annual_expectation(base, "Techniker", text, today=TODAY, canton="ZH") == 120_000
+    assert annual_expectation(base, "Techniker", text, today=TODAY) == 100_000
+    assert annual_expectation(base, "Techniker", text, today=TODAY, canton="ZH") == 110_000
     assert annual_expectation(base, "Techniker", text, today=TODAY, canton="SG") == 100_000
-    assert annual_expectation(base, "Techniker", text, today=TODAY, canton="TI") == 90_000
+    assert annual_expectation(base, "Techniker", text, today=TODAY, canton="TI") == 80_000
     assert "Region Zürich" in salary_basis(
         base, "Techniker", text, today=TODAY, canton="Zürich"
     )
@@ -956,8 +1208,8 @@ def test_salary_sources_name_the_profile_and_the_region() -> None:
     assert "Altersband 40–49" in rows["Profil: Geburtsdatum"]
     assert "Region Ostschweiz" in rows["Kanton der Stelle"]
     assert "Dienstleistung und Verkauf" in rows["Berufsgruppe der Stelle"]
-    # Die Ausbildung hebt den Betrag nicht über die Stelle.
-    assert "hebt den Betrag nicht über die Stelle" in rows["Profil: Ausbildung"]
+    # Die Ausbildung deckelt die Stelle oder senkt den Betrag.
+    assert "deckelt die Stelle oder senkt den Betrag" in rows["Profil: Ausbildung"]
     # Der Verkaufsjob liegt unter der Ausbildung: Die Gruppe deckelt ihn.
     assert "deckelt den Median" in rows["Berufsgruppe der Stelle"]
 
@@ -1004,9 +1256,11 @@ def test_salary_options_show_one_amount_for_every_education() -> None:
 
     options = salary_options(efz, "Informatiker", text, canton="SG")
     assert [option["label"] for option in options] == ["Mit Ihrer Ausbildung"]
-    # EFZ liegt tiefer als die Stelle: Der Betrag bleibt der Median der Stelle.
-    assert options[0]["amount"] == "CHF 100'000"
+    # EFZ liegt tiefer als die Stelle: Der Median der Ausbildung gilt
+    # (Ostschweiz, Mann: 6 437 x 13 = 83 681 -> 90 000).
+    assert options[0]["amount"] == "CHF 90'000"
     assert options[0]["capped"] is False
+    assert options[0]["lowered"] is True
     # Die Grundlage nennt die Berufsgruppe und das Geschlecht.
     assert "Berufsgruppe Technik" in options[0]["rows"][1][1]
     assert "Mann" in options[0]["rows"][1][1]
@@ -1101,10 +1355,12 @@ def test_every_age_band_has_its_own_median() -> None:
         "geburtsdatum": "01.01.1991",
         "gehalt_rundung": "10000",
     }  # 35 Jahre
-    # Verkauf, Mann, 20-29: 5 439 x 5 654/7 276 = 4 227 -> 54 951 -> 60 000.
+    # Verkaufskräfte (52, SGB 31102002), Mann, 20-29:
+    # 5 503 x 5 654/7 276 = 4 276 -> 55 588 -> 60 000.
     assert annual_expectation(young, "Verkäufer", text, today=TODAY) == 60_000
-    # Verkauf, Mann, 30-39: 5 439 x 7 132/7 276 = 5 331 -> 69 303 -> 70 000.
-    assert annual_expectation(middle, "Verkäufer", text, today=TODAY) == 70_000
+    # Verkaufskräfte (52), Mann, 30-39: 5 503 x 7 132/7 276 = 5 394 -> 70 122
+    # -> 80 000.
+    assert annual_expectation(middle, "Verkäufer", text, today=TODAY) == 80_000
 
 
 def test_pensum_of_the_ad_is_shown_next_to_the_full_time_wage() -> None:
@@ -1120,17 +1376,17 @@ def test_pensum_of_the_ad_is_shown_next_to_the_full_time_wage() -> None:
     offer = salary_offer(
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80-100 %"
     )
-    # Der Betrag gilt für 100 %: Technik, Mann, 40-49.
-    assert offer["rounded"] == 110_000
-    assert offer["monthly"] == 8_462
-    assert offer["monthly_high"] == 8_462
+    # Der Betrag gilt für 100 %: Median nach Ausbildung EFZ, Mann.
+    assert offer["rounded"] == 90_000
+    assert offer["monthly"] == 6_923
+    assert offer["monthly_high"] == 6_923
 
     part = salary_offer(
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
     )
-    assert part["rounded"] == 110_000
-    # 8 462 x 80 % = 6 770 im Monat.
-    assert part["monthly_high"] == 6_770
+    assert part["rounded"] == 90_000
+    # 6 923 x 80 % = 5 538 im Monat.
+    assert part["monthly_high"] == 5_538
     assert part["pensum_label"] == "80 %"
     option = salary_options(
         profile, "Speditionskaufmann", text, pensum="80 %"
@@ -1151,10 +1407,10 @@ def test_the_sentence_names_the_pensum_of_the_ad() -> None:
         profile, "Speditionskaufmann", text, today=TODAY, pensum="80 %"
     )
     assert sentence.startswith(
-        "Meine Lohnvorstellung liegt bei CHF 110'000"
+        "Meine Lohnvorstellung liegt bei CHF 90'000"
     )
     assert (
-        "Für die ausgeschriebenen 80 % ergibt das CHF 6'769 im Monat."
+        "Für die ausgeschriebenen 80 % ergibt das CHF 5'538 im Monat."
         in sentence
     )
     # Ohne Pensum bleibt der Satz wie bisher.

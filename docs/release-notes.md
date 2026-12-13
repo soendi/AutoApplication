@@ -1,3 +1,27 @@
+## AutoApplication 1.2.46
+
+### Neu
+
+- **Berufsgruppe aus der Berufsliste des SGB.** Die App ordnet jede Stelle
+  über den Titel einer Berufsgruppe zu. Grundlage sind die 7'632 Berufe der
+  Liste mit ihrem Stammcode. Die Zeile «Berufsgruppe der Stelle» nennt
+  Gruppe und Beleg, die Lohnvorstellung im Brief nennt ihn ebenfalls. Passt
+  kein Beruf, bleibt der Betrag weg.
+- **Zwei Mediane, der tiefere zählt.** Der Betrag ist der Median der
+  Berufsgruppe oder der Median nach Ausbildung, je nachdem, welcher tiefer
+  liegt. So liegt Speditionskaufmann EFZ bei CHF 90'000 statt bei CHF 120'000.
+  Bei Führungskräften zählt nur die Stelle.
+- **Die Breite der Gruppe steht dabei.** Der Lohnhinweis sagt, wie viele
+  Berufe die Gruppe führt. Damit liest niemand den Gruppenmedian als Lohn des
+  eigenen Berufs.
+- **Lohnvorstellung nur auf Frage.** Fragt das Inserat nicht nach dem Lohn,
+  fehlt der Satz im Brief. Die Vorschau des Entwurfs sagt in einer eigenen
+  Zeile, ob der Lohnsatz im Brief steht, und nennt sonst den Grund.
+- **Haken «Lohnvorstellung im Anschreiben erwähnen».** Er schaltet den Satz
+  je Fall ein und aus. Er ist angehakt, wenn der Satz im Brief steht, und nur
+  bedienbar, wenn ein Satz bereitsteht. Löschen oder Einfügen von Hand im
+  Brief ändert Haken und Zeile mit.
+
 ## AutoApplication 1.2.45
 
 ### Behoben

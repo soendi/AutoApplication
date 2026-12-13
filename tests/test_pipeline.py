@@ -3693,10 +3693,27 @@ def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
 
     basis = pipeline.draft_preview(job.id)["salary_basis"]
 
-    # Die Ausbildung senkt den Median nicht: Es gilt die Berufsgruppe.
-    assert "Berufsgruppe Technik" in basis
+    # Der Median nach Ausbildung EFZ liegt tiefer als die Berufsgruppe 33.
+    assert "Median nach Ausbildung" in basis
+    # Die Vorschau sagt auch, dass die Lohnvorstellung im Brief steht.
+    assert "Lohnvorstellung steht im Brief" in pipeline.draft_preview(job.id)[
+        "salary_statement"
+    ]
+    assert "Berufsgruppe kaufmännische Fachkräfte" in basis
     assert "Altersband 40–49" in basis
-    assert "aufgerundet auf CHF 110'000" in basis
+    assert "aufgerundet auf CHF 90'000" in basis
+
+
+def test_draft_preview_says_when_the_letter_has_no_wage(tmp_path) -> None:
+    # Ohne Frage im Inserat steht kein Lohn im Brief. Die Vorschau nennt den
+    # Grund in einer eigenen Zeile.
+    job = replace(MATCHING, description="Disposition und Kundenpflege.")
+    pipeline, _store, _outlook, _settings = _pipeline(tmp_path, jobs=[job])
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(job.id)
+    assert preview["salary_basis"] == ""
+    assert "fragt nicht nach dem Lohn" in preview["salary_statement"]
 
 
 def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
@@ -3720,7 +3737,7 @@ def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
 
     preview = pipeline.draft_preview(job.id)
     assert "Region Ostschweiz" in preview["salary_basis"]
-    assert "CHF 100'000" in preview["salary_basis"]
+    assert "CHF 110'000" in preview["salary_basis"]
 
 
 def test_new_jobs_get_the_canton_from_the_zip(tmp_path) -> None:

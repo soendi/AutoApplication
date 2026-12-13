@@ -150,3 +150,65 @@ def test_draft_preview_shows_the_salary_basis(app) -> None:
     # Ohne Lohnvorstellung im Brief bleibt die Zeile weg.
     plain = DraftPreviewDialog(None, subject="Bewerbung", body="Text.", letter="Text.")
     assert plain.salary_hint.isVisibleTo(plain) is False
+
+
+def test_draft_preview_checkbox_toggles_the_salary_line(app) -> None:
+    from autoapplication.ui.dialogs import DraftPreviewDialog
+
+    satz = (
+        "Meine Lohnvorstellung liegt bei CHF 90'000 (Jahreslohn inklusive "
+        "13. Monatslohn)."
+    )
+    brief = (
+        "Sehr geehrte Damen und Herren\n\n"
+        f"Gerne bewerbe ich mich.\n\n{satz}\n\n"
+        "Freundliche Grüsse\nMax Muster"
+    )
+    dialog = DraftPreviewDialog(
+        None, subject="Bewerbung", body="Text.", letter=brief, salary_sentence=satz
+    )
+    assert dialog.salary_check.isChecked() is True
+    assert dialog.salary_check.isEnabled() is True
+    # Abwählen nimmt den Satz aus dem Brief.
+    dialog.salary_check.setChecked(False)
+    assert satz not in dialog.letter.toPlainText()
+    # Wieder anhaken setzt ihn zurück.
+    dialog.salary_check.setChecked(True)
+    assert satz in dialog.letter.toPlainText()
+    # Löschen von Hand: Haken und Zeile folgen dem Brieftext.
+    dialog.letter.setPlainText(brief.replace(f"{satz}\n\n", ""))
+    assert dialog.salary_check.isChecked() is False
+    assert "nicht im Brief" in dialog.salary_statement.text()
+    # Einfügen von Hand: wieder angehakt.
+    dialog.letter.setPlainText(brief)
+    assert dialog.salary_check.isChecked() is True
+    assert "steht im Brief" in dialog.salary_statement.text()
+    # Ein Lohn von Hand im Brief: Der Haken bleibt aus.
+    dialog.letter.setPlainText("Ich verlange CHF 95'000.\n\nFreundliche Grüsse")
+    assert dialog.salary_check.isChecked() is False
+    assert dialog.salary_check.isEnabled() is False
+    # Ohne berechneten Satz bleibt der Haken aus und ist nicht bedienbar.
+    plain = DraftPreviewDialog(None, subject="Bewerbung", body="Text.", letter=brief)
+    assert plain.salary_check.isChecked() is False
+    assert plain.salary_check.isEnabled() is False
+
+
+def test_draft_preview_says_when_the_letter_has_no_wage(app) -> None:
+    from autoapplication.ui.dialogs import DraftPreviewDialog
+
+    statement = (
+        "Die Anzeige fragt nicht nach dem Lohn. Darum steht keine "
+        "Lohnvorstellung im Brief."
+    )
+    dialog = DraftPreviewDialog(
+        None,
+        subject="Bewerbung",
+        body="Text.",
+        letter="Text.",
+        salary_statement=statement,
+    )
+    assert dialog.salary_statement.isVisibleTo(dialog) is True
+    assert "fragt nicht nach dem Lohn" in dialog.salary_statement.text()
+    # Ohne Angabe bleibt die Zeile weg.
+    plain = DraftPreviewDialog(None, subject="Bewerbung", body="Text.", letter="Text.")
+    assert plain.salary_statement.isVisibleTo(plain) is False

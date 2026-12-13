@@ -7,9 +7,10 @@ niveau und Grossregion (STAT-TAB px-x-0304010000_202) sowie je Altersband
 (Tabelle T9_b). Der Monatslohn enthält 1/12 des 13. Monatslohns.
 
 Der Betrag kommt nie aus dem Inserat: Zahlen dort sind oft eine PLZ oder eine
-Telefonnummer. Grundlage ist immer der Median - zuerst nach Ausbildungsniveau
-(Tabelle nach Ausbildung und Geschlecht), ohne Angabe zur Ausbildung nach
-Berufsgruppe. Der Median mal 13 ergibt den Jahreslohn mit 13 Monatslöhnen;
+Telefonnummer. Grundlage sind zwei belegte Mediane: Berufsgruppe und
+Ausbildungsniveau. Es gilt der tiefere. Eine höhere Ausbildung hebt den Betrag
+nie über die Stelle; bei Führungskräften zählt die Stelle, nicht der Abschluss.
+Der Median mal 13 ergibt den Jahreslohn mit 13 Monatslöhnen;
 er wird auf die Schrittweite aus den Einstellungen aufgerundet. Steht dort
 kein Wert, bleibt er genau. Der Jahreslohn durch 13 ist der Monatslohn. Mit
 Aufrundung liegt er leicht über dem Median.
@@ -24,6 +25,7 @@ weiter für 100 %.
 from __future__ import annotations
 
 import csv
+import functools
 import json
 import logging
 import re
@@ -70,6 +72,9 @@ MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
     "9": (4591, 5498, 5120),  # Hilfsarbeit
     "91": (4460, 4798, 4549),  # Reinigung
 }
+# Gruppen der Führungskräfte. Bei ihnen zählt die Stelle, nicht der
+# Abschluss: Der Median der Ausbildung senkt ihren Betrag nicht.
+_LEADERSHIP_GROUPS = frozenset({"1", "11", "12", "13", "14"})
 # Median je Ausbildungsniveau (LSE 2024, Berufliche Stellung total), in CHF.
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_202 «Monatlicher Bruttolohn
 # nach Grossregion, Ausbildung, beruflicher Stellung und Geschlecht»,
@@ -831,6 +836,223 @@ def _is_own_word(haystack: str, word: str) -> bool:
     )
 
 
+# Die Berufsliste des SGB als Nachschlagewerk. Sie ordnet rund 7 600 Berufen
+# eine Berufsgruppe der CH-ISCO-19 zu, jeder mit einem Stammcode. Damit hat
+# jeder Treffer einen Beleg - anders als bei einer Handvoll Stichwörter.
+# Quelle: SGB, «Alle Berufe Lohnrechner», Stand 22.05.2023 (Grundlage
+# CH-ISCO-19 des BFS, OPEN-BY). Die Datei schreibt ``packaging/make_berufe.py``.
+# Jede Zeile ist (Name, Gruppe, Name klein, Stammcode); die längsten Namen
+# stehen zuerst.
+_BERUFE: list[tuple[str, str, str, int]] | None = None
+# Namen ohne Beruf. Die Liste führt «Mitarbeiter» (29402027) in 31; als
+# Stellentitel sagt der Name nichts über die Stelle. «Angestellter in
+# Lebensmittelherstellung» bleibt dagegen, weil der Zusatz den Beruf nennt.
+_GENERIC_NAMES = frozenset(
+    {
+        "mitarbeiter", "mitarbeiterin", "arbeiter", "arbeiterin",
+        "angestellter", "angestellte", "fachkraft", "fachkraefte", "kraft",
+        "kraefte", "person",
+    }
+)
+
+
+# Satzzeichen trennen Wörter: «IT-Supporter (m/w/d)» wird zu «it supporter
+# m w d». So trifft der Name der Liste auch mit Bindestrich.
+_BERUF_PUNCT = str.maketrans({char: " " for char in "-/()[],.:;+&"})
+
+
+def _beruf_key(text: str) -> str:
+    """Name für den Vergleich: klein, ohne Satzzeichen, einfache Abstände."""
+    value = str(text or "").casefold().translate(_BERUF_PUNCT)
+    return " ".join(value.split())
+
+
+def _berufe() -> list[tuple[str, str, str, int]]:
+    """Die Berufsliste, einmal gelesen: (Name, Gruppe, Name klein, Code)."""
+    global _BERUFE
+    if _BERUFE is not None:
+        return _BERUFE
+    path = Path(__file__).resolve().parent.parent / "data" / "berufe.csv"
+    found: list[tuple[str, str, str, int]] = []
+    try:
+        with path.open(encoding="utf-8") as handle:
+            # Kommentarzeilen mit «#» (Herkunft, Stand) zählen nicht.
+            lines = [
+                line
+                for line in handle
+                if line.strip() and not line.lstrip().startswith("#")
+            ]
+        for line in lines:
+            parts = line.rstrip("\n").split(";")
+            if len(parts) < 3:
+                continue
+            code, name, isco = parts[0].strip(), parts[1].strip(), parts[2].strip()
+            if not (code.isdigit() and isco.isdigit()):
+                continue
+            # Die Liste nennt zweistellige Gruppen (25, 35). Die App kennt
+            # Hauptgruppen (2, 3) und die Untergruppen aus T17. Eine
+            # zweistellige Gruppe ohne eigene Zeile zählt als Hauptgruppe.
+            group = isco if isco in MEDIAN_MONTHLY else isco[:1]
+            # «Informatiker / Informatikerin» ergibt zwei Namen.
+            for variant in name.split(" / "):
+                key = _beruf_key(variant)
+                # Sehr kurze Namen («Chef») und Namen ohne Beruf treffen zu
+                # viel.
+                if len(key) >= 4 and key not in _GENERIC_NAMES:
+                    found.append((variant.strip(), group, key, int(code)))
+    except (OSError, ValueError) as exc:
+        log.warning("Berufsliste nicht lesbar: %s", exc)
+        found = []
+    # Mehrere Berufe können denselben Namen tragen («Techniker» steht in 31
+    # und in 35). Dann gilt die Gruppe, die die Liste für diesen Namen am
+    # häufigsten nennt, und als Beleg der kürzeste Name dieser Gruppe: Der
+    # nennt den Beruf am klarsten.
+    groups: dict[str, dict[str, int]] = {}
+    shortest: dict[str, tuple[str, str, str, int]] = {}
+    for name, group, key, code in found:
+        groups.setdefault(key, {})
+        groups[key][group] = groups[key].get(group, 0) + 1
+    for name, group, key, code in found:
+        common = max(groups[key], key=lambda item: groups[key][item])
+        if group != common:
+            continue
+        best = shortest.get(key)
+        if best is None or len(name) < len(best[0]):
+            shortest[key] = (name, group, key, code)
+    kept = sorted(shortest.values(), key=lambda row: len(row[2]), reverse=True)
+    _BERUFE = kept
+    return kept
+
+
+# Englische Titelwörter und ihre deutsche Form. Die Tabelle ist fest, und
+# jedes deutsche Wort steht in der Berufsliste des SGB: Sonst hälfe die
+# Übersetzung nichts. Sie ersetzt nur Wörter - einen Beruf rät sie nicht.
+_ENGLISH_WORDS: tuple[tuple[str, str], ...] = tuple(
+    sorted(
+        (
+            ("network administrator", "netzwerkadministrator"),
+            ("software engineer", "informatikingenieur"),
+            ("accountant", "buchhalter"),
+            ("architect", "architekt"),
+            ("assistant", "assistent"),
+            ("caretaker", "hauswart"),
+            ("clerk", "sachbearbeiter"),
+            ("consultant", "berater"),
+            ("cook", "koch"),
+            ("coordinator", "koordinator"),
+            ("driver", "chauffeur"),
+            ("electrician", "elektriker"),
+            ("engineer", "ingenieur"),
+            ("lawyer", "jurist"),
+            ("machinist", "maschinenführer"),
+            ("mechanic", "mechaniker"),
+            ("pharmacist", "apotheker"),
+            ("programmer", "programmierer"),
+            ("salesman", "verkäufer"),
+            ("specialist", "spezialist"),
+            ("technician", "techniker"),
+            ("welder", "schweisser"),
+        ),
+        # Das längste Wort zuerst: «network administrator» vor «administrator».
+        key=lambda pair: -len(pair[0]),
+    )
+)
+
+
+@functools.lru_cache(maxsize=None)
+def _beruf_count(group: str) -> int:
+    """Wie viele Berufe die Berufsliste in dieser Gruppe führt.
+
+    Mehr Berufe heissen: Der Median der Gruppe liegt weiter weg vom Lohn
+    eines einzelnen Berufs. Die Zahl ist der Beleg dafür, dass eine Gruppe
+    breit ist.
+    """
+    return len({row[3] for row in _berufe() if row[1] == group})
+
+
+def _german_title(text: str) -> str:
+    """Englische Titelwörter auf Deutsch; alle anderen Wörter bleiben stehen.
+
+    «network administrator» wird zu «netzwerkadministrator». Übersetzt wird
+    nur, was in der Tabelle steht: Ein unbekanntes englisches Wort bleibt
+    stehen, statt geraten zu werden.
+    """
+    value = text
+    for english, german in _ENGLISH_WORDS:
+        value = re.sub(
+            rf"(?<![a-z]){re.escape(english)}(?![a-z])", german, value
+        )
+    return value
+
+
+def _list_lookup(haystack: str) -> tuple[str, str, str, int] | None:
+    """Der längste Name der Berufsliste im Text; ``None`` ohne Treffer."""
+    for row in _berufe():
+        if row[2] in haystack and _is_own_word(haystack, row[2]):
+            return row
+    return None
+
+
+# Geschlechtsangaben am Ende des Titels: «Informatiker (m/w/d)»,
+# «Informatiker:in», «Informatiker/in». Sie sagen nichts über den Beruf.
+_GENDER_MARK = re.compile(
+    r"(?:\s(?:m\s+w\s+d|w\s+m\s+d|m\s+w\s+f|m\s+w|w\s+m|divers|in|innen))$"
+)
+
+
+def _title_key(text: str) -> str:
+    """Der ganze Titel als Name: klein, ohne Satzzeichen, ohne (m/w/d)."""
+    value = _beruf_key(text)
+    while True:
+        shorter = _GENDER_MARK.sub("", value)
+        if shorter == value:
+            return value
+        value = shorter
+
+
+@functools.lru_cache(maxsize=4096)
+def _beruf_exact(text: str) -> tuple[str, str, str, int] | None:
+    """Nur ein genauer Treffer: Der ganze Titel ist ein Name der Liste.
+
+    «Informatiker» trifft genau, «Informatiker Systemtechnik» nicht. Ein
+    genauer Name ist der stärkere Beleg als ein einzelnes Stichwort.
+    """
+    haystack = _title_key(text)
+    if not haystack:
+        return None
+    for row in _berufe():
+        if row[2] == haystack:
+            return row
+    return None
+
+
+@functools.lru_cache(maxsize=4096)
+def _beruf_match(text: str) -> tuple[str, str, str, int] | None:
+    """Der längste Name der Berufsliste im Text; ``None`` ohne Treffer.
+
+    «ICT Supporter» trifft «ICT Supporter» und nicht «Supporter»: Der längste
+    Name ist der genaueste. Der Name muss als eigenes Wort dastehen, sonst
+    träfe «Bauer» in «Ackerbauer».
+
+    Zuerst sucht die Liste den Titel, wie er dasteht. Erst wenn sie nichts
+    findet, übersetzt sie die englischen Wörter nach der festen Tabelle und
+    sucht noch einmal. So gilt «Accountant» (SGB 33203066) und nicht erst
+    «Buchhalter».
+    """
+    haystack = _beruf_key(text)
+    if not haystack:
+        return None
+    # Zuerst der Titel, wie er dasteht.
+    match = _list_lookup(haystack)
+    if match is not None:
+        return match
+    # Erst danach die deutsche Übersetzung.
+    german = _german_title(haystack)
+    if german == haystack:
+        return None
+    return _list_lookup(german)
+
+
 def _lead_group(haystack: str, stage: str) -> str:
     """Gruppe aus der Tabelle für Leitung nach Fachbereich; leer, wenn keine
     Zeile dieser Stufe passt."""
@@ -851,8 +1073,13 @@ def _lead_group(haystack: str, stage: str) -> str:
     return ""
 
 
-def _group_from_text(haystack: str) -> str:
-    """Berufsgruppe aus einem Text; leer, wenn kein Stichwort passt."""
+def _group_from_text(haystack: str, use_list: bool = True) -> str:
+    """Berufsgruppe aus einem Text; leer, wenn nichts passt.
+
+    ``use_list`` schaltet die Berufsliste des SGB ein oder aus. Im Titel
+    entscheidet sie mit, in der Beschreibung nicht: Dort steht fast immer
+    irgendein Berufsname, und ein solcher Treffer wäre geraten.
+    """
     # «Leiterplatte» enthält «leiter», führt aber niemanden: Wer Leiterplatten
     # bestückt oder lötet, arbeitet in der Fertigung. Ohne diese Regel galt
     # «Produktionsmitarbeiter – Bestückung und Löten von Leiterplatten» als
@@ -963,9 +1190,28 @@ def _group_from_text(haystack: str) -> str:
         return "5"
     if any(word in haystack for word in _ASSIST_WORDS):
         return "4"
+    keyword = ""
     for group, words in _GROUPS:
         if any(word in haystack for word in words):
-            return group
+            keyword = group
+            break
+    # Ein genauer Titeltreffer der Berufsliste verfeinert ein grobes
+    # Stichwort: Nennt die Liste eine Untergruppe aus T17 und das Stichwort
+    # nur eine Hauptgruppe, gilt die Untergruppe. Eine Untergruppe, die schon
+    # dasteht, bleibt aber stehen - dort ist die Zuordnung geprüft
+    # (Hauswart bleibt Reinigung, Sachbearbeiter bleibt kaufmännisch).
+    exact = _beruf_exact(haystack)
+    if exact and len(exact[1]) == 2 and (not keyword or len(keyword) == 1):
+        return exact[1]
+    if keyword:
+        return keyword
+    # Kein Stichwort trifft: Die Berufsliste des SGB entscheidet. Sie nennt
+    # für den Beruf eine Zeile mit Code, also einen Beleg. Ohne Treffer bleibt
+    # es leer - eine Auffanggruppe wäre geschätzt.
+    if use_list:
+        match = _beruf_match(haystack)
+        if match:
+            return match[1]
     return ""
 
 
@@ -1025,21 +1271,106 @@ def occupational_group(*texts: str) -> str:
     Sätze mit einer Kontaktperson. Sonst hinge der Lohn an der Person, an die
     die Bewerbung geht.
 
+    Passt kein Stichwort, entscheidet die Berufsliste des SGB: Sie ordnet rund
+    7 600 Berufen eine Gruppe zu und nennt zu jedem einen Stammcode
+    (``data/berufe.csv``). Der längste Name im Titel gilt, als ganzes Wort.
+
     Passt nichts, bleibt das Ergebnis leer. Dann gibt es keinen Betrag: Eine
     Auffanggruppe wäre geschätzt, und ein geschätzter Betrag gehört nicht in
     den Brief.
+
+    Die Gruppe und ihr Beleg entstehen an einer Stelle: ``group_proof``. So
+    können sie nicht auseinanderlaufen.
+    """
+    return group_proof(*texts)["group"]
+
+
+def _keyword_detail(text: str) -> str:
+    """Das Stichwort, das die Gruppe bestimmt hat – für den Beleg."""
+    lists = _LEAD_RULES_WORDS + _CURATED_WORDS + _GROUPS_WORDS
+    for words in lists:
+        for word in words:
+            # Nur ganze Wörter: «it» steckt sonst in «Cateringleiter».
+            if len(word) >= 3 and _is_own_word(text, word):
+                return f"Stichwort «{word}»"
+    # Im zusammengesetzten Titel: «catering» steckt in «Cateringleiter».
+    for words in lists:
+        for word in words:
+            if len(word) >= 4 and word in text:
+                return f"Stichwort «{word}»"
+    return "Stichwortliste der App"
+
+
+# Alle Wortlisten der Regeln, für den Beleg eines Stichworts.
+_LEAD_RULES_WORDS: tuple[tuple[str, ...], ...] = tuple(
+    words for _group, words, _areas, _leads, _stage in _LEAD_RULES
+) + tuple(areas for _group, _words, areas, _leads, _stage in _LEAD_RULES)
+_CURATED_WORDS: tuple[tuple[str, ...], ...] = (
+    _PLANT_WORDS,
+    _KIOSK_WORDS,
+    _GASTRONOMY_ADVISOR_WORDS,
+    _SERVICE_FIELD_WORDS,
+    _SERVICE_STAFF_WORDS,
+    _SERVICE_HELPER_WORDS,
+    _SERVICE_BAR_WORDS,
+    _TEAM_LEAD_WORDS,
+    _CHILD_CARE_WORDS,
+    _NURSING_LEAD_WORDS,
+    _HOME_LEAD_WORDS,
+    _SCHOOL_LEAD_WORDS,
+    _SPITEX_WORDS,
+    _SITE_WORDS,
+    _LEADER_WORDS,
+    _CARE_WORDS,
+    _ASSIST_WORDS,
+)
+_GROUPS_WORDS: tuple[tuple[str, ...], ...] = tuple(
+    words for _group, words in _GROUPS
+)
+
+
+def group_proof(*texts: str) -> dict[str, str]:
+    """Berufsgruppe und ihr Beleg – die einzige Stelle, die beides bestimmt.
+
+    Liefert die Gruppe, ihre Beschriftung, die Quelle und die Zeile, die sie
+    nennt. ``source`` ist «Berufsliste» mit ««Name» (SGB Stammcode)» oder
+    «Stichwort» mit dem Wort, das getroffen hat. So ist sichtbar, warum ein
+    Titel in dieser Gruppe liegt. Ohne belegte Gruppe bleibt alles leer.
+    ``occupational_group`` gibt nur die Gruppe davon weiter.
     """
     values = [str(item or "") for item in texts]
-    if not values:
-        return ""
-    found = _group_from_text(values[0].casefold())
-    if found:
-        return found
-    for value in values[1:]:
-        found = _group_from_text(_role_text(value).casefold())
-        if found:
-            return found
-    return ""
+    group = ""
+    text = values[0].casefold() if values else ""
+    in_title = True
+    if values:
+        group = _group_from_text(text)
+    if not group:
+        # Die Beschreibung zählt nur als Ersatz, und ohne Berufsliste: In
+        # einer langen Anzeige steht fast immer irgendein Berufsname.
+        in_title = False
+        for value in values[1:]:
+            text = _role_text(value).casefold()
+            group = _group_from_text(text, use_list=False)
+            if group:
+                break
+    if not group:
+        return {"group": "", "label": "", "source": "", "detail": ""}
+    label = _GROUP_LABEL.get(group, group)
+    # Nur ein Name im Titel ist ein Beleg der Liste.
+    match = _beruf_match(text) if in_title else None
+    if match and match[1] == group:
+        return {
+            "group": group,
+            "label": label,
+            "source": "Berufsliste",
+            "detail": f"«{match[0]}» (SGB {match[3]})",
+        }
+    return {
+        "group": group,
+        "label": label,
+        "source": "Stichwort",
+        "detail": _keyword_detail(text),
+    }
 
 
 def education_level(value: str | None) -> str:
@@ -1331,29 +1662,39 @@ def _median_and_cap(
     age: int | None,
     education: str = "",
     canton: str = "",
-) -> tuple[int, bool]:
-    """Median der Stelle und ob eine höhere Ausbildung gedeckelt wurde.
+) -> tuple[int, str]:
+    """Median der Stelle und was die Ausbildung mit ihm macht.
 
-    Die Stelle gibt die Höhe vor: Eine Reinigungskraft verdient nicht mehr,
-    nur weil sie einen Abschluss hat. Darum deckelt der Median der
-    Berufsgruppe eine höhere Ausbildung. Eine tiefere Ausbildung senkt den
-    Betrag nicht, denn die Mediane der Berufsgruppe enthalten alle
-    Ausbildungsstufen. ``True`` heisst: Die Ausbildung liegt über der Stelle.
+    Der Betrag ist der tiefere von zwei belegten Medianen: Berufsgruppe und
+    Ausbildungsniveau. Eine höhere Ausbildung hebt ihn nicht über die Stelle -
+    eine Reinigungskraft verdient nicht mehr, nur weil sie einen Abschluss
+    hat. Eine tiefere Ausbildung senkt ihn: Die Berufsgruppe fasst Berufe mit
+    sehr verschiedenen Abschlüssen zusammen, darum liegt ihr Median über dem
+    Median der Ausbildung.
+
+    Der zweite Wert nennt den Grund: «capped» heisst, die Ausbildung liegt
+    über der Stelle; «lowered» heisst, der Median der Ausbildung liegt tiefer;
+    leer heisst, es gilt der Median der Berufsgruppe.
     """
     region = region_of(canton)
     index = _gender_index(profile)
     base = _group_value(profile, group, region)
-    capped = False
+    effect = ""
     if education in EDUCATION_MEDIAN:
         women, men = EDUCATION_MEDIAN[education]
         if region:
             # Eigene Medianlöhne je Region und Ausbildungsniveau.
             women, men = REGION_MEDIAN[region].get(education, (women, men))
         wanted = _pick(women, men, index)
-        # Nur ein Deckel: Eine höhere Ausbildung hebt den Betrag nicht über
-        # die Stelle. Eine tiefere senkt ihn nicht.
-        if wanted > base:
-            capped = True
+        if wanted < base and group not in _LEADERSHIP_GROUPS:
+            # Die Ausbildung liegt tiefer als die Stelle: Sie gilt. Bei einer
+            # Führungskraft zählt aber die Stelle, nicht der Abschluss: Ein
+            # Geschäftsführer verdient nicht weniger, nur weil er keinen hat.
+            base = wanted
+            effect = "lowered"
+        elif wanted > base:
+            # Die Ausbildung liegt höher: Die Stelle deckelt sie.
+            effect = "capped"
     band = age_band(age)
     if band:
         band_women, band_men = AGE_MEDIAN[band]
@@ -1369,7 +1710,7 @@ def _median_and_cap(
         # doppelt – die Mediane enthalten bereits alle Altersgruppen.
         if factor < 1:
             base *= factor
-    return int(round(base)), capped
+    return int(round(base)), effect
 
 
 def _median_monthly(
@@ -1379,10 +1720,7 @@ def _median_monthly(
     education: str = "",
     canton: str = "",
 ) -> int:
-    """Median der Stelle: Berufsgruppe, Grossregion und Altersband.
-
-    Eine höhere Ausbildung deckelt den Wert, senkt ihn aber nie.
-    """
+    """Median der Stelle: Berufsgruppe oder Ausbildung, Region, Altersband."""
     return _median_and_cap(profile, group, age, education, canton)[0]
 
 
@@ -1486,13 +1824,15 @@ def salary_offer(
     # Lehrstelle, Praktikum oder Aushilfe: Das BFS erhebt dafür keinen
     # Medianlohn. Ein Betrag wäre erfunden, darum steht keiner.
     trainee = is_trainee(title)
-    group = occupational_group(title, description)
+    # Gruppe und Beleg kommen aus derselben Prüfung.
+    proof = group_proof(title, description)
+    group = proof["group"]
     # Keine belegte Berufsgruppe: Dann gibt es keinen Median und keinen Betrag.
     unknown = not group and not trainee
     age = age_on(profile.get("geburtsdatum"), today)
     step = rounding_step(profile)
-    median, capped = (
-        (0, False)
+    median, effect = (
+        (0, "")
         if trainee or unknown
         else _median_and_cap(profile, group, age, level, canton)
     )
@@ -1507,20 +1847,30 @@ def salary_offer(
         basis = TRAINEE_HINT
     elif unknown:
         basis = NO_GROUP_HINT
-    elif capped:
+    elif effect == "capped":
         # Die Stelle liegt unter der Ausbildung: Es gilt ihr Median.
         basis = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)} – die Stelle "
             f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)}"
         )
+    elif effect == "lowered":
+        # Die Ausbildung liegt tiefer als die Stelle: Es gilt ihr Median.
+        basis = (
+            f"Median nach Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+            f" – tiefer als die Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+        )
     else:
         basis = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
+    # Der Beleg nennt die Zeile der Berufsliste oder das Stichwort.
+    if group and not trainee and proof["detail"]:
+        basis += f" – Beleg {proof['detail']}"
     if region:
         basis += f", Region {REGION_LABEL[region]}"
     return {
         "level": level,
         "level_label": _EDUCATION_LABEL.get(level, level),
-        "capped": capped,
+        "capped": effect == "capped",
+        "lowered": effect == "lowered",
         "trainee": trainee,
         "unknown": unknown,
         "group": group,
@@ -1535,6 +1885,8 @@ def salary_offer(
         "step": step,
         "region": region,
         "basis": basis,
+        "group_source": proof["source"],
+        "group_proof": proof["detail"],
         "data_year": DATA_YEAR,
         # Pensum der Anzeige: der Betrag gilt für 100 %.
         "pensum_low": low,
@@ -1700,6 +2052,58 @@ def salary_sentence(
     )
 
 
+def salary_statement(
+    title: str = "",
+    description: str = "",
+    *,
+    asks: bool | None = None,
+    letter: str = "",
+    sentence: str = "",
+) -> str:
+    """Eine Zeile für die Vorschau: steht die Lohnvorstellung im Brief?
+
+    Die Zeile folgt dem fertigen Brief, nicht nur der Anzeige: Sie prüft, ob
+    der berechnete Satz wirklich im Brief steht. Die Anzeige muss danach
+    fragen; sonst fehlt der Satz. Auch dann nennt die Zeile den Grund.
+    """
+    if asks is None:
+        asks = asks_for_salary(description)
+    # Der Satz steht nur dann im Brief, wenn er wirklich darin steht.
+    if sentence and sentence in str(letter or ""):
+        return "Die Anzeige fragt nach dem Lohn. Die Lohnvorstellung steht im Brief."
+    # Der Brief nennt schon einen Lohn, etwa aus der KI. Dann bleibt er so.
+    if mentions_salary(letter):
+        if asks:
+            return (
+                "Der Brief nennt bereits eine Lohnvorstellung. Der berechnete "
+                "Satz wurde darum nicht eingefügt."
+            )
+        return (
+            "Der Brief nennt eine Lohnvorstellung, obwohl die Anzeige nicht "
+            "danach fragt. Sie kommt nicht aus dem Median."
+        )
+    if not asks:
+        return (
+            "Die Anzeige fragt nicht nach dem Lohn. Darum steht keine "
+            "Lohnvorstellung im Brief."
+        )
+    if is_trainee(title):
+        return (
+            "Die Anzeige fragt nach dem Lohn. Für eine Lehrstelle, ein "
+            "Praktikum oder eine Aushilfe gibt es keinen Median. Darum steht "
+            "kein Betrag im Brief."
+        )
+    if not occupational_group(title, description):
+        return (
+            "Die Anzeige fragt nach dem Lohn. Der Titel passt zu keiner "
+            "Berufsgruppe. Darum steht kein Betrag im Brief."
+        )
+    return (
+        "Die Anzeige fragt nach dem Lohn. Der Lohnsatz steht nicht im Brief: "
+        "Prüfen Sie die Grussformel der Briefvorlage."
+    )
+
+
 def salary_basis(
     profile: dict[str, Any],
     title: str = "",
@@ -1730,12 +2134,17 @@ def salary_basis(
         return NO_GROUP_HINT
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
-    median, capped = _median_and_cap(profile, group, age, level, canton)
+    median, effect = _median_and_cap(profile, group, age, level, canton)
     index = _gender_index(profile)
-    if capped:
+    if effect == "capped":
         source = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)} (die Stelle "
             f"liegt tiefer als {_EDUCATION_LABEL.get(level, level)})"
+        )
+    elif effect == "lowered":
+        source = (
+            f"Median nach Ausbildung {_EDUCATION_LABEL.get(level, level)} "
+            f"(tiefer als die Berufsgruppe {_GROUP_LABEL.get(group, group)})"
         )
     else:
         source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
@@ -1767,6 +2176,13 @@ def salary_basis(
             f" Pensum der Stelle {pensum_label(pensum)}: "
             f"CHF {format_chf(int(round(monthly * high / 100)))} im Monat."
         )
+    # Der Gruppenmedian ist nie der Lohn eines einzelnen Berufs. Das steht
+    # auch in der Vorschau des Entwurfs, nicht nur im Lohnfenster.
+    if effect != "lowered":
+        text += (
+            " Der Betrag ist der Median der Berufsgruppe "
+            f"«{_GROUP_LABEL.get(group, group)}», nicht der Lohn Ihres Berufs."
+        )
     return text
 
 
@@ -1796,17 +2212,22 @@ def salary_calculation(
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
-    median_value, capped = _median_and_cap(
+    median_value, effect = _median_and_cap(
         profile,
         group,
         age_on(profile.get("geburtsdatum"), today),
         level,
         canton,
     )
-    if capped:
+    if effect == "capped":
         source = (
             f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
             f" (tiefer als {_EDUCATION_LABEL.get(level, level)})"
+        )
+    elif effect == "lowered":
+        source = (
+            f"Median nach Ausbildung {_EDUCATION_LABEL.get(level, level)}"
+            f" (tiefer als die Berufsgruppe {_GROUP_LABEL.get(group, group)})"
         )
     else:
         source = f"Berufsgruppe {_GROUP_LABEL.get(group, group)}"
@@ -1869,12 +2290,14 @@ def salary_sources(
         ]
     level = education_level(profile.get("ausbildung"))
     education_text = str(profile.get("ausbildung") or "").strip()
-    group = occupational_group(title, description)
+    # Gruppe und Beleg kommen aus derselben Prüfung.
+    proof = group_proof(title, description)
+    group = proof["group"]
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
     index = _gender_index(profile)
-    _median, capped = (
-        (0, False)
+    _median, effect = (
+        (0, "")
         if not group
         else _median_and_cap(profile, group, age, level, canton)
     )
@@ -1887,7 +2310,7 @@ def salary_sources(
             "Profil: Ausbildung",
             (
                 f"«{education_text}» → {_EDUCATION_LABEL.get(level, level)} "
-                "(hebt den Betrag nicht über die Stelle)"
+                "(deckelt die Stelle oder senkt den Betrag)"
                 if level
                 else "keine Angabe – es zählt die Berufsgruppe der Stelle"
             ),
@@ -1928,8 +2351,17 @@ def salary_sources(
                 f"{_GROUP_LABEL.get(group, group)}"
                 + (
                     " – deckelt den Median, weil die Stelle tiefer liegt"
-                    if capped
-                    else " – zählt für den Median"
+                    if effect == "capped"
+                    else (
+                        " – der Median nach Ausbildung liegt tiefer"
+                        if effect == "lowered"
+                        else " – zählt für den Median"
+                    )
+                )
+                + (
+                    f" – Beleg {proof['detail']}"
+                    if proof["detail"]
+                    else ""
                 )
                 if group
                 else "nicht belegt – der Titel nennt keine bekannte Gruppe, "
@@ -1986,9 +2418,10 @@ def salary_options(
 ) -> list[dict[str, Any]]:
     """Was Sie fordern können: ein Betrag aus dem Median der Stelle.
 
-    Die Ausbildung im Profil deckelt den Betrag, wenn die Stelle tiefer liegt.
-    Sie hebt ihn nie über die Stelle und senkt ihn nie: Der Median der
-    Berufsgruppe enthält alle Ausbildungsstufen. Darum gibt es eine Karte.
+    Der Betrag ist der tiefere von zwei belegten Medianen: Berufsgruppe und
+    Ausbildungsniveau. Eine höhere Ausbildung hebt ihn nie über die Stelle.
+    Bei Führungskräften zählt die Stelle, nicht der Abschluss. Darum gibt es
+    eine Karte.
     """
     own = education_level(profile.get("ausbildung"))
     education_text = str(profile.get("ausbildung") or "").strip()
@@ -2004,6 +2437,9 @@ def salary_options(
                 "amount": "–",
                 "rows": [("Grund", hint)],
                 "capped": False,
+                "lowered": False,
+                "group": "",
+                "group_label": "",
             }
         ]
     return [
@@ -2019,8 +2455,65 @@ def salary_options(
             "amount": f"CHF {format_chf(int(offer['rounded']))}",
             "rows": _offer_rows(offer),
             "capped": bool(offer.get("capped")),
+            "lowered": bool(offer.get("lowered")),
+            "group": str(offer.get("group") or ""),
+            "group_label": str(offer.get("group_label") or ""),
         }
     ]
+
+
+def salary_note(options: list[dict[str, Any]], pensum: str = "") -> str:
+    """Der Hinweis unter den Lohnkarten: Grundlage und die zwei Sonderfälle.
+
+    Nennt die Grundlage, den Fall «die Stelle deckelt die Ausbildung» und den
+    Fall «der Median der Ausbildung senkt den Betrag». Dazu das Pensum der
+    Anzeige. Beides steht nur da, wenn es für eine Karte gilt.
+    """
+    note = (
+        f"Grundlage sind die Medianlöhne des BFS ({DATA_LABEL}). Der Betrag "
+        "ist der tiefere von zwei Medianen: Berufsgruppe der Stelle und "
+        "Ausbildungsniveau. Eine höhere Ausbildung hebt den Betrag nicht "
+        "über die Stelle. Zahlen aus dem Inserat bestimmen den Betrag nicht: "
+        "Sie sind oft eine PLZ. Steht ein Lohn darin, zeigt das Fenster ihn "
+        "nur zum Vergleich."
+    )
+    if any(option.get("capped") for option in options):
+        note += (
+            " Die Stelle liegt unter dem Niveau Ihrer Ausbildung: Sie können "
+            "nicht mehr fordern, als die Stelle hergibt. Darum gilt der Median "
+            "der Berufsgruppe der Stelle."
+        )
+    if any(option.get("lowered") for option in options):
+        note += (
+            " Der Median Ihrer Ausbildung liegt tiefer als der Median der "
+            "Berufsgruppe: Darum gilt der Median der Ausbildung. Er gilt für "
+            "alle Berufe mit diesem Abschluss, nicht nur für Ihren."
+        )
+    # Jede Gruppe fasst viele Berufe zusammen: Der Median der Gruppe ist nie
+    # der Lohn eines einzelnen Berufs. Darum steht der Satz immer, wenn der
+    # Gruppenmedian gilt.
+    broad = next(
+        (
+            option
+            for option in options
+            if option.get("group") and not option.get("lowered")
+        ),
+        None,
+    )
+    if broad is not None:
+        note += (
+            f" Der Betrag ist der Median der Berufsgruppe "
+            f"«{broad.get('group_label')}», nicht der Lohn Ihres Berufs. Die "
+            f"Berufsliste führt {format_chf(_beruf_count(str(broad['group'])))} "
+            "Berufe in dieser Gruppe; einzelne davon liegen tiefer oder höher."
+        )
+    if pensum_range(pensum)[1] < 100:
+        note += (
+            f" Die Anzeige schreibt ein Pensum von {pensum_label(pensum)} aus. "
+            "Der Betrag gilt für 100 %; die eigene Zeile nennt den Lohn bei "
+            "diesem Pensum."
+        )
+    return note
 
 
 def salary_details(
@@ -2236,6 +2729,20 @@ def salary_comparison(
 def mentions_salary(text: str | None) -> bool:
     """Nennt der Text schon eine Lohnvorstellung oder einen Betrag?"""
     return bool(_SALARY_IN_LETTER.search(str(text or "")))
+
+
+def remove_salary_line(letter: str, sentence: str) -> str:
+    """Den Lohnsatz wieder aus dem Brief nehmen, samt der leeren Zeile.
+
+    Der Haken in der Vorschau schaltet damit ab. Andere Absätze bleiben, wie
+    sie sind.
+    """
+    text = str(letter or "")
+    if not sentence or sentence not in text:
+        return text
+    text = text.replace(sentence, "")
+    # Die Lücke des Satzes wieder schliessen.
+    return re.sub(r"\n{3,}", "\n\n", text)
 
 
 def add_salary_line(letter: str, sentence: str) -> str:

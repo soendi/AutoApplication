@@ -1,4 +1,4 @@
-# AutoApplication 1.2.45
+# AutoApplication 1.2.46
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -275,7 +275,30 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Barkeeper), Verkaufskräfte (Kioskleiter, Kioskverkäufer),
   Betreuungsberufe (Fachfrau und Fachmann Betreuung, FaBe)
   und Reinigung (Reinigungskraft, Hauswart). Die
-  Hauptgruppe allein läge dort zu hoch oder zu tief. Passt der Titel zu
+  Hauptgruppe allein läge dort zu hoch oder zu tief.
+  **Die Berufsliste des SGB als Nachschlagewerk:** Passt kein Stichwort, sucht
+  die App den Beruf im Stellentitel in der Berufsliste des SGB. In der
+  Beschreibung entscheidet die Liste nicht: Dort steht fast immer irgendein
+  Berufsname. Die Liste ordnet rund 7 600
+  Berufen eine Berufsgruppe der CH-ISCO-19 zu, jeder mit einem Stammcode
+  (`src/autoapplication/data/berufe.csv`, Quelle SGB «Alle Berufe Lohnrechner»,
+  Stand 22.05.2023, Grundlage CH-ISCO-19 des BFS, OPEN-BY; neu erzeugen mit
+  `python packaging/make_berufe.py --source <xlsx>`). Der längste gefundene
+  Name gilt und muss als ganzes Wort dastehen: «ICT Supporter» bekommt die
+  Gruppe 3 über «ICT Supporter» (SGB 51101007), den vorher kein Stichwort
+  traf. **Ein genauer Titeltreffer verfeinert ein grobes Stichwort:** Nennt
+  die Liste eine Untergruppe aus T17 und das Stichwort nur eine Hauptgruppe,
+  gilt die Untergruppe («Verkäufer» → 52, «Techniker» → 31). Eine
+  Untergruppe, die schon dasteht, bleibt stehen: «Hauswart» bleibt Reinigung
+  (91), «Sachbearbeiter» bleibt kaufmännisch (33). **Englische Titelwörter übersetzt vorher eine feste Tabelle:**
+  «Mechanical Engineer» wird zu «… Ingenieur», «Network Administrator» zu
+  «Netzwerkadministrator». Die Tabelle nennt nur Wörter; einen Beruf rät sie
+  nicht, und ein unbekanntes Wort bleibt stehen. **Jede Zuordnung nennt ihren
+  Beleg:** «Beleg «ICT Supporter» (SGB
+  51101007)» bei einem Namen der Liste, «Beleg Stichwort «reinigung»» bei
+  einem Stichwort. Der Beleg steht in der Spalte «Lohn» des Lohnfensters, in
+  der Zeile «Grundlage» der Lohnkarten und in der Zeile «Berufsgruppe der
+  Stelle». Passt der Titel zu
   keiner Gruppe, zeigt die App keinen Betrag: Ein Median ohne belegte Gruppe
   wäre geschätzt. Die Spalte «Lohn» zeigt dann «–», die Lohnvorstellung nennt
   den Grund statt einer Zahl. Der Median der
@@ -288,11 +311,31 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   (über 64) liegen tiefer. Für mittlere Jahrgänge gibt es keinen Zuschlag –
   sonst zählte das Alter doppelt, weil die Mediane schon alle Altersgruppen
   enthalten.
-  **Die Stelle deckelt den Betrag, senkt ihn aber nie.** Eine höhere Ausbildung
-  hebt den Betrag nicht über den Median der Berufsgruppe: Eine Reinigungskraft
-  kann nicht den Lohn einer Universität fordern, auch wenn sie einen Abschluss
-  hat. Eine tiefere Ausbildung senkt ihn nicht, denn der Median der
-  Berufsgruppe enthält alle Ausbildungsstufen. Darum gibt es einen Betrag, nicht
+  **Das Lohnfenster sagt, wie breit die Grundlage ist.** Der Median gilt für
+  eine ganze Berufsgruppe. Das Fenster nennt sie und die Zahl der Berufe, die
+  die Berufsliste in ihr führt («Die Berufsliste führt 404 Berufe in dieser
+  Gruppe; einzelne davon liegen tiefer oder höher»). Die Vorschau des
+  Entwurfs endet mit demselben Hinweis: «Der Betrag ist der Median der
+  Berufsgruppe «…», nicht der Lohn Ihres Berufs.» So liest niemand die Zahl
+  als Lohn seines Berufs. Eine eigene Zeile sagt, ob der Lohnsatz im Brief
+  steht. Sie prüft den fertigen Brief, nicht nur die Anzeige: «Die Anzeige
+  fragt nach dem Lohn. Die Lohnvorstellung steht im Brief.» oder «Die Anzeige
+  fragt nicht nach dem Lohn. Darum steht keine Lohnvorstellung im Brief.»
+  Steht schon ein Lohn im Brief, sagt die Zeile das ebenfalls. Ohne Frage
+  steht der Satz nie im Brief. Ein Haken «Lohnvorstellung im Anschreiben
+  erwähnen» schaltet den Satz je Fall ein und aus. Er ist angehakt, wenn der
+  Satz im Brief steht, und nur bedienbar, wenn ein Satz bereitsteht. Haken
+  und Zeile folgen dem Brieftext: Löschen oder Einfügen von Hand ändert sie
+  mit.
+  **Der tiefere von zwei Medianen gilt: Berufsgruppe und Ausbildung.** Eine
+  höhere Ausbildung hebt den Betrag nicht über den Median der Berufsgruppe:
+  Eine Reinigungskraft kann nicht den Lohn einer Universität fordern, auch
+  wenn sie einen Abschluss hat. Eine tiefere Ausbildung senkt ihn: Die
+  Berufsgruppe fasst Berufe mit sehr verschiedenen Abschlüssen zusammen, darum
+  liegt ihr Median über dem Median der Ausbildung. Ein «Speditionskaufmann»
+  mit EFZ bekommt so 90'000 statt 120'000 Franken. Bei Führungskräften zählt
+  die Stelle, nicht der Abschluss: Ein Geschäftsführer ohne Abschluss verliert
+  nichts. Darum gibt es einen Betrag, nicht
   zwei. Das
   Niveau kommt aus dem Feld **Ausbildung** unter **Persönliches**, das Alter aus
   **Geburtsdatum**. Der Kanton kommt aus der **Adresse der Stelle**: aus dem
@@ -374,7 +417,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.45-Setup.exe` von der
+`AutoApplication-1.2.46-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -908,6 +951,7 @@ src/autoapplication/
   app.py              Start, Selbsttest, Tageslauf ohne Fenster
   core/               Konfiguration, Ablage, ostjob.ch, JobScout24, Handelsregister (LINDAS/Zefix), KI, Vorlagen, Outlook, Gmail (IMAP), Ablauf, Updater
   data/templates.json Standardvorlagen
+  data/berufe.csv     Berufsliste des SGB: Beruf und Berufsgruppe (CH-ISCO-19)
   data/ocr-test.png  Testbild für die Diagnose der Texterkennung
   ui/                 Oberfläche (PySide6)
 packaging/            PyInstaller-Spec, Inno-Setup, Build-Skript, Symbol
