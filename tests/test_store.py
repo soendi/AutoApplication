@@ -61,6 +61,34 @@ def test_contact_email_is_cleaned_before_it_is_stored(tmp_path) -> None:
     assert again.get_job(fresh.id)["contact_email"] == "daniel.kung@hilti.com"
 
 
+def test_old_salary_verdict_against_a_clear_request_is_corrected(tmp_path) -> None:
+    # Eine alte Zeile trägt noch «nein», obwohl das Inserat klar fragt.
+    # Beim Öffnen der Ablage wird der Befund berichtigt.
+    path = tmp_path / "daten.db"
+    store = Store(path)
+    asked = _job("1")
+    store.upsert_job(asked, now=now_iso())
+    store.update_job(
+        asked.id,
+        description=(
+            "Bitte Referenz «Mitarbeiter/in Einkauf» im Betreff und deine "
+            "Gehaltsvorstellung angeben."
+        ),
+        salary_ask="nein",
+    )
+    plain = _job("2")
+    store.upsert_job(plain, now=now_iso())
+    store.update_job(
+        plain.id, description="Wir bieten einen fairen Lohn.", salary_ask="nein"
+    )
+
+    again = Store(path)
+
+    assert again.get_job(asked.id)["salary_ask"] == "ja"
+    # Eine blosse Nennung lässt «nein» stehen.
+    assert again.get_job(plain.id)["salary_ask"] == "nein"
+
+
 def test_deleted_application_takes_its_replies_with_it(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     job = _job()

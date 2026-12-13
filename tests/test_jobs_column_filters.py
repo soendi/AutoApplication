@@ -709,7 +709,18 @@ def test_the_salary_column_follows_the_sentence_in_the_ad(app, tmp_path) -> None
     # Der KI-Befund entscheidet, wenn er da ist.
     assert _salary_asked({"description": "Disposition.", "salary_ask": "ja"})
     assert not _salary_asked(
+        {"description": "Das Gehalt nennen wir im Gespräch.", "salary_ask": "nein"}
+    )
+    # Ein falscher Befund versteckt ein klares Verlangen nicht.
+    assert _salary_asked(
         {"description": "Bitte mit Gehaltsvorstellung.", "salary_ask": "nein"}
+    )
+    assert _salary_asked(
+        {
+            "description": "Bitte Referenz «Mitarbeiter/in Einkauf» im Betreff "
+            "und deine Gehaltsvorstellung angeben.",
+            "salary_ask": "nein",
+        }
     )
     # Die Wortprüfung entscheidet.
     assert _salary_asked({"description": "Bitte mit Gehaltsvorstellung."})

@@ -1,3 +1,26 @@
+## AutoApplication 1.2.48
+
+### Behoben
+
+- **Das «G» fehlte trotz klarer Lohnfrage.** Stand einmal «nein» als
+  KI-Befund in der Zeile, blieb das «G» weg – auch bei «Bitte die
+  Gehaltsvorstellung angeben». Ein klares Verlangen im Inserat gilt jetzt
+  immer; es braucht ein Wort wie «Gehaltsvorstellung» und eine Aufforderung
+  («bitte», «angeben», «erwarten») im selben Satz. Eine blosse Nennung wie
+  «Gehaltsvorstellung: CHF 90'000» zählt nicht, dort entscheidet weiter die
+  KI.
+- **Alte «nein»-Zeilen werden beim Start berichtigt.** Steht ein klares
+  Verlangen im Inserat, setzt die App den Befund auf «ja». So geben
+  Stellenliste, Brief und Vorschau dieselbe Antwort. Auch ein neuer Befund
+  wird gleich richtig gespeichert.
+- **Die KI liest beim Abruf das ganze Inserat.** Sie sah bisher nur
+  Beschreibung und Titel. Jetzt liest sie auch Stichworte und Rohdatensatz,
+  damit sie ein Verlangen nicht übersieht.
+- **Der Haken setzt den Lohnsatz auch ohne Frage im Inserat ein.** Der Satz
+  liegt jetzt immer bereit, wenn ein belegter Median vorliegt. Wer den Haken
+  setzt, sieht «Meine Lohnvorstellung liegt bei CHF …» sofort im Brief rechts.
+  Fehlt der Lohnwert, bleibt der Entwurf weiterhin gesperrt.
+
 ## AutoApplication 1.2.47
 
 ### Neu

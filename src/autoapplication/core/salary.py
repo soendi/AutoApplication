@@ -312,6 +312,42 @@ _ASK = re.compile(
     r"\b(?:gehalt|lohn|sal(?:ä|ae)r)\w*\b",
     re.IGNORECASE,
 )
+# Ein ausdrückliches Verlangen: ein Vorstellungs-Wort wie
+# «Gehaltsvorstellung» und daneben eine Aufforderung («bitte», «angeben»,
+# «erwarten»). Das gibt das «G» auch dann, wenn der gespeicherte KI-Befund
+# «nein» sagt: Der Befund kann falsch sein, etwa wenn die KI das Inserat
+# unvollständig gelesen hat. Eine blosse Nennung («Gehaltsvorstellung:
+# CHF 90'000», «Ihre Gehaltsvorstellung besprechen wir im Gespräch») zählt
+# nicht.
+_REQUEST_WORD = re.compile(
+    r"\b(?:gehalts?|lohns?|sal(?:ä|ae)rs?|salairs?)[\s\-]*"
+    r"(?:vorstellung|angabe|wunsch|wuensch|wünsch|erwartung)\w*"
+    r"|\b(?:wunsch|wuensch|wünsch)(?:gehalt|lohn|sal(?:ä|ae)r)\w*",
+    re.IGNORECASE,
+)
+_REQUEST_VERB = re.compile(
+    r"\b(?:bitte|nennen|nenne|nennt|angeben|gib|geben|gebt|mitteilen|"
+    r"mitteile|erwarten|erwartet|erbeten|erforderlich|erwünscht|"
+    r"erwuenscht|gewünscht|gewuenscht|gefragt)\b",
+    re.IGNORECASE,
+)
+
+
+def salary_requested(text: str | None) -> bool:
+    """Verlangt der Text ausdrücklich eine Gehaltsvorstellung?
+
+    Strenger als `asks_for_salary`: Das Vorstellungs-Wort braucht daneben
+    eine Aufforderung im selben Satz. So zählt «Bitte mit
+    Gehaltsvorstellung angeben» als Verlangen, die blosse Nennung des Wortes
+    nicht.
+    """
+    plain = plain_ad_text(text)
+    for part in re.split(r"(?<=[.!?])\s+|\n+", plain):
+        if _REQUEST_WORD.search(part) and _REQUEST_VERB.search(part):
+            return True
+    return False
+
+
 # Berufsgruppen: Stichworte in der Reihenfolge der Hauptgruppen.
 # Leiter einer ganzen Produktion oder eines Betriebs: Kader in Produktion
 # und Technik (13).
@@ -736,13 +772,18 @@ def asks_for_salary(text: str | None) -> bool:
     return bool(_ASK.search(plain_ad_text(text)))
 
 
-def salary_asked(sentence: str, verdict: str = "") -> bool:
+def salary_asked(
+    sentence: str, verdict: str = "", text: str = ""
+) -> bool:
     """Verlangt die Anzeige eine Gehaltsvorstellung?
 
-    Der KI-Befund entscheidet, wenn er da ist: «ja» gibt das «G», «nein»
-    lässt es weg. Ohne Befund (keine KI, alter Eintrag) entscheidet der Satz
-    der Wortprüfung.
+    Ein ausdrückliches Verlangen im Anzeigetext (`text`, sonst `sentence`)
+    gibt das «G» immer. Sonst entscheidet der KI-Befund: «ja» gibt das «G»,
+    «nein» lässt es weg. Ohne Befund (keine KI, alter Eintrag) entscheidet
+    der Satz der Wortprüfung.
     """
+    if salary_requested(text or sentence):
+        return True
     answer = str(verdict or "").strip().casefold()
     if answer == "ja":
         return True

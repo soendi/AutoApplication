@@ -728,15 +728,42 @@ def test_the_ask_ignores_a_plain_mention(text: str) -> None:
 
 
 def test_the_ai_verdict_decides_the_salary_question() -> None:
-    # «ja» gibt das G, «nein» lässt es weg, auch gegen den Satz im Text.
-    # Ohne Befund entscheidet die Wortprüfung.
+    # «ja» gibt das G, «nein» lässt es weg. Ohne Befund entscheidet die
+    # Wortprüfung.
     from autoapplication.core.salary import salary_asked
 
     assert salary_asked("", "ja") is True
-    assert salary_asked("Bitte mit Gehaltsvorstellung.", "nein") is False
+    assert salary_asked("Das Gehalt nennen wir im Gespräch.", "nein") is False
     assert salary_asked("Bitte mit Gehaltsvorstellung.", "") is True
     assert salary_asked("", "") is False
     assert salary_asked("", "JA") is True
+
+
+def test_an_explicit_request_beats_a_wrong_verdict() -> None:
+    # Ein falscher Befund darf ein klares Verlangen nicht verstecken.
+    # Der Satz stammt aus dem Inserat von pool-alpin.
+    from autoapplication.core.salary import salary_asked
+
+    ad = "Bitte Referenz «Mitarbeiter/in Einkauf» im Betreff und deine Gehaltsvorstellung angeben."
+    assert salary_asked("", "nein", ad) is True
+    assert salary_asked("", "nein", "Disposition und Zoll.") is False
+    # Der Befund steht nur in der Beschreibung, das Verlangen im Rohdatensatz.
+    assert (
+        salary_asked(
+            "Disposition und Zoll.",
+            "nein",
+            "Disposition und Zoll.\n" + ad,
+        )
+        is True
+    )
+    # Eine blosse Nennung verlangt nichts und lässt «nein» gelten.
+    assert (
+        salary_asked("", "nein", "Gehaltsvorstellung: CHF 90'000.") is False
+    )
+    assert (
+        salary_asked("", "nein", "Ihre Gehaltsvorstellung besprechen wir im Gespräch.")
+        is False
+    )
 
 
 def test_a_checked_wage_without_a_value_blocks_the_mail() -> None:

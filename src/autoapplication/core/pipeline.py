@@ -74,6 +74,7 @@ from .salary import (
     salary_asked,
     salary_basis,
     salary_hint,
+    salary_requested,
     salary_sentence,
     salary_statement,
 )
@@ -440,7 +441,8 @@ def _salary_ask_flag(job: Job) -> bool:
     Dieselbe Regel wie das «G» in der Stellenliste: Der KI-Befund entscheidet,
     sonst die Wortprüfung im Anzeigentext.
     """
-    return salary_asked(salary_hint(ad_text(job)), job.salary_ask)
+    text = ad_text(job)
+    return salary_asked(salary_hint(text), job.salary_ask, text)
 
 
 def _ss(value: str) -> str:
@@ -3630,7 +3632,10 @@ class Pipeline:
         """
         if str(job.salary_ask or "").strip():
             return
-        text = "\n".join(part for part in (job.description, job.title) if part)
+        # Derselbe Text wie die Wortprüfung: Beschreibung, Titel, Stichworte
+        # und Rohdatensatz. Mit der blosen Beschreibung übersah die KI das
+        # Verlangen, wenn es nur im Rohdatensatz stand.
+        text = ad_text(job)
         method = getattr(self._ai, "asks_for_salary", None)
         if not text.strip() or not callable(method):
             return
@@ -3641,6 +3646,10 @@ class Pipeline:
             return
         if answer is None:
             return
+        if not answer and salary_requested(text):
+            # Ein klares Verlangen im Inserat gilt auch dann, wenn die KI es
+            # übersieht. Ein falsches «nein» bliebe sonst gespeichert.
+            answer = True
         self.store.update_job(job.id, salary_ask="ja" if answer else "nein")
 
     def _classify_job(
@@ -3998,6 +4007,17 @@ class Pipeline:
         statement = salary_statement(
             job.title, text, asks=asks, letter=letter, sentence=sentence
         )
+        # Der Haken der Vorschau setzt den Satz auf Wunsch auch dann ein, wenn
+        # die Anzeige nicht danach fragt. Darum liegt der Satz immer bereit,
+        # sobald ein belegter Median vorliegt.
+        offer = salary_sentence(
+            profile,
+            job.title,
+            text,
+            canton=canton,
+            asks=True,
+            pensum=job.workload,
+        )
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.
         warnings: list[str] = []
@@ -4023,7 +4043,7 @@ class Pipeline:
             "letter": letter,
             "salary_basis": basis,
             "salary_statement": statement,
-            "salary_sentence": sentence,
+            "salary_sentence": offer,
             "salary_amount": amount_label,
         }
         return {
@@ -4042,7 +4062,7 @@ class Pipeline:
             "letter": letter,
             "salary_basis": basis,
             "salary_statement": statement,
-            "salary_sentence": sentence,
+            "salary_sentence": offer,
             "salary_amount": amount_label,
             "company_source": self._company_sources.get(job.id, ""),
             "attachments": attachments,

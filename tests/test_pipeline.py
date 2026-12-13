@@ -3717,6 +3717,9 @@ def test_draft_preview_says_when_the_letter_has_no_wage(tmp_path) -> None:
     assert "fragt nicht nach dem Lohn" in preview["salary_statement"]
     # Der Lohnwert steht auch ohne Frage im Feld neben dem Haken.
     assert preview["salary_amount"].startswith("CHF ")
+    # Der Satz für den Haken liegt bereit: Wer ihn setzt, sieht ihn im Brief.
+    assert preview["salary_sentence"].startswith("Meine Lohnvorstellung liegt bei")
+    assert preview["salary_sentence"] not in preview["letter"]
 
 
 def test_draft_preview_leaves_the_wage_empty_without_a_group(tmp_path) -> None:
@@ -3909,6 +3912,30 @@ def test_the_ai_verdict_is_stored_when_the_ad_is_fetched(tmp_path) -> None:
     assert store.get_job(plain.id)["salary_ask"] == "nein"
 
 
+class NoSalaryAI(FakeAI):
+    """KI, die die Gehaltsfrage immer verneint."""
+
+    def asks_for_salary(self, text: str) -> bool:
+        return False
+
+
+def test_a_clear_request_is_not_stored_as_no(tmp_path) -> None:
+    # Die KI übersieht das Verlangen: Gespeichert wird trotzdem «ja».
+    asked = _job(
+        "3",
+        "Mitarbeiter/in Einkauf",
+        "Bitte Referenz «Mitarbeiter/in Einkauf» im Betreff und deine "
+        "Gehaltsvorstellung angeben.",
+        ["Einkauf"],
+    )
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[asked], ai=NoSalaryAI()
+    )
+    pipeline.run_search()
+
+    assert store.get_job(asked.id)["salary_ask"] == "ja"
+
+
 def test_the_ai_verdict_steers_the_sentence_in_the_letter(tmp_path) -> None:
     from autoapplication.core.templates import load_defaults
 
@@ -3916,14 +3943,14 @@ def test_the_ai_verdict_steers_the_sentence_in_the_letter(tmp_path) -> None:
     settings.set("profile.geschlecht", "m")
     template = load_defaults()[0]
 
-    # «nein» wiegt schwerer als das Wort im Text: kein Satz im Brief.
+    # «nein» lässt den Satz weg, wenn die Anzeige nichts verlangt.
     no = Job(
         id="ostjob:nein",
         source="ostjob",
         source_id="nein",
         title="Speditionskaufmann",
         company="Muster AG",
-        description="Disposition. Bitte mit Gehaltsvorstellung.",
+        description="Disposition und Zoll.",
         published="2026-11-01",
         salary_ask="nein",
     )
@@ -3934,6 +3961,21 @@ def test_the_ai_verdict_steers_the_sentence_in_the_letter(tmp_path) -> None:
         template, no, digest, attachments=[], day=date(2026, 12, 8)
     )
     assert "Meine Lohnvorstellung liegt bei CHF" not in letter
+
+    # Ein ausdrückliches Verlangen im Inserat wiegt schwerer als «nein»:
+    # Der gespeicherte Befund kann falsch sein.
+    wrong = Job(
+        id="ostjob:falsch",
+        source="ostjob",
+        source_id="falsch",
+        title="Speditionskaufmann",
+        company="Muster AG",
+        description="Disposition. Bitte mit Gehaltsvorstellung.",
+        published="2026-11-01",
+        salary_ask="nein",
+    )
+    store.upsert_job(wrong, now="2026-11-01T08:00:00+00:00")
+    assert _salary_ask_flag(wrong) is True
 
     # «ja» genügt auch ohne Wort im Text.
     yes = Job(

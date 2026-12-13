@@ -502,7 +502,27 @@ def _salary_asked(job: dict[str, Any]) -> bool:
     («Geben Sie Ihre Gehaltsvorstellung an»); ein blosser Lohn, eine
     «Entschädigung» oder eine «Vergütung» verlangt nichts.
     """
-    return salary_asked(_salary_of(job), str(job.get("salary_ask") or ""))
+    return salary_asked(
+        _salary_of(job), str(job.get("salary_ask") or ""), _salary_text(job)
+    )
+
+
+def _salary_text(job: dict[str, Any]) -> str:
+    """Alle Texte der Stelle: Beschreibung, Titel, Stichworte, Rohdatensatz.
+
+    Grundlage für ein ausdrückliches Verlangen nach dem Lohn. Es gilt auch,
+    wenn der gespeicherte KI-Befund «nein» sagt.
+    """
+    return "\n".join(
+        str(part)
+        for part in (
+            job.get("description"),
+            job.get("title"),
+            job.get("keywords"),
+            raw_text(job.get("raw")),
+        )
+        if part
+    )
 
 
 def _salary_of(job: dict[str, Any]) -> str:

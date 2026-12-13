@@ -13,7 +13,7 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from .models import Job
-from .salary import canton_code
+from .salary import ad_text, canton_code, salary_requested
 from .text import application_email, clean_email, now_iso, parse_date
 
 # Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle»,
@@ -210,6 +210,7 @@ class Store:
             db.executescript(SCHEMA)
             self._migrate(db)
             self._clean_contacts(db)
+            self._fix_salary_asks(db)
 
     @staticmethod
     def _clean_contacts(db: sqlite3.Connection) -> None:
@@ -228,6 +229,25 @@ class Store:
                     "UPDATE jobs SET contact_email = ? WHERE id = ?",
                     (value, row["id"]),
                 )
+
+    @staticmethod
+    def _fix_salary_asks(db: sqlite3.Connection) -> None:
+        """Alte «nein»-Befunde zur Gehaltsfrage berichtigen.
+
+        Steht im Inserat ein klares Verlangen nach der Gehaltsvorstellung,
+        gilt «ja» – auch wenn die KI es beim Abruf übersehen hat. So geben
+        Stellenliste, Brief und Vorschau dieselbe Antwort. Der Durchlauf ist
+        idempotent und schreibt nur, was sich ändert.
+        """
+        rows = db.execute("SELECT * FROM jobs WHERE salary_ask = 'nein'").fetchall()
+        for row in rows:
+            values = dict(row)
+            if not salary_requested(ad_text(values)):
+                continue
+            db.execute(
+                "UPDATE jobs SET salary_ask = 'ja' WHERE id = ?",
+                (values.get("id"),),
+            )
 
     @staticmethod
     def _migrate(db: sqlite3.Connection) -> None:
