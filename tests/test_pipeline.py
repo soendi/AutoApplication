@@ -16,6 +16,7 @@ from autoapplication.core.pipeline import (
     DuplicateApplicationError,
     Pipeline,
     RunSummary,
+    _salary_ask_flag,
     due_label,
     follow_up_due,
     hourly_due,
@@ -2649,31 +2650,29 @@ def test_salary_sentence_follows_the_g_column(tmp_path) -> None:
     assert "Meine Lohnvorstellung liegt bei CHF" in letter
 
 
-def test_salary_sentence_follows_the_ai_verdict(tmp_path) -> None:
+def test_salary_sentence_follows_the_sentence_in_the_ad(tmp_path) -> None:
     from autoapplication.core.templates import load_defaults
 
     pipeline, _store, _outlook, settings = _pipeline(tmp_path)
     settings.set("profile.geschlecht", "m")
     template = load_defaults()[0]
 
-    # Ein «ja» der KI allein genügt nicht: ohne Frage im Text bleibt der
-    # Satz weg, genau wie das «G» in der Stellenliste.
+    # Ohne Frage im Text bleibt der Satz weg, genau wie das «G» in der
+    # Stellenliste.
     plain = _job("33", "Disponent/in", "Disposition und Zoll", ["Spedition"])
-    plain.salary_ask = "ja"
     digest = JobDigest(title=plain.title, description=plain.description, contact_name="")
     _subject, _body, letter = pipeline._write_mail(
         template, plain, digest, attachments=[], day=date(2026, 12, 8)
     )
     assert "Meine Lohnvorstellung liegt bei CHF" not in letter
 
-    # Die KI sagt «nein»: der Satz bleibt auch mit Frage im Text weg.
+    # Der Satz steht in der Anzeige: Der Satz steht im Brief.
     asked = _job("34", "Disponent/in", "Bitte mit Gehaltsvorstellung.", ["Spedition"])
-    asked.salary_ask = "nein"
     digest = JobDigest(title=asked.title, description=asked.description, contact_name="")
     _subject, _body, letter = pipeline._write_mail(
         template, asked, digest, attachments=[], day=date(2026, 12, 8)
     )
-    assert "Meine Lohnvorstellung liegt bei CHF" not in letter
+    assert "Meine Lohnvorstellung liegt bei CHF" in letter
 
 
 def test_looks_like_broker_recognises_placement_firms() -> None:
@@ -3702,6 +3701,8 @@ def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
     assert "Berufsgruppe kaufmännische Fachkräfte" in basis
     assert "Altersband 40–49" in basis
     assert "aufgerundet auf CHF 90'000" in basis
+    # Der Lohnwert für das Feld neben dem Haken.
+    assert pipeline.draft_preview(job.id)["salary_amount"] == "CHF 90'000"
 
 
 def test_draft_preview_says_when_the_letter_has_no_wage(tmp_path) -> None:
@@ -3714,6 +3715,52 @@ def test_draft_preview_says_when_the_letter_has_no_wage(tmp_path) -> None:
     preview = pipeline.draft_preview(job.id)
     assert preview["salary_basis"] == ""
     assert "fragt nicht nach dem Lohn" in preview["salary_statement"]
+    # Der Lohnwert steht auch ohne Frage im Feld neben dem Haken.
+    assert preview["salary_amount"].startswith("CHF ")
+
+
+def test_draft_preview_leaves_the_wage_empty_without_a_group(tmp_path) -> None:
+    # Ohne belegte Berufsgruppe gibt es keinen Median: Das Feld bleibt leer.
+    job = replace(
+        MATCHING,
+        title="Allrounder",
+        description="Bitte nennen Sie Ihre Gehaltsvorstellung.",
+        keywords=[],
+        raw={},
+    )
+    pipeline, _store, _outlook, _settings = _pipeline(tmp_path, jobs=[job])
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(job.id)
+    assert preview["salary_amount"] == ""
+    assert preview["salary_sentence"] == ""
+    assert "keiner Berufsgruppe" in preview["salary_statement"]
+
+
+def test_the_preview_recomputes_the_wage_from_the_stored_row(tmp_path) -> None:
+    # Eine alte Zeile mit neuer Schreibweise: Ohne neue Stellensuche rechnet
+    # die Vorschau den Lohnwert aus der gespeicherten Zeile.
+    pipeline, store, _outlook, settings = _pipeline(tmp_path, jobs=[])
+    settings.set("profile.geschlecht", "m")
+    settings.set("profile.ausbildung", "Speditionskaufmann EFZ")
+    settings.set("profile.geburtsdatum", "01.01.1985")
+    settings.set("profile.gehalt_rundung", "10000")
+    old = Job(
+        id="ostjob:alt",
+        source="ostjob",
+        source_id="alt",
+        title="Speditionskaufmann",
+        company="Muster AG",
+        description="Disposition. Gehaltswünsche bitte angeben.",
+        published="2026-11-01",
+    )
+    store.upsert_job(old, now="2026-11-01T08:00:00+00:00")
+
+    preview = pipeline.draft_preview(old.id)
+
+    assert preview["salary_amount"].startswith("CHF ")
+    assert preview["salary_sentence"]
+    assert "Lohnvorstellung steht im Brief" in preview["salary_statement"]
 
 
 def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
@@ -3841,40 +3888,71 @@ def test_a_new_search_corrects_a_stored_canton_from_the_zip(tmp_path) -> None:
 
 
 class SalaryAI(FakeAI):
-    """KI, die die Gehaltsfrage an einem Wort erkennt."""
+    """KI, die beim Abruf die Gehaltsfrage beantwortet."""
 
     def asks_for_salary(self, text: str) -> bool:
         return "gehaltsvorstellung" in text.casefold()
 
 
-def test_the_ai_verdict_on_the_salary_question_is_stored(tmp_path) -> None:
-    pipeline, store, _outlook, _ = _pipeline(tmp_path, jobs=[], ai=SalaryAI())
-    yes = Job(
-        id="ostjob:ja",
-        source="ostjob",
-        source_id="ja",
-        title="Filialleiter",
-        company="Muster AG",
-        description="Bitte mit Gehaltsvorstellung.",
-        published="2026-11-01",
+def test_the_ai_verdict_is_stored_when_the_ad_is_fetched(tmp_path) -> None:
+    asked = _job(
+        "1", "Disponent/in", "Bitte mit Gehaltsvorstellung.", ["Spedition"]
     )
+    plain = _job("2", "Lagerist", "Disposition und Zoll", ["Spedition"])
+    pipeline, store, _outlook, _ = _pipeline(
+        tmp_path, jobs=[asked, plain], ai=SalaryAI()
+    )
+    pipeline.run_search()
+
+    # Der Befund entsteht beim Abruf und steuert das «G».
+    assert store.get_job(asked.id)["salary_ask"] == "ja"
+    assert store.get_job(plain.id)["salary_ask"] == "nein"
+
+
+def test_the_ai_verdict_steers_the_sentence_in_the_letter(tmp_path) -> None:
+    from autoapplication.core.templates import load_defaults
+
+    pipeline, store, _outlook, settings = _pipeline(tmp_path, jobs=[])
+    settings.set("profile.geschlecht", "m")
+    template = load_defaults()[0]
+
+    # «nein» wiegt schwerer als das Wort im Text: kein Satz im Brief.
     no = Job(
         id="ostjob:nein",
         source="ostjob",
         source_id="nein",
-        title="Lagerist",
+        title="Speditionskaufmann",
         company="Muster AG",
-        description="Wir zahlen CHF 6'000 im Monat.",
+        description="Disposition. Bitte mit Gehaltsvorstellung.",
         published="2026-11-01",
+        salary_ask="nein",
+    )
+    store.upsert_job(no, now="2026-11-01T08:00:00+00:00")
+    assert _salary_ask_flag(no) is False
+    digest = JobDigest(title=no.title, description=no.description, contact_name="")
+    _subject, _body, letter = pipeline._write_mail(
+        template, no, digest, attachments=[], day=date(2026, 12, 8)
+    )
+    assert "Meine Lohnvorstellung liegt bei CHF" not in letter
+
+    # «ja» genügt auch ohne Wort im Text.
+    yes = Job(
+        id="ostjob:ja",
+        source="ostjob",
+        source_id="ja",
+        title="Speditionskaufmann",
+        company="Muster AG",
+        description="Disposition und Zoll.",
+        published="2026-11-01",
+        salary_ask="ja",
     )
     store.upsert_job(yes, now="2026-11-01T08:00:00+00:00")
-    store.upsert_job(no, now="2026-11-01T08:00:00+00:00")
-
-    pipeline._note_salary_ask(yes)
-    pipeline._note_salary_ask(no)
-
-    assert store.get_job("ostjob:ja")["salary_ask"] == "ja"
-    assert store.get_job("ostjob:nein")["salary_ask"] == "nein"
+    assert _salary_ask_flag(yes) is True
+    digest = JobDigest(title=yes.title, description=yes.description, contact_name="")
+    _subject, _body, letter = pipeline._write_mail(
+        template, yes, digest, attachments=[], day=date(2026, 12, 8)
+    )
+    assert "Meine Lohnvorstellung liegt bei CHF" in letter
 
 
 def test_the_summary_names_the_corrected_rows(tmp_path) -> None:

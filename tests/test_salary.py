@@ -678,6 +678,78 @@ def test_the_statement_names_whether_the_letter_asks_for_a_wage() -> None:
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gehaltswünsche bitte angeben.",
+        "Gehaltswuensche bitte angeben.",
+        "Lohnwünsche erwünscht.",
+        "Bitte Angabe des Lohns.",
+        "Angabe über den Lohn.",
+        "Bitte Wunschgehalt angeben.",
+        "Lohnwunsch nennen.",
+        "Salärwunsch nennen.",
+        "Salärangabe erbeten.",
+        "Gehaltsvorstellung angeben.",
+        "Lohnvorstellung angeben.",
+        "Gehaltsvorstellungen bitte in der Bewerbung.",
+        "Bitte nennen Sie uns Ihren Lohn.",
+        "Wir erwarten eine Lohnangabe.",
+        "Bitte geben Sie Ihr Gehalt an.",
+    ],
+)
+def test_the_ask_finds_the_common_wording(text: str) -> None:
+    # Der Satz verlangt den Lohn: Das «G» steht.
+    from autoapplication.core.salary import asks_for_salary
+
+    assert asks_for_salary(text) is True
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Wir bieten einen fairen Lohn.",
+        "Lohn nach Vereinbarung.",
+        "Was Sie von uns erwarten können: faire Löhne.",
+        "Gehalt nach Vorgabe des Verbands.",
+        "Lohnfortzahlung bei Krankheit.",
+        "Lohnabrechnung am Monatsende.",
+        "Gehaltsentwicklung nach Leistung.",
+        "Gehaltsausweis beilegen.",
+        "Unsere Löhne sind fair.",
+        "Erwartungen an den Lohn besprechen wir im Gespräch.",
+    ],
+)
+def test_the_ask_ignores_a_plain_mention(text: str) -> None:
+    # Ein blosser Lohn oder eine Erwartung verlangt nichts.
+    from autoapplication.core.salary import asks_for_salary
+
+    assert asks_for_salary(text) is False
+
+
+def test_the_ai_verdict_decides_the_salary_question() -> None:
+    # «ja» gibt das G, «nein» lässt es weg, auch gegen den Satz im Text.
+    # Ohne Befund entscheidet die Wortprüfung.
+    from autoapplication.core.salary import salary_asked
+
+    assert salary_asked("", "ja") is True
+    assert salary_asked("Bitte mit Gehaltsvorstellung.", "nein") is False
+    assert salary_asked("Bitte mit Gehaltsvorstellung.", "") is True
+    assert salary_asked("", "") is False
+    assert salary_asked("", "JA") is True
+
+
+def test_a_checked_wage_without_a_value_blocks_the_mail() -> None:
+    # Der Haken gesetzt und kein Lohnwert: kein Entwurf.
+    from autoapplication.core.salary import salary_needs_amount
+
+    assert salary_needs_amount(True, "") is True
+    assert salary_needs_amount(True, "   ") is True
+    assert salary_needs_amount(True, "CHF 90'000") is False
+    # Ohne Haken entsteht der Entwurf auch ohne Lohnwert.
+    assert salary_needs_amount(False, "") is False
+
+
 def test_the_salary_line_goes_in_and_out_of_the_letter() -> None:
     # Der Haken in der Vorschau setzt den Satz ein und nimmt ihn wieder weg.
     from autoapplication.core.salary import add_salary_line, remove_salary_line
@@ -695,6 +767,17 @@ def test_the_salary_line_goes_in_and_out_of_the_letter() -> None:
     assert "Gerne bewerbe ich mich." in zurueck
     assert "Freundliche Grüsse" in zurueck
     assert "\n\n\n" not in zurueck
+
+
+def test_purchase_without_leadership_is_commercial_work() -> None:
+    # «Mitarbeiter/in Einkauf» nennt nur das Fachgebiet. Die Berufsliste führt
+    # Einkaufsassistent, Einkaufsdisponent und Einkaufskoordinator in 33.
+    # Leitungen und das Einkaufszentrum behalten ihre Gruppe.
+    assert occupational_group("Mitarbeiter/in Einkauf") == "33"
+    assert occupational_group("Mitarbeiter Einkauf") == "33"
+    assert occupational_group("Einkaufschef") == "13"
+    assert occupational_group("Einkaufsleiter") == "13"
+    assert occupational_group("Einkaufszentrumsleiter") == "14"
 
 
 def test_the_list_refines_a_coarse_keyword() -> None:

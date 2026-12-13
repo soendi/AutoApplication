@@ -67,9 +67,13 @@ from .outlook import GraphAuth, OutlookClient, OutlookError, message_body, sende
 from .salary import (
     add_salary_line,
     ad_text,
+    annual_expectation,
     canton_code,
+    format_chf,
     canton_of_job,
+    salary_asked,
     salary_basis,
+    salary_hint,
     salary_sentence,
     salary_statement,
 )
@@ -430,17 +434,13 @@ def salutation_title(title: str, gender: str = "") -> str:
     return _field_role(value, key)
 
 
-def _salary_ask_flag(job: Job) -> bool | None:
-    """Befund der KI zur Gehaltsfrage: ``False`` oder offen.
+def _salary_ask_flag(job: Job) -> bool:
+    """Darf der Lohnsatz in den Brief?
 
-    Dieselbe Regel wie das «G» in der Stellenliste: Es zählt der Satz, der
-    den Lohn verlangt. Die KI kann ihn verneinen («nein»); ein «ja» allein
-    genügt nicht, sonst stünde der Satz bei Anzeigen ohne Aufforderung da.
+    Dieselbe Regel wie das «G» in der Stellenliste: Der KI-Befund entscheidet,
+    sonst die Wortprüfung im Anzeigentext.
     """
-    verdict = str(getattr(job, "salary_ask", "") or "").strip().casefold()
-    if verdict == "nein":
-        return False
-    return None
+    return salary_asked(salary_hint(ad_text(job)), job.salary_ask)
 
 
 def _ss(value: str) -> str:
@@ -3459,6 +3459,10 @@ class Pipeline:
                     self.store.update_job(job.id, title=job.title)
                 digest = local_digest(job)
 
+            # Beim Abruf des Inserats einmal fragen, ob es eine
+            # Gehaltsvorstellung verlangt. Der Befund steuert das «G».
+            self._note_salary_ask(job)
+
             # Firmenidentität aus dem Handelsregister, dann Adresse, E-Mail
             # und Ansprechperson ergänzen.
             self._register_identity(job)
@@ -3617,11 +3621,12 @@ class Pipeline:
         )
 
     def _note_salary_ask(self, job: Job) -> None:
-        """KI-Befund «Gehaltsvorstellung verlangt?» in der Ablage merken.
+        """Beim Abruf des Inserats fragen: Gehaltsvorstellung verlangt?
 
         Gefragt wird nur, solange der Befund fehlt. Ohne KI oder bei einem
         Fehler bleibt das Feld leer; dann entscheidet die Wortprüfung in der
-        Stellenliste.
+        Stellenliste. Der Befund gilt für das «G» und für den Lohnsatz im
+        Brief.
         """
         if str(job.salary_ask or "").strip():
             return
@@ -3653,8 +3658,6 @@ class Pipeline:
         «ohne_passung» (dann ohne Begruendung).
         """
         keywords = self._ai.keywords(job, terms)
-        # Einmal je Stelle: Verlangt die Anzeige eine Gehaltsvorstellung?
-        self._note_salary_ask(job)
         template, score, matches = choose_template(
             templates, job, keywords, min_score
         )
@@ -3774,8 +3777,6 @@ class Pipeline:
             "url": fresh.url,
             "published": fresh.published,
             "description": fresh.description,
-            # Der Anzeigentext ist neu: die KI prüft die Gehaltsfrage erneut.
-            "salary_ask": "",
         }
         if not email_unsure:
             updates["contact_email"] = digest.contact_email or choice.email
@@ -3985,6 +3986,12 @@ class Pipeline:
                 asks=asks,
                 pensum=job.workload,
             )
+        # Der Lohnwert für das Feld neben dem Haken: leer, wenn kein belegter
+        # Median vorliegt. Die Lohnfrage spielt hier keine Rolle.
+        amount = annual_expectation(
+            profile, job.title, text, canton=canton, asks=True, pensum=job.workload
+        )
+        amount_label = f"CHF {format_chf(amount)}" if amount else ""
         # Ob die Lohnvorstellung im Brief steht, hängt von der Anzeige ab und
         # davon, ob der Satz wirklich im Brief gelandet ist. Die Zeile für die
         # Vorschau entsteht einmal.
@@ -4017,6 +4024,7 @@ class Pipeline:
             "salary_basis": basis,
             "salary_statement": statement,
             "salary_sentence": sentence,
+            "salary_amount": amount_label,
         }
         return {
             "job_id": job.id,
@@ -4035,6 +4043,7 @@ class Pipeline:
             "salary_basis": basis,
             "salary_statement": statement,
             "salary_sentence": sentence,
+            "salary_amount": amount_label,
             "company_source": self._company_sources.get(job.id, ""),
             "attachments": attachments,
             # Dateien aus dem Unterlagenordner mit ihrer Art: im Fenster

@@ -828,10 +828,10 @@ class AiClient:
     def asks_for_salary(self, text: str) -> bool | None:
         """Verlangt die Anzeige eine Gehaltsvorstellung? None = keine Aussage.
 
-        Gemeint ist eine Aufforderung an die Bewerbenden, den Lohn zu nennen.
-        Nennt die Anzeige nur einen Lohn oder spricht sie über Lohn als
-        Bestandteil der Stelle, ist die Antwort false. Ohne KI oder bei einem
-        Fehler bleibt das Ergebnis offen; dann entscheidet die Wortprüfung.
+        Gefragt wird einmal beim Abrufen des Inserats. Nennt die Anzeige nur
+        einen Lohn oder spricht sie über Lohn als Bestandteil der Stelle, ist
+        die Antwort false. Ohne KI oder bei einem Fehler bleibt das Ergebnis
+        offen; dann entscheidet die Wortprüfung.
         """
         value = (text or "").strip()
         if not value or not self.available():
@@ -844,7 +844,8 @@ class AiClient:
             "ausdruecklich steht, dass die Bewerbung eine Gehaltsvorstellung, "
             "Lohnvorstellung, Lohnangabe oder einen Gehaltswunsch enthalten "
             "soll - etwa «bitte mit Gehaltsvorstellung», «Lohnvorstellung "
-            "angeben» oder «Gehaltswunsch erwünscht». false, wenn die Anzeige "
+            "angeben», «Gehaltswünsche bitte angeben» oder «Gehaltswunsch "
+            "erwünscht». false, wenn die Anzeige "
             "nur einen Lohn nennt, über Lohn oder Benefits spricht, nach dem "
             "frühesten Eintritt fragt oder gar nichts zum Lohn sagt. Nichts "
             "annehmen, was nicht im Text steht."

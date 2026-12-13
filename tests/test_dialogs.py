@@ -183,14 +183,66 @@ def test_draft_preview_checkbox_toggles_the_salary_line(app) -> None:
     dialog.letter.setPlainText(brief)
     assert dialog.salary_check.isChecked() is True
     assert "steht im Brief" in dialog.salary_statement.text()
-    # Ein Lohn von Hand im Brief: Der Haken bleibt aus.
+    # Ein Lohn von Hand im Brief: Der Haken bleibt aus, ist aber bedienbar.
     dialog.letter.setPlainText("Ich verlange CHF 95'000.\n\nFreundliche Grüsse")
     assert dialog.salary_check.isChecked() is False
-    assert dialog.salary_check.isEnabled() is False
-    # Ohne berechneten Satz bleibt der Haken aus und ist nicht bedienbar.
+    assert dialog.salary_check.isEnabled() is True
+    # Ohne berechneten Satz bleibt der Haken aus, ist aber bedienbar.
     plain = DraftPreviewDialog(None, subject="Bewerbung", body="Text.", letter=brief)
     assert plain.salary_check.isChecked() is False
-    assert plain.salary_check.isEnabled() is False
+    assert plain.salary_check.isEnabled() is True
+
+
+def test_draft_preview_shows_the_wage_and_refuses_without_it(app, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog, QMessageBox
+
+    from autoapplication.ui.dialogs import DraftPreviewDialog
+
+    warnings: list[str] = []
+    monkeypatch.setattr(
+        QMessageBox,
+        "warning",
+        lambda _parent, _title, text, *a, **k: warnings.append(text),
+    )
+    brief = (
+        "Sehr geehrte Damen und Herren\n\nGerne bewerbe ich mich.\n\n"
+        "Freundliche Grüsse\nMax Muster"
+    )
+    # Ohne Lohnwert bleibt das Feld leer.
+    dialog = DraftPreviewDialog(
+        None, subject="Bewerbung", body="Text.", letter=brief
+    )
+    assert dialog.salary_amount.text() == ""
+    assert dialog.salary_check.isEnabled() is True
+    # Angehakt ohne Lohnwert: kein Entwurf, dafür ein Hinweis.
+    dialog.salary_check.setChecked(True)
+    assert "Lohnwert fehlt" in dialog.salary_statement.text()
+    dialog.accept()
+    assert dialog.result() != QDialog.DialogCode.Accepted
+    assert warnings and "Lohnwert fehlt" in warnings[0]
+    # Ohne Haken entsteht der Entwurf.
+    dialog.salary_check.setChecked(False)
+    dialog.accept()
+    assert dialog.result() == QDialog.DialogCode.Accepted
+    # Mit Lohnwert steht er im Feld, und der Entwurf entsteht.
+    satz = "Meine Lohnvorstellung liegt bei CHF 90'000."
+    full = (
+        "Sehr geehrte Damen und Herren\n\n"
+        f"Gerne bewerbe ich mich.\n\n{satz}\n\n"
+        "Freundliche Grüsse\nMax Muster"
+    )
+    with_wage = DraftPreviewDialog(
+        None,
+        subject="Bewerbung",
+        body="Text.",
+        letter=full,
+        salary_sentence=satz,
+        salary_amount="CHF 90'000",
+    )
+    assert with_wage.salary_amount.text() == "CHF 90'000"
+    assert with_wage.salary_check.isChecked() is True
+    with_wage.accept()
+    assert with_wage.result() == QDialog.DialogCode.Accepted
 
 
 def test_draft_preview_says_when_the_letter_has_no_wage(app) -> None:

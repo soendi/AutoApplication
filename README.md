@@ -1,4 +1,4 @@
-# AutoApplication 1.2.46
+# AutoApplication 1.2.47
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -184,7 +184,9 @@ dem Knopf ausdrücklich eine Bewerbung per E-Mail, bleibt das **F** deshalb weg.
 findet auch Adresse und Postleitzahl. Die Spalte **F** lässt sich im
 Tabellenkopf filtern, wenn nur Stellen ohne Formular bleiben sollen. Steht in
 der Spalte **G** ein «G», fragt die Anzeige nach dem Gehalt oder der
-Gehaltsvorstellung; der Mauszeiger über dem G nennt den Satz aus der Anzeige. Die Checkbox
+Gehaltsvorstellung. Die KI prüft das beim Abruf des Inserats; ohne KI oder
+bei einem Fehler entscheidet die Wortprüfung im Anzeigentext. Der Mauszeiger
+über dem G nennt den Satz aus der Anzeige. Die Checkbox
 **ohne Jobvermittler** blendet alle Firmen aus der Liste **Einstellungen →
 Jobbörsen → Jobvermittler** aus; der Knopf **Als Jobvermittler eintragen** nimmt
 die Firmen der markierten Zeilen in diese Liste auf. Mit Ctrl-Klick markieren
@@ -323,10 +325,12 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   fragt nicht nach dem Lohn. Darum steht keine Lohnvorstellung im Brief.»
   Steht schon ein Lohn im Brief, sagt die Zeile das ebenfalls. Ohne Frage
   steht der Satz nie im Brief. Ein Haken «Lohnvorstellung im Anschreiben
-  erwähnen» schaltet den Satz je Fall ein und aus. Er ist angehakt, wenn der
-  Satz im Brief steht, und nur bedienbar, wenn ein Satz bereitsteht. Haken
-  und Zeile folgen dem Brieftext: Löschen oder Einfügen von Hand ändert sie
-  mit.
+  erwähnen» schaltet den Satz je Fall ein und aus. Er ist immer bedienbar
+  und angehakt, wenn der Satz im Brief steht. Daneben steht der berechnete
+  Lohnwert; fehlt ein belegter Median, bleibt das Feld leer. Ist der Haken
+  gesetzt und der Lohnwert leer, entsteht kein Entwurf: Die App nennt den
+  Grund und bietet an, den Haken zu entfernen. Haken und Zeile folgen dem
+  Brieftext: Löschen oder Einfügen von Hand ändert sie mit.
   **Der tiefere von zwei Medianen gilt: Berufsgruppe und Ausbildung.** Eine
   höhere Ausbildung hebt den Betrag nicht über den Median der Berufsgruppe:
   Eine Reinigungskraft kann nicht den Lohn einer Universität fordern, auch
@@ -417,7 +421,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.46-Setup.exe` von der
+`AutoApplication-1.2.47-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

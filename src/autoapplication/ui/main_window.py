@@ -993,6 +993,7 @@ class MainWindow(QMainWindow):
             salary_basis=str(preview.get("salary_basis") or ""),
             salary_statement=str(preview.get("salary_statement") or ""),
             salary_sentence=str(preview.get("salary_sentence") or ""),
+            salary_amount=str(preview.get("salary_amount") or ""),
         )
         # Rechtschreibprüfung nur auf Knopfdruck: so werden auch die eigenen
         # Änderungen geprüft, und ohne Klick fallen keine Kosten an.

@@ -700,26 +700,31 @@ def test_slash_typed_in_the_search_field_stays_text(app, tmp_path) -> None:
     page.hide()
 
 
-def test_the_salary_column_follows_the_ai_verdict(app, tmp_path) -> None:
+def test_the_salary_column_follows_the_sentence_in_the_ad(app, tmp_path) -> None:
     from autoapplication.ui.jobs import _salary_asked
 
-    # Die KI sagt: nicht verlangt. Trotz Lohnwort entsteht kein «G».
+    # Nur der Satz in der Anzeige zählt; die KI wird nicht gefragt.
+    assert not _salary_asked({"description": "Bitte Angaben machen."})
+    assert not _salary_asked({"description": "Wir bieten einen fairen Lohn."})
+    # Der KI-Befund entscheidet, wenn er da ist.
+    assert _salary_asked({"description": "Disposition.", "salary_ask": "ja"})
     assert not _salary_asked(
         {"description": "Bitte mit Gehaltsvorstellung.", "salary_ask": "nein"}
     )
-    # Ein «ja» der KI allein genügt nicht: der Satz muss danach fragen.
-    assert not _salary_asked({"description": "Bitte Angaben machen.", "salary_ask": "ja"})
-    assert not _salary_asked({"description": "Wir bieten einen fairen Lohn."})
-    # Ohne KI-Befund entscheidet die Wortprüfung.
+    # Die Wortprüfung entscheidet.
     assert _salary_asked({"description": "Bitte mit Gehaltsvorstellung."})
     assert not _salary_asked({"description": "Aufgaben im Lager."})
+    # Auch die neuen Schreibweisen zählen, ohne neue Stellensuche.
+    assert _salary_asked({"description": "Gehaltswünsche bitte angeben."})
+    assert _salary_asked({"description": "Gehaltswuensche bitte angeben."})
+    assert _salary_asked({"description": "Lohnwünsche erwünscht."})
 
     # Die Zelle folgt derselben Regel.
     page = _page(
-        tmp_path, [_job("a", description="Bitte mit Gehaltsvorstellung.", salary_ask="nein")]
+        tmp_path, [_job("a", description="Bitte mit Gehaltsvorstellung.")]
     )
     cell = page.table.item(0, COLUMNS.index("G"))
-    assert cell is not None and cell.text() == ""
-    page = _page(tmp_path, [_job("b", description="Aufgaben im Lager.", salary_ask="ja")])
+    assert cell is not None and cell.text() == "G"
+    page = _page(tmp_path, [_job("b", description="Aufgaben im Lager.")])
     cell = page.table.item(0, COLUMNS.index("G"))
     assert cell is not None and cell.text() == ""

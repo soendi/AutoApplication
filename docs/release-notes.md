@@ -1,3 +1,28 @@
+## AutoApplication 1.2.47
+
+### Neu
+
+- **Die KI beantwortet die Lohnfrage beim Abruf.** Für jede neue Anzeige
+  fragt die App einmal: Verlangt das Inserat eine Gehaltsvorstellung, eine
+  Lohnvorstellung oder einen Gehaltswunsch? «Ja» gibt das «G» in der
+  Stellenliste und den Lohnsatz im Brief, «nein» lässt beides weg. Ohne KI
+  oder bei einem Fehler entscheidet die Wortprüfung im Anzeigentext.
+- **Der Haken «Lohnvorstellung im Anschreiben erwähnen» ist immer bedienbar.**
+  Daneben steht der berechnete Lohnwert. Ist der Haken gesetzt und das Feld
+  leer, entsteht kein Entwurf: Ein Hinweis nennt den Grund und bietet an, den
+  Haken zu entfernen. Das gilt auch für «E-Mail vorbereiten» in der
+  Stellenliste.
+
+### Behoben
+
+- **«Gehaltswünsche bitte angeben» galt nicht als Lohnfrage.** Der Umlaut im
+  Plural passte nicht ins Muster. Jetzt zählen «Gehaltswünsche»,
+  «Gehaltswuensche», «Lohnwünsche», «Lohnwunsch» und «Wunschgehalt» ebenso
+  wie «Angabe des Lohns».
+- **«Mitarbeiter/in Einkauf» hatte keinen Betrag.** Der Titel passte zu keiner
+  Zeile der Liste. Die Berufsliste führt Einkaufsassistent, Einkaufsdisponent
+  und Einkaufskoordinator in Gruppe 33; dort steht die Stelle jetzt.
+
 ## AutoApplication 1.2.46
 
 ### Neu

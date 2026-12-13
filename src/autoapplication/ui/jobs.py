@@ -67,6 +67,7 @@ from ..core.salary import (
     job_level_wage,
     raw_text,
     rounding_step,
+    salary_asked,
     salary_comparison,
     salary_details,
     salary_hint,
@@ -494,15 +495,14 @@ def _canton_of(job: dict[str, Any]) -> str:
 def _salary_asked(job: dict[str, Any]) -> bool:
     """Verlangt die Anzeige ausdrücklich eine Gehaltsvorstellung?
 
-    Es zählt der Satz, der sie verlangt, in Beschreibung, Titel, Stichworten
-    oder Rohdaten. Eine Aufforderung genügt: «Geben Sie Ihre
-    Gehaltsvorstellung an.» Die KI kann den Satz verneinen («nein»); dann
-    bleibt das «G» weg. Ein blosser Lohn, eine «Entschädigung» oder eine
-    «Vergütung» verlangt nichts und gibt kein «G».
+    Der Befund der KI entscheidet, wenn er da ist: «ja» gibt das «G»,
+    «nein» lässt es weg. Die KI liest das Inserat beim Abrufen und antwortet
+    auf die Frage, ob eine Gehaltsvorstellung verlangt wird. Ohne Befund
+    entscheidet der Satz aus der Wortprüfung: Eine Aufforderung genügt
+    («Geben Sie Ihre Gehaltsvorstellung an»); ein blosser Lohn, eine
+    «Entschädigung» oder eine «Vergütung» verlangt nichts.
     """
-    if str(job.get("salary_ask") or "").strip().casefold() == "nein":
-        return False
-    return bool(_salary_of(job))
+    return salary_asked(_salary_of(job), str(job.get("salary_ask") or ""))
 
 
 def _salary_of(job: dict[str, Any]) -> str:

@@ -37,7 +37,11 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.appointments import NextSteps
-from ..core.salary import add_salary_line, mentions_salary, remove_salary_line
+from ..core.salary import (
+    add_salary_line,
+    remove_salary_line,
+    salary_needs_amount,
+)
 from .theme import tone
 from .workers import Task, wait_for_tasks
 
@@ -771,6 +775,7 @@ class DraftPreviewDialog(QDialog):
         salary_basis: str = "",
         salary_statement: str = "",
         salary_sentence: str = "",
+        salary_amount: str = "",
         heading: str = "Bewerbung prüfen",
         intro: str = "",
     ) -> None:
@@ -955,28 +960,35 @@ class DraftPreviewDialog(QDialog):
         self.salary_statement.setVisible(bool(salary_statement))
         layout.addWidget(self.salary_statement)
 
-        # Der Haken schaltet den Lohnsatz im Anschreiben ein und aus. Er steht
-        # nur bereit, wenn ein Satz bereitsteht und der Brief ihn aufnehmen
-        # kann; sonst bleibt er aus.
+        # Der Haken schaltet den Lohnsatz im Anschreiben ein und aus. Er ist
+        # immer bedienbar; daneben steht der berechnete Lohnwert. Ohne Betrag
+        # bleibt das Feld leer, und der Entwurf entsteht nicht.
         self._salary_sentence = str(salary_sentence or "").strip()
+        self._salary_amount = str(salary_amount or "").strip()
+        salary_row = QHBoxLayout()
         self.salary_check = QCheckBox("Lohnvorstellung im Anschreiben erwähnen")
         self.salary_check.setToolTip(
             "Den berechneten Lohnsatz ins Anschreiben einsetzen oder wieder "
-            "entfernen. Ohne Frage im Inserat, ohne belegten Median und ohne "
-            "Anschreiben bleibt der Haken aus."
+            "entfernen. Ohne belegten Median bleibt der Lohnwert leer; dann "
+            "lässt sich der Entwurf nicht erstellen."
         )
         in_letter = bool(self._salary_sentence) and self._salary_sentence in letter
         self.salary_check.setChecked(in_letter)
-        self.salary_check.setEnabled(
-            bool(self._salary_sentence)
-            and self._has_letter
-            and not (mentions_salary(letter) and not in_letter)
-        )
         self.salary_check.toggled.connect(self._toggle_salary_line)
+        salary_row.addWidget(self.salary_check)
+        self.salary_amount = QLineEdit(self._salary_amount)
+        self.salary_amount.setReadOnly(True)
+        self.salary_amount.setMaximumWidth(160)
+        self.salary_amount.setToolTip(
+            "Berechneter Jahreslohn inklusive 13. Monatslohn. Das Feld bleibt "
+            "leer, wenn kein belegter Median vorliegt."
+        )
+        salary_row.addWidget(self.salary_amount)
+        salary_row.addStretch(1)
+        layout.addLayout(salary_row)
         # Änderungen von Hand im Brief ändern auch Haken und Zeile.
         if self._has_letter:
             self.letter.textChanged.connect(self._sync_salary_state)
-        layout.addWidget(self.salary_check)
 
         # Worauf die Lohnvorstellung im Brief beruht: so lässt sich die Zahl
         # prüfen, bevor der Entwurf entsteht.
@@ -1025,9 +1037,12 @@ class DraftPreviewDialog(QDialog):
     # ------------------------------------------------------------------
     def _toggle_salary_line(self, checked: bool) -> None:
         """Den Lohnsatz im Anschreiben einsetzen oder wieder entfernen."""
-        if not self._salary_sentence or not self._has_letter:
+        text = self.letter.toPlainText() if self._has_letter else ""
+        if not self._has_letter or not self._salary_sentence:
+            # Ohne berechneten Satz bleibt der Brief, wie er ist. Der Haken
+            # merkt den Wunsch, und «Entwurf erstellen» hält an.
+            self._salary_statement_note(checked)
             return
-        text = self.letter.toPlainText()
         new_text = (
             add_salary_line(text, self._salary_sentence)
             if checked
@@ -1037,32 +1052,62 @@ class DraftPreviewDialog(QDialog):
         # und Zeile danach richtig.
         if new_text != text:
             self.letter.setPlainText(new_text)
+        else:
+            self._salary_statement_note(checked)
+
+    def _salary_statement_note(self, checked: bool) -> None:
+        """Die Zeile über den Karten sagt, was der Haken gerade bedeutet."""
+        if not checked:
+            self.salary_statement.setText("Die Lohnvorstellung steht nicht im Brief.")
+        elif self._salary_amount:
+            self.salary_statement.setText("Die Lohnvorstellung steht im Brief.")
+        else:
+            self.salary_statement.setText(
+                "Der Lohnwert fehlt. Darum steht keine Lohnvorstellung im "
+                "Brief. Entweder den Haken entfernen oder ein Profil mit "
+                "belegtem Median einsetzen; sonst lässt sich die E-Mail "
+                "nicht erstellen."
+            )
+        self.salary_statement.setVisible(True)
 
     def _sync_salary_state(self) -> None:
         """Haken und Zeile folgen dem Brieftext, auch nach Änderungen von Hand."""
         if not hasattr(self, "salary_check") or not self._has_letter:
             return
         text = self.letter.toPlainText()
-        in_letter = bool(self._salary_sentence) and self._salary_sentence in text
+        if not self._salary_sentence:
+            # Ohne berechneten Satz folgt der Haken dem Wunsch, nicht dem Text.
+            self._salary_statement_note(self.salary_check.isChecked())
+            return
+        in_letter = self._salary_sentence in text
         if self.salary_check.isChecked() != in_letter:
             # Kein Signal: Das Setzen soll den Text nicht noch einmal ändern.
             self.salary_check.blockSignals(True)
             self.salary_check.setChecked(in_letter)
             self.salary_check.blockSignals(False)
-        self.salary_check.setEnabled(
-            bool(self._salary_sentence)
-            and not (mentions_salary(text) and not in_letter)
-        )
         if in_letter:
             self.salary_statement.setText("Die Lohnvorstellung steht im Brief.")
-        elif self._salary_sentence:
+        else:
             self.salary_statement.setText(
                 "Die Lohnvorstellung steht nicht im Brief."
             )
-        else:
-            # Ohne berechneten Satz nennt die Zeile weiter den Grund.
-            self.salary_statement.setText(self._salary_statement_base)
         self.salary_statement.setVisible(bool(self.salary_statement.text()))
+
+    def accept(self) -> None:
+        """Entwurf erstellen – nicht, solange der Lohnwert fehlt."""
+        if salary_needs_amount(
+            self.salary_check.isChecked(), self._salary_amount
+        ):
+            QMessageBox.warning(
+                self,
+                "Lohnvorstellung",
+                "Der Lohnwert fehlt. Ohne Betrag kann die Lohnvorstellung "
+                "nicht im Brief stehen. Entweder den Haken «Lohnvorstellung "
+                "im Anschreiben erwähnen» entfernen oder ein Profil mit "
+                "belegtem Median einsetzen.",
+            )
+            return
+        super().accept()
 
     def letter_text(self) -> str:
         return self.letter.toPlainText() if self._has_letter else ""

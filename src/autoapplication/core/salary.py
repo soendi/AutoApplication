@@ -291,8 +291,15 @@ ROUNDING = int(
 # («Gehaltsvorstellung», «Lohnangabe») und eine Aufforderung mit Verb
 # («Bitte den Lohn angeben»).
 _ASK = re.compile(
+    # «Gehaltsvorstellung», «Lohnangabe», «Gehaltswünsche», «Gehaltswuensche».
     r"\b(?:gehalts?|lohns?|sal(?:ä|ae)rs?|salairs?)[\s\-]*"
-    r"(?:vorstellung|angabe|wunsch|erwartung)\w*"
+    r"(?:vorstellung|angabe|wunsch|wuensch|wünsch|erwartung)\w*"
+    # Umgekehrte Reihenfolge: «Angabe des Lohns».
+    r"|\b(?:angabe|vorstellung|wunsch|wuensch|wünsch)\w*\b"
+    r"[^.!?\n]{0,30}?"
+    r"\b(?:gehalts?|lohns?|sal(?:ä|ae)rs?)\w*\b"
+    # Zusammengesetzt andersherum: «Wunschgehalt», «Wunschlohn».
+    r"|\b(?:wunsch|wuensch|wünsch)(?:gehalt|lohn|sal(?:ä|ae)r)\w*"
     r"|\b(?:gehalt|lohn|sal(?:ä|ae)r|salair)\b"
     r"(?!\w*(?:ausweis|fortzahlung|abrechnung|system|entwicklung|"
     r"nebenkosten|gleichheit|politik|niveau|anteil|summe|auszahlung|"
@@ -727,6 +734,21 @@ def asks_for_salary(text: str | None) -> bool:
     keine Frage, zählt aber.
     """
     return bool(_ASK.search(plain_ad_text(text)))
+
+
+def salary_asked(sentence: str, verdict: str = "") -> bool:
+    """Verlangt die Anzeige eine Gehaltsvorstellung?
+
+    Der KI-Befund entscheidet, wenn er da ist: «ja» gibt das «G», «nein»
+    lässt es weg. Ohne Befund (keine KI, alter Eintrag) entscheidet der Satz
+    der Wortprüfung.
+    """
+    answer = str(verdict or "").strip().casefold()
+    if answer == "ja":
+        return True
+    if answer == "nein":
+        return False
+    return bool(str(sentence or "").strip())
 
 
 def salary_hint(*texts: str | None) -> str:
@@ -1205,6 +1227,13 @@ def _group_from_text(haystack: str, use_list: bool = True) -> str:
         return exact[1]
     if keyword:
         return keyword
+    # Einkauf ohne Leitung: Die Berufsliste des SGB führt «Einkaufsassistent»
+    # (33), «Einkaufsdisponent» (33), «Einkaufskoordinator» (33) und
+    # «Einkaufsfachmann» (33). «Mitarbeiter/in Einkauf» nennt nur das
+    # Fachgebiet und hatte darum keinen Betrag. «Einkaufszentrum» bleibt bei
+    # seiner Gruppe (14).
+    if "einkauf" in haystack and "einkaufszentrum" not in haystack:
+        return "33"
     # Kein Stichwort trifft: Die Berufsliste des SGB entscheidet. Sie nennt
     # für den Beruf eine Zeile mit Code, also einen Beleg. Ohne Treffer bleibt
     # es leer - eine Auffanggruppe wäre geschätzt.
@@ -2729,6 +2758,15 @@ def salary_comparison(
 def mentions_salary(text: str | None) -> bool:
     """Nennt der Text schon eine Lohnvorstellung oder einen Betrag?"""
     return bool(_SALARY_IN_LETTER.search(str(text or "")))
+
+
+def salary_needs_amount(checked: bool, amount: str | None) -> bool:
+    """Fehlt der Lohnwert, obwohl der Haken gesetzt ist?
+
+    Dann darf kein Entwurf entstehen: Der Brief würde eine Lohnvorstellung
+    ankündigen, ohne einen Betrag zu nennen.
+    """
+    return bool(checked) and not str(amount or "").strip()
 
 
 def remove_salary_line(letter: str, sentence: str) -> str:
