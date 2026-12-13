@@ -210,7 +210,11 @@ def test_draft_preview_shows_the_wage_and_refuses_without_it(app, monkeypatch) -
     )
     # Ohne Lohnwert bleibt das Feld leer.
     dialog = DraftPreviewDialog(
-        None, subject="Bewerbung", body="Text.", letter=brief
+        None,
+        email="bewerbung@firma.ch",
+        subject="Bewerbung",
+        body="Text.",
+        letter=brief,
     )
     assert dialog.salary_amount.text() == ""
     assert dialog.salary_check.isEnabled() is True
@@ -233,6 +237,7 @@ def test_draft_preview_shows_the_wage_and_refuses_without_it(app, monkeypatch) -
     )
     with_wage = DraftPreviewDialog(
         None,
+        email="bewerbung@firma.ch",
         subject="Bewerbung",
         body="Text.",
         letter=full,

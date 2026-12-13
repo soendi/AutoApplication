@@ -1093,22 +1093,6 @@ class DraftPreviewDialog(QDialog):
             )
         self.salary_statement.setVisible(bool(self.salary_statement.text()))
 
-    def accept(self) -> None:
-        """Entwurf erstellen – nicht, solange der Lohnwert fehlt."""
-        if salary_needs_amount(
-            self.salary_check.isChecked(), self._salary_amount
-        ):
-            QMessageBox.warning(
-                self,
-                "Lohnvorstellung",
-                "Der Lohnwert fehlt. Ohne Betrag kann die Lohnvorstellung "
-                "nicht im Brief stehen. Entweder den Haken «Lohnvorstellung "
-                "im Anschreiben erwähnen» entfernen oder ein Profil mit "
-                "belegtem Median einsetzen.",
-            )
-            return
-        super().accept()
-
     def letter_text(self) -> str:
         return self.letter.toPlainText() if self._has_letter else ""
 
@@ -1412,6 +1396,20 @@ class DraftPreviewDialog(QDialog):
         return "\n".join(lines)
 
     def accept(self) -> None:
+        # Ohne Lohnwert kein Entwurf, solange der Haken gesetzt ist: Der Brief
+        # würde eine Lohnvorstellung ankündigen, ohne einen Betrag zu nennen.
+        if salary_needs_amount(
+            self.salary_check.isChecked(), self._salary_amount
+        ):
+            QMessageBox.warning(
+                self,
+                "Lohnvorstellung",
+                "Der Lohnwert fehlt. Ohne Betrag kann die Lohnvorstellung "
+                "nicht im Brief stehen. Entweder den Haken «Lohnvorstellung "
+                "im Anschreiben erwähnen» entfernen oder ein Profil mit "
+                "belegtem Median einsetzen.",
+            )
+            return
         email, _anrede, subject, _text, _letter, _files = self.values()
         if not email or "@" not in email or "." not in email.rsplit("@", 1)[-1]:
             QMessageBox.warning(
