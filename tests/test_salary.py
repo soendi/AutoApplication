@@ -110,8 +110,45 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Verkäuferin") == "5"
     assert occupational_group("Schreiner") == "7"
     assert occupational_group("Magaziner") == "8"
+    assert occupational_group("Maschinenführer") == "8"
     assert occupational_group("Geschäftsführer") == "1"
+    # Ein Assistent der Geschäftsleitung führt nichts.
+    assert occupational_group("Assistent der Geschäftsleitung") == "4"
+    assert occupational_group("Teamassistenz") == "4"
+    # Fehlende Wörter: Diese Titel fielen früher auf die Auffanggruppe 3 und
+    # zeigten 90 000 Franken.
+    assert occupational_group("Aushilfe") == "9"
+    assert occupational_group("Bauarbeiter") == "7"
+    assert occupational_group("Metzger") == "7"
+    assert occupational_group("Automobilmechatroniker") == "7"
+    assert occupational_group("Kurier") == "8"
+    assert occupational_group("Coiffeur") == "5"
+    assert occupational_group("Detaillist") == "5"
+    # Gesundheitsberufe: «Pflegefachfrau» enthält «pflege» und galt darum als
+    # Dienstleistung. T17 nennt für Gruppe 22 8'000 Franken im Monat.
+    assert occupational_group("Pflegefachfrau") == "22"
+    assert occupational_group("Pflegehelfer") == "5"
+    assert job_level_wage("Pflegefachfrau", canton="SG") == 100_000
+    # «Raumpflegerin» enthält «pflege» und galt darum als Verkauf.
+    assert occupational_group("Raumpflegerin") == "91"
     assert occupational_group("Hilfsarbeiter") == "9"
+
+
+def test_a_contact_person_does_not_decide_the_group() -> None:
+    # «Kontakt: Herr Muster, Produktionsleiter» machte aus einem
+    # Maschinenführer einen Produktionsleiter: 120 000 statt 70 000 Franken.
+    ad = (
+        "Als Maschinenführer bedienen Sie unsere Anlagen.\n"
+        "Kontakt: Herr Muster, Produktionsleiter, Telefon 071 000 00 00."
+    )
+    assert occupational_group("Maschinenführer", ad) == "8"
+    assert job_level_wage("Maschinenführer", ad, canton="SG") == 70_000
+    # Ohne Beruf im Titel zählt die Beschreibung – ohne die Kontaktperson.
+    assert occupational_group(
+        "Mitarbeiter/in",
+        "Aufgaben: Montage von Baugruppen.\nIhre Ansprechpartnerin: "
+        "die Geschäftsführerin.",
+    ) == "7"
 
 
 def test_age_from_the_birthday() -> None:

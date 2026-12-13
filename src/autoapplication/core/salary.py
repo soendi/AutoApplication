@@ -46,6 +46,7 @@ MEDIAN_MONTHLY: dict[str, tuple[int, int]] = {
     "13": (9316, 9711),  # Kader in Produktion und Technik
     "14": (6048, 7167),  # Kader im Handel und Gastgewerbe
     "2": (8492, 9652),  # akademische Berufe
+    "22": (7821, 8685),  # Gesundheitsberufe
     "3": (6927, 7964),  # Technik und gleichrangige Berufe
     "31": (6912, 7592),  # technische Fachkräfte
     "33": (7408, 8719),  # kaufmännische Fachkräfte
@@ -234,7 +235,7 @@ DATA_SOURCES: tuple[tuple[str, str], ...] = (
         "Quelle Untergruppe",
         "BFS, LSE 2024, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
-        "Fachkräfte, Reinigung; Stand 24.02.2026",
+        "Fachkräfte, Gesundheitsberufe, Reinigung; Stand 24.02.2026",
     ),
 )
 # Median je Altersband, im Verhältnis zum Gesamtmedian (T9_b).
@@ -301,6 +302,10 @@ _MARKET_WORDS = (
     "verkauf", "handel", "filial", "restaurant", "hotel", "gastro",
     "markt", "shop", "service",
 )
+# Assistenten der Geschäftsleitung führen nichts: Sie arbeiten in Büro und
+# Verwaltung. Ohne diese Regel trifft «geschäftsleit» in ihrem Titel zu und
+# macht aus 80 000 Franken 120 000.
+_ASSIST_WORDS = ("assistenz", "assistent", "sekretär", "sekretaer")
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "1",
@@ -327,6 +332,11 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "chemiker", "physiker", "statistiker", "designer",
         ),
     ),
+    # Untergruppe 22: Gesundheitsberufe (T17, 8'000 Franken im Monat).
+    # «Pflegefachfrau» enthält «pflege» und galt darum als Dienstleistung
+    # (5) – das sind 20 000 Franken zu wenig. «Pflege» allein bleibt
+    # Dienstleistung, weil Pflegehilfe dort hingehört.
+    ("22", ("pflegefach", "diplompflege", "dipl. pflege", "pflegeexpert")),
     # Untergruppe 33: kaufmännische Fachkräfte. Steht vor «4», weil ein
     # «Sachbearbeiter» in den Lohnerhebungen über der Bürokraft liegt.
     ("33", ("sachbearbeit", "buchhalter", "buchhalterin")),
@@ -335,7 +345,17 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
         (
             "kaufmann", "kauffrau", "sekretär", "sekretärin", "assistent",
             "assistentin", "empfang", "administration", "verwaltung",
-            "call center", "backoffice", "personalwesen",
+            "call center", "callcenter", "backoffice", "personalwesen",
+        ),
+    ),
+    # Untergruppe 91: Reinigung. Steht vor «5» und «9»: «Raumpflegerin»
+    # enthält «pflege», und Reinigung liegt unter dem Median aller
+    # Hilfsarbeiten.
+    (
+        "91",
+        (
+            "reinigung", "raumpfleg", "putz", "gebäudereinig",
+            "hauswart", "abwart", "zimmermädchen",
         ),
     ),
     (
@@ -344,7 +364,7 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "verkäufer", "verkäuferin", "verkauf", "berater", "beraterin",
             "kassier", "koch", "köchin", "service", "restaurant", "hotel",
             "pflege", "betreuer", "betreuerin", "kundenberater", "rezeption",
-            "sicherheit", "polizei",
+            "sicherheit", "polizei", "coiff", "detaillist", "detailhandel",
         ),
     ),
     (
@@ -357,7 +377,8 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "schreiner", "mechaniker", "mechanikerin", "elektriker",
             "elektrikerin", "polymechaniker", "automatiker", "mauer",
             "maler", "metallbauer", "bäcker", "bäckerin", "schlosser",
-            "installateur", "montage", "handwerk",
+            "installateur", "montage", "handwerk", "bauarbeiter", "metzger",
+            "mechatroniker",
         ),
     ),
     (
@@ -366,19 +387,16 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "maschinenführer", "maschinenfuehrer", "anlagenführer", "stapler",
             "lagerist", "magaziner", "lager", "logistik", "kommissionier",
             "chauffeur", "fahrer", "fahrerin", "produktionsmitarbeiter",
-            "versand",
+            "versand", "kurier",
         ),
     ),
-    # Untergruppe 91: Reinigung. Steht vor «9», weil Reinigung unter dem
-    # Median aller Hilfsarbeiten liegt.
     (
-        "91",
+        "9",
         (
-            "reinigung", "raumpfleg", "putz", "gebäudereinig",
-            "hauswart", "abwart", "zimmermädchen",
+            "hilfsarbeit", "küchenhilfe", "packer", "aushilfe", "praktikant",
+            "praktikum", "lernende", "lehrstelle", "schnupper",
         ),
     ),
-    ("9", ("hilfsarbeit", "küchenhilfe", "packer")),
 )
 
 # Eine Lohnangabe, die schon im Brief steht (etwa von der KI).
@@ -505,17 +523,25 @@ def salary_mention(text: str | None) -> str:
     return ""
 
 
-def occupational_group(*texts: str) -> str:
-    """Berufsgruppe aus Titel und Beschreibung; sonst «3».
+# Sätze mit einer Kontaktperson beschreiben nicht die Stelle. Ohne diese
+# Regel machte «Kontakt: Herr Muster, Produktionsleiter» aus einem
+# Maschinenführer einen Produktionsleiter und aus 70 000 Franken 120 000.
+_CONTACT = re.compile(
+    r"kontakt|ansprechpartner|ansprechperson|ansprechstelle|auskunft|"
+    r"fragen an|bewerbung|telefon|tel\.|e-?mail|rapportier|unterstellt|"
+    r"vorgesetzt|berichtet direkt|wenden sie sich",
+    re.IGNORECASE,
+)
 
-    Meist ist es eine Hauptgruppe (1-9). Für fünf Fälle zählt die genauere
-    Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
-    im Handel und Gastgewerbe (14), technische Fachkräfte (31), kaufmännische
-    Fachkräfte (33) und Reinigung (91). Die Hauptgruppe allein läge dort zu
-    hoch oder zu tief. Bauleiter und Bauführer zählen zu den technischen
-    Fachkräften, Leiter einer Gruppe ebenso.
-    """
-    haystack = " ".join(str(item or "") for item in texts).casefold()
+
+def _role_text(text: str) -> str:
+    """Anzeigentext ohne die Sätze mit einer Kontaktperson."""
+    sentences = re.split(r"(?<=[.!?])\s+|\n+", str(text or ""))
+    return " ".join(part for part in sentences if not _CONTACT.search(part))
+
+
+def _group_from_text(haystack: str) -> str:
+    """Berufsgruppe aus einem Text; leer, wenn kein Stichwort passt."""
     if any(word in haystack for word in _PLANT_WORDS):
         return "13"
     if any(word in haystack for word in _SITE_WORDS):
@@ -526,9 +552,39 @@ def occupational_group(*texts: str) -> str:
         if any(word in haystack for word in _MARKET_WORDS):
             return "14"
         return "31"
+    if any(word in haystack for word in _ASSIST_WORDS):
+        return "4"
     for group, words in _GROUPS:
         if any(word in haystack for word in words):
             return group
+    return ""
+
+
+def occupational_group(*texts: str) -> str:
+    """Berufsgruppe aus dem Titel; die Beschreibung zählt nur als Ersatz.
+
+    Meist ist es eine Hauptgruppe (1-9). Für sechs Fälle zählt die genauere
+    Untergruppe aus Tabelle T17: Kader in Produktion und Technik (13), Kader
+    im Handel und Gastgewerbe (14), Gesundheitsberufe (22), technische
+    Fachkräfte (31), kaufmännische Fachkräfte (33) und Reinigung (91). Die
+    Hauptgruppe allein läge dort zu hoch oder zu tief. Bauleiter und Bauführer
+    zählen zu den technischen Fachkräften, Leiter einer Gruppe ebenso.
+
+    Der Titel nennt die Stelle und entscheidet darum allein. Die Beschreibung
+    zählt nur, wenn der Titel keine Berufsangabe enthält – und dann ohne die
+    Sätze mit einer Kontaktperson. Sonst hinge der Lohn an der Person, an die
+    die Bewerbung geht.
+    """
+    values = [str(item or "") for item in texts]
+    if not values:
+        return "3"
+    found = _group_from_text(values[0].casefold())
+    if found:
+        return found
+    for value in values[1:]:
+        found = _group_from_text(_role_text(value).casefold())
+        if found:
+            return found
     return "3"
 
 
@@ -1083,6 +1139,7 @@ _GROUP_LABEL = {
     "31": "technische Fachkräfte",
     "14": "Kader im Handel und Gastgewerbe",
     "33": "kaufmännische Fachkräfte",
+    "22": "Gesundheitsberufe",
     "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",

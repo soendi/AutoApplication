@@ -11,8 +11,9 @@ liefern die Zahlen:
   Geschlecht. Daraus kommt ``MEDIAN_MONTHLY``.
 * ``T17`` – Median nach Berufsgruppe (CH-ISCO-19), Lebensalter und
   Geschlecht. Daraus kommen die Untergruppen ``13`` (Kader in Produktion und
-  Technik), ``14`` (Kader im Handel), ``31`` (technische Fachkräfte), ``33``
-  (kaufmännische Fachkräfte) und ``91`` (Reinigung) für ``MEDIAN_MONTHLY``.
+  Technik), ``14`` (Kader im Handel), ``22`` (Gesundheitsberufe), ``31``
+  (technische Fachkräfte), ``33`` (kaufmännische Fachkräfte) und ``91``
+  (Reinigung) für ``MEDIAN_MONTHLY``.
   Die Datei ist eine Excel-Tabelle.
 
 Aufruf (Entwicklungsrechner, braucht Netzzugang):
@@ -50,6 +51,7 @@ GROUP_LABELS = {
     "13": "Kader in Produktion und Technik",
     "31": "technische Fachkräfte",
     "14": "Kader im Handel und Gastgewerbe",
+    "22": "Gesundheitsberufe",
     "33": "kaufmännische Fachkräfte",
     "91": "Reinigung",
     "1": "Führungskräfte",
@@ -64,11 +66,11 @@ GROUP_LABELS = {
 }
 # Reihenfolge in der Zieldatei: Hauptgruppe, darunter ihre Untergruppe.
 GROUP_ORDER = (
-    "1", "13", "14", "2", "3", "31", "33", "4", "5", "6", "7", "8", "9",
-    "91",
+    "1", "13", "14", "2", "22", "3", "31", "33", "4", "5", "6", "7",
+    "8", "9", "91",
 )
 # Untergruppen aus T17 und ihre Zeile in der Tabelle.
-SUBGROUP_CODES = ("13", "14", "31", "33", "91")
+SUBGROUP_CODES = ("13", "14", "22", "31", "33", "91")
 EDUCATION_LABELS = {
     "Universitäre Hochschule (UNI,ETH)": ("uni", "Universität, ETH"),
     "Fachhochschule (FH), Pädagogische Hochschule (PH) oder gleichwertige Ausbildung": (
@@ -126,7 +128,7 @@ SOURCE_ROWS = (
         "Quelle Untergruppe",
         "BFS, LSE {year}, Tabelle T17 «Monatlicher Bruttolohn nach "
         "Berufsgruppen, Lebensalter und Geschlecht» – Kader, kaufmännische "
-        "Fachkräfte, Reinigung; Stand {stand_sub}",
+        "Fachkräfte, Gesundheitsberufe, Reinigung; Stand {stand_sub}",
     ),
 )
 

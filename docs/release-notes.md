@@ -1,3 +1,33 @@
+## AutoApplication 1.2.40
+
+### Behoben
+
+- **Der Titel entscheidet die Berufsgruppe.** Bisher zählte auch die
+  Beschreibung. Dort steht oft eine Kontaktperson: «Kontakt: Herr Muster,
+  Produktionsleiter» machte so aus einem Maschinenführer einen
+  Produktionsleiter – Gruppe 8 statt 13, in der Ostschweiz CHF 70'000 statt
+  CHF 120'000. Jetzt zählt der Titel allein. Die Beschreibung entscheidet nur,
+  wenn der Titel keinen Beruf nennt, und dann ohne die Sätze mit
+  Kontaktangaben.
+- **Fehlende Wörter ergänzt.** Aushilfe, Praktikant und Lernende fielen auf die
+  Auffanggruppe 3 und zeigten CHF 90'000; jetzt Gruppe 9 mit CHF 60'000.
+  Bauarbeiter, Metzger und Mechatroniker zählen als Handwerk (7, CHF 70'000),
+  Kurier als Anlagen und Maschinen (8, CHF 70'000), Coiffeur und Detaillist als
+  Dienstleistung und Verkauf (5, CHF 60'000). «Raumpflegerin» enthält
+  «pflege» und galt als Verkauf; jetzt Reinigung (91, CHF 60'000).
+- **Assistenten der Geschäftsleitung führen nichts.** «Geschäftsleit» im Titel
+  machte sie zu Führungskräften (CHF 120'000). Sie zählen jetzt als Büro und
+  Verwaltung (4, CHF 80'000).
+
+### Neu
+
+- **Untergruppe Gesundheitsberufe (22).** Pflegefachfrau und Pflegefachmann
+  zählten als Dienstleistung (CHF 60'000). Die neue Untergruppe aus Tabelle
+  T17 nennt CHF 8'000 im Monat; das BFS nennt für Pflegefachpersonal CHF
+  7'719 (LSE 2024). Die Spalte «Lohn» zeigt jetzt CHF 100'000 in der
+  Ostschweiz und CHF 110'000 in der Schweiz. Pflegehelfer bleiben bei Gruppe
+  5. Die Zeile «Quelle Untergruppe» nennt die Gesundheitsberufe mit.
+
 ## AutoApplication 1.2.39
 
 ### Behoben

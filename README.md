@@ -1,4 +1,4 @@
-# AutoApplication 1.2.39
+# AutoApplication 1.2.40
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -253,12 +253,15 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   und Geschlecht (Universität, Fachhochschule, eidg. Fachausweis, Maturität,
   Berufsausbildung, ohne Abschluss), nach Berufsgruppe der Stelle sowie nach
   Altersband (unter 20, 20–29, 30–39, 40–49, 50–64, über 64).
-  Für fünf Berufe zählt die genauere Untergruppe aus Tabelle T17: Kader in
+  Für sechs Berufe zählt die genauere Untergruppe aus Tabelle T17: Kader in
   Produktion und Technik (Produktions-, Fertigungs- und Betriebsleiter),
   technische Fachkräfte (Team-, Schicht- und Gruppenleiter), Kader im Handel
-  und Gastgewerbe (Filial-, Verkaufs- und Teamleiter im Handel), kaufmännische
-  Fachkräfte (Sachbearbeiter, Buchhalter) und Reinigung (Reinigungskraft,
-  Hauswart). Die Hauptgruppe allein läge dort zu hoch oder zu tief.
+  und Gastgewerbe (Filial-, Verkaufs- und Teamleiter im Handel),
+  Gesundheitsberufe (Pflegefachfrau, Pflegefachmann), kaufmännische Fachkräfte
+  (Sachbearbeiter, Buchhalter) und Reinigung (Reinigungskraft, Hauswart). Die
+  Hauptgruppe allein läge dort zu hoch oder zu tief. Der Median der
+  Gesundheitsberufe beträgt CHF 8'000 im Monat; das BFS nennt für das
+  Pflegefachpersonal CHF 7'719 (LSE 2024).
   **Das Alter gibt nur einen Abschlag:** Junge (bis 29) und ältere Bewerbungen
   (über 64) liegen tiefer. Für mittlere Jahrgänge gibt es keinen Zuschlag –
   sonst zählte das Alter doppelt, weil die Mediane schon alle Altersgruppen
@@ -299,9 +302,12 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   eine PLZ sind.
 - **Spalte «Lohn» und Mindestlohn.** Die Spalte **Lohn** nennt den errechneten
   Jahreslohn jeder Stelle. Der Betrag richtet sich nach der Stelle: Median
-  ihrer Berufsgruppe aus Titel und Anzeige (bei Kadern, Leitungspersonen,
+  ihrer Berufsgruppe aus dem Titel (bei Kadern, Leitungspersonen,
   kaufmännischen Fachkräften und Reinigung die genauere Untergruppe), dazu der
-  Faktor der Grossregion.
+  Faktor der Grossregion. Der Titel entscheidet allein; die Beschreibung zählt
+  nur, wenn er keinen Beruf nennt, und dann ohne die Sätze mit einer
+  Kontaktperson. «Kontakt: Herr Muster, Produktionsleiter» macht so aus einem
+  Maschinenführer keinen Produktionsleiter.
   Ausbildung und Alter aus dem Profil zählen hier nicht, damit sich zwei
   Stellen vergleichen lassen. Die Auswahl **Lohn: alle** über der Liste blendet
   alle Stellen unter einer Grenze aus (CHF 60'000 bis 120'000); die Wahl bleibt
@@ -339,7 +345,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.39-Setup.exe` von der
+`AutoApplication-1.2.40-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
