@@ -1,4 +1,4 @@
-# AutoApplication 1.2.42
+# AutoApplication 1.2.43
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -258,10 +258,12 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Assistenzberufe im Gesundheitswesen: Total 6'203, Mittel 6'470.
   Für neun Berufe zählt die genauere Untergruppe aus Tabelle T17:
   Führungskräfte in Produktion und spezialisierten Dienstleistungen
-  (Produktions-, Fertigungs- und Betriebsleiter, auch Kita- und Hortleitung),
+  (Produktions-, Fertigungs- und Betriebsleiter, auch Kita-, Hort-, Heim-,
+  Wohnheim- und Schulleitung sowie Rektorat),
   technische Fachkräfte (Team-, Schicht- und Gruppenleiter), Kader im Handel
   und Gastgewerbe (Filial-, Verkaufs- und Teamleiter im Handel),
-  Gesundheitsberufe (Pflegefachfrau, Pflegefachmann), Assistenzberufe im
+  Gesundheitsberufe (Pflegefachfrau, Pflegefachmann, Pflegedienstleitung),
+  Assistenzberufe im
   Gesundheitswesen (Fachfrau und Fachmann Gesundheit, FaGe),   kaufmännische
   Fachkräfte (Sachbearbeiter, Buchhalter), soziale und juristische Fachkräfte
   (Sozialpädagoge), Betreuungsberufe (Fachfrau und Fachmann Betreuung, FaBe)
@@ -288,10 +290,11 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   BFS-Grossregion (Zürich, Ostschweiz, Ticino …) statt der ganzen Schweiz. Die
   private Adresse zählt dafür nicht. Ohne Angabe zur Ausbildung zählt die
   Berufsgruppe aus dem Stellentitel, mit dem regionalen Faktor. Der Median mal
-  13 ergibt den Jahreslohn; er wird auf die nächsten 10 000 Franken
-  aufgerundet und durch 13 geteilt. Der Monatslohn liegt so leicht über dem
-  Median. Macht die Aufrundung mehr als die halbe Stufe aus, nennt das
-  Lohnfenster einen Hinweis und eine kleinere Stufe. Die Mediane gelten für
+  13 ergibt den Jahreslohn; er wird auf die Stufe aus **Gehalt (aufrunden
+  auf)** aufgerundet und durch 13 geteilt. Bleibt das Feld leer, wird nicht
+  aufgerundet. Mit Aufrundung liegt der Monatslohn leicht über dem Median.
+  Macht die Aufrundung mehr als die halbe Stufe aus, nennt das Lohnfenster
+  einen Hinweis und eine kleinere Stufe. Die Mediane gelten für
   100 % Pensum: Schreibt die Anzeige ein kleineres Pensum aus, nennt der Satz
   zusätzlich den Monatslohn für dieses Pensum. Beim Speichern prüft das
   Programm das Geburtsdatum: Ein unlesbares Datum, ein Datum in der Zukunft
@@ -361,7 +364,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.42-Setup.exe` von der
+`AutoApplication-1.2.43-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

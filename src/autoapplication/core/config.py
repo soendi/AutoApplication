@@ -52,7 +52,8 @@ DEFAULTS: dict[str, Any] = {
         # Ausweise/Bewilligungen, z. B. «Führerausweis Kat. B».
         "ausbildung": "",
         # Aufrundung der Lohnvorstellung in Schritten von so vielen Franken.
-        "gehalt_rundung": "10000",
+        # Leer heisst: nicht aufrunden. Der Wert kommt vom Nutzer.
+        "gehalt_rundung": "",
         "ausweise": "",
         # Häkchen für Ausstattung, Ausweise und Bereitschaft. Sie sind bei
         # der Installation aus; der Bewerbungsreife-Check prüft sie gegen

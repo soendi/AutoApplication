@@ -10,8 +10,8 @@ Der Betrag kommt nie aus dem Inserat: Zahlen dort sind oft eine PLZ oder eine
 Telefonnummer. Grundlage ist immer der Median - zuerst nach Ausbildungsniveau
 (Tabelle nach Ausbildung und Geschlecht), ohne Angabe zur Ausbildung nach
 Berufsgruppe. Der Median mal 13 ergibt den Jahreslohn mit 13 Monatslöhnen;
-er wird auf die Schrittweite aus den Einstellungen aufgerundet (ohne Angabe
-auf 10 000 Franken). Der Jahreslohn durch 13 ist der Monatslohn. Wegen der
+er wird auf die Schrittweite aus den Einstellungen aufgerundet. Steht dort
+kein Wert, bleibt er genau. Der Jahreslohn durch 13 ist der Monatslohn. Mit
 Aufrundung liegt er leicht über dem Median.
 
 Alle Tabellen stammen aus der Lohnstrukturerhebung 2024; das Lohnfenster nennt
@@ -267,12 +267,12 @@ AGE_LABEL = {
     "50-64": "50–64",
     "über 64": "über 64",
 }
-# Schrittweite der Aufrundung, wenn das Profil keine brauchbare Angabe hat:
-# Sie kommt aus der Einstellung «Gehalt (aufrunden auf)». So gibt es nur eine
-# Zahl und nicht zwei.
+# Schrittweite der Aufrundung aus der Einstellung «Gehalt (aufrunden auf)».
+# So gibt es nur eine Zahl und nicht zwei. Steht dort kein Wert, ist die
+# Schrittweite 0: Dann wird nicht aufgerundet.
 ROUNDING = int(
     re.sub(r"\D", "", str(DEFAULTS["profile"].get("gehalt_rundung") or ""))
-    or 10_000
+    or 0
 )
 
 # Wörter, mit denen eine Anzeige nach dem Lohn FRAGT. Ein blosser Lohn,
@@ -319,6 +319,30 @@ _LEADER_WORDS = (
     "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
     "verkaufsleit", "restaurantleit", "stationsleit",
 )
+# Pflegedienstleitung: Die Berufsliste des SGB (Grundlage des Lohnrechners)
+# führt «Pflegedienstleiter» als 22 211 und damit in den Gesundheitsberufen
+# (22), nicht als Führungskraft (13). Obsan nennt denselben Code 22 211.
+_NURSING_LEAD_WORDS = ("pflegedienstleit",)
+# Heim- und Schulleitung: Die Berufsliste des SGB führt «Heimleiter»,
+# «Altersheimleiter», «Wohnheimleiter», «Schulleiter» und «Rektor» in Gruppe
+# 13 (CH-ISCO 1343/1344 für Heime, 1345 für Bildung). Ohne diese Wörter
+# traf «leitung» kein Stichwort: «Heimleitung» galt als Technik (3, 100 000),
+# «Pflegedienstleitung» als Dienstleistung (5, 70 000).
+_HOME_LEAD_WORDS = ("heimleit",)
+_SCHOOL_LEAD_WORDS = ("schulleit", "schuldirekt", "rektor")
+# Spitexleitung: Die Berufsliste des SGB führt «Spitexleiter / Spitexleiterin»
+# in Gruppe 13. Uber «leiter» galt der Titel bisher als Führungskraft der
+# Gruppe 1 (140 000 Franken).
+_SPITEX_WORDS = ("spitex",)
+# Getrennte Wörter: «Leiterin Pflegedienst» ist dieselbe Stelle wie
+# «Pflegedienstleiterin». Die Berufsliste des SGB führt sie als eigene Zeile in
+# Gruppe 22. «Leiter Heim» und «Leiter Schule» sind «Heimleiter» und
+# «Schulleiter», also Gruppe 13. Ohne diese Regel traf nur das Wort «leiter»
+# zu und machte daraus eine Führungskraft der Gruppe 1.
+_LEAD_WORDS = ("leit", "chef")
+_NURSING_SERVICE_WORDS = ("pflegedienst",)
+_HOME_WORDS = ("heim",)
+_SCHOOL_WORDS = ("schule",)
 _MARKET_WORDS = (
     "verkauf", "handel", "filial", "restaurant", "hotel", "gastro",
     "markt", "shop", "service",
@@ -617,6 +641,26 @@ def _group_from_text(haystack: str) -> str:
         word in haystack for word in ("leit", "chefin", "chef")
     ):
         return "13"
+    # «Assistenz der Schulleitung» führt nichts: Sie bleibt Büro (4).
+    assist = any(word in haystack for word in _ASSIST_WORDS)
+    if not assist and any(word in haystack for word in _NURSING_LEAD_WORDS):
+        return "22"
+    if not assist and any(
+        word in haystack
+        for word in _HOME_LEAD_WORDS + _SCHOOL_LEAD_WORDS
+    ):
+        return "13"
+    if (
+        not assist
+        and any(word in haystack for word in _SPITEX_WORDS)
+        and any(word in haystack for word in _LEAD_WORDS)
+    ):
+        return "13"
+    if not assist and any(word in haystack for word in _LEAD_WORDS):
+        if any(word in haystack for word in _NURSING_SERVICE_WORDS):
+            return "22"
+        if any(word in haystack for word in _HOME_WORDS + _SCHOOL_WORDS):
+            return "13"
     if any(word in haystack for word in _SITE_WORDS):
         return "31"
     if any(word in haystack for word in _LEADER_WORDS):
@@ -1064,19 +1108,27 @@ def birth_date_problem(value: str | None) -> str:
 
 
 def round_up(value: int, step: int = ROUNDING) -> int:
-    """Auf den nächsten Schritt aufrunden: 69 790 wird zu 70 000."""
+    """Auf den nächsten Schritt aufrunden: 69 790 wird zu 70 000.
+
+    Ohne Schritt (0) bleibt der Betrag unverändert.
+    """
+    if step <= 0:
+        return int(value)
     return ((value + step - 1) // step) * step
 
 
 def rounding_step(profile: dict[str, Any]) -> int:
     """Schritt für die Aufrundung aus den Einstellungen.
 
-    «Gehalt (aufrunden auf)» in «Persönlich»; ohne brauchbare Angabe gilt
-    der Standard aus derselben Einstellung (``DEFAULTS``).
+    «Gehalt (aufrunden auf)» in «Persönlich». Steht dort kein Wert, wird
+    nicht aufgerundet: 0 heisst «keine Aufrundung». Fehlt der Schlüssel ganz,
+    gilt der Standard aus derselben Einstellung (``DEFAULTS``) - so rechnen
+    Aufrufe ohne Profil wie bisher.
     """
+    if "gehalt_rundung" not in profile:
+        return ROUNDING
     raw = re.sub(r"\D", "", str(profile.get("gehalt_rundung") or ""))
-    value = int(raw) if raw else 0
-    return value if value > 0 else ROUNDING
+    return int(raw) if raw else 0
 
 
 def rounding_warning(rounded: int, brutto: int, step: int) -> str:
@@ -1198,8 +1250,9 @@ def job_level_wage(
     Faktor der Grossregion. Frauen und Männer zählen im Mittel, ein Altersband
     gibt es nicht: Der Wert soll die Stellen untereinander vergleichbar machen.
     Gerundet wird auf die nächste Stufe, nicht aufgerundet: Die Spalte zeigt
-    eine Schätzung, keine Forderung. Die Lohnvorstellung im Fenster rechnet
-    dagegen mit dem eigenen Profil und rundet auf.
+    eine Schätzung, keine Forderung. Ohne Stufe (0) bleibt der Betrag genau.
+    Die Lohnvorstellung im Fenster rechnet dagegen mit dem eigenen Profil und
+    rundet auf.
     """
     offer = salary_offer(
         {"gehalt_rundung": str(step)},
@@ -1226,7 +1279,9 @@ def annual_expectation(
     asks: bool | None = None,
     pensum: str = "",
 ) -> int | None:
-    """Jahreslohn inkl. 13. Monatslohn, aufgerundet - oder ``None``.
+    """Jahreslohn inkl. 13. Monatslohn, aufgerundet oder genau - ``None``.
+
+    Ohne Schrittweite in den Einstellungen wird nicht aufgerundet.
 
     Die Anzeige muss nach dem Lohn fragen. Der Betrag kommt nie aus dem
     Inserat, sondern aus dem Median der BFS-Löhne; eine Zahl im Text kann
@@ -1374,10 +1429,15 @@ def salary_basis(
     brutto = median * 13
     rounded = round_up(brutto, step)
     monthly = int(round(rounded / 13))
+    ending = (
+        f"Jahreslohn aufgerundet auf CHF {format_chf(rounded)}, "
+        if step > 0
+        else "keine Aufrundung, "
+    )
     text = (
         f"{source}, Median CHF {format_chf(median)} im Monat "
         f"({_GENDER_LABEL[index]}), {band}, x 13 = CHF {format_chf(brutto)}, "
-        f"Jahreslohn aufgerundet auf CHF {format_chf(rounded)}, "
+        f"{ending}"
         f"Monatslohn CHF {format_chf(monthly)}."
     )
     _low, high = pensum_range(pensum)
@@ -1440,8 +1500,12 @@ def salary_calculation(
         ("Medianlohn", median),
         (
             "Aufrundung",
-            f"+CHF {format_chf(rounded - brutto)} auf CHF {format_chf(rounded)} "
-            f"(Schritte von CHF {format_chf(step)})",
+            (
+                f"+CHF {format_chf(rounded - brutto)} auf CHF "
+                f"{format_chf(rounded)} (Schritte von CHF {format_chf(step)})"
+                if step > 0
+                else "keine Aufrundung"
+            ),
         ),
         ("Jahreslohn inkl. 13. Monatslohn", f"CHF {format_chf(rounded)}"),
         (
@@ -1555,8 +1619,12 @@ def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
         ("x 13 Monate", f"CHF {format_chf(brutto)}"),
         (
             "Aufrundung",
-            f"+CHF {format_chf(rounded - brutto)} auf CHF {format_chf(rounded)} "
-            f"(Schritte von CHF {format_chf(step)})",
+            (
+                f"+CHF {format_chf(rounded - brutto)} auf CHF "
+                f"{format_chf(rounded)} (Schritte von CHF {format_chf(step)})"
+                if step > 0
+                else "keine Aufrundung"
+            ),
         ),
         ("Jahreslohn inkl. 13. Monatslohn", f"CHF {format_chf(rounded)}"),
         ("Monatslohn (Jahreslohn : 13)", f"CHF {format_chf(monthly)}"),
@@ -1660,8 +1728,12 @@ def salary_details(
         ("Geburtsdatum", birth_text),
         (
             "Aufrundung",
-            f"auf CHF {format_chf(step)} – Einstellungen > Persönlich > "
-            "«Gehalt (aufrunden auf)»",
+            (
+                f"auf CHF {format_chf(step)} – Einstellungen > Persönlich > "
+                "«Gehalt (aufrunden auf)»"
+                if step > 0
+                else "keine – das Feld «Gehalt (aufrunden auf)» ist leer"
+            ),
         ),
         (
             "Kanton der Stelle",

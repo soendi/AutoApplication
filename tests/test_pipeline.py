@@ -3616,6 +3616,30 @@ def test_letter_names_the_salary_when_the_ad_asks(tmp_path) -> None:
     assert "Lohnvorstellung" not in preview["body"]
 
 
+def test_the_letter_rounds_with_the_step_from_the_settings(tmp_path) -> None:
+    # Der Brief rundet nur auf die Stufe aus «Gehalt (aufrunden auf)».
+    # Gruppe 13 im Kanton Zürich: 10'256 x 13 = 133'328. Mit 5'000 gibt das
+    # 135'000, mit dem Standard 10'000 gäbe es 140'000.
+    job = replace(
+        MATCHING,
+        id="ostjob:9",
+        source_id="9",
+        title="Kita-Leiterin",
+        description=(
+            "Leitung einer Kita. Bitte nennen Sie uns Ihre Gehaltsvorstellung."
+        ),
+        canton="ZH",
+    )
+    pipeline, _store, _outlook, settings = _pipeline(tmp_path, jobs=[job])
+    settings.set("profile.gehalt_rundung", "5000")
+    pipeline.run_search()
+
+    preview = pipeline.draft_preview(job.id)
+
+    assert "CHF 135'000" in preview["letter"]
+    assert "CHF 140'000" not in preview["letter"]
+
+
 def test_no_salary_in_the_letter_without_a_question(tmp_path) -> None:
     pipeline, _store, _outlook, _settings = _pipeline(tmp_path)
     pipeline.run_search()
@@ -3664,6 +3688,7 @@ def test_draft_preview_shows_the_salary_basis(tmp_path) -> None:
     settings.set("profile.geschlecht", "m")
     settings.set("profile.ausbildung", "Speditionskaufmann EFZ")
     settings.set("profile.geburtsdatum", "01.01.1985")
+    settings.set("profile.gehalt_rundung", "10000")
     pipeline.run_search()
 
     basis = pipeline.draft_preview(job.id)["salary_basis"]
@@ -3688,6 +3713,7 @@ def test_salary_region_comes_from_the_job_address(tmp_path) -> None:
     settings.set("profile.geschlecht", "m")
     settings.set("profile.ausbildung", "Fachhochschule")
     settings.set("profile.geburtsdatum", "01.05.1980")
+    settings.set("profile.gehalt_rundung", "10000")
     settings.set("profile.plz", "8000")
     settings.set("profile.wohnort", "Zürich")
     pipeline.run_search()

@@ -34,6 +34,7 @@ from autoapplication.core.salary import (
     round_up,
     salary_basis,
     salary_mention,
+    salary_offer,
     salary_sentence,
 )
 
@@ -85,7 +86,11 @@ def test_numbers_in_the_ad_never_become_the_wage() -> None:
 
 def test_median_of_the_occupation_gives_the_expectation() -> None:
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
-    profile = {"geschlecht": "m", "geburtsdatum": "01.01.1980"}
+    profile = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.01.1980",
+        "gehalt_rundung": "10000",
+    }
     # Dienstleistung/Verkauf, Mann, 40-49: 5 938 x 13 = 77 194 -> 80 000.
     assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 80_000
 
@@ -130,31 +135,31 @@ def test_occupation_group_from_the_title() -> None:
     # Dienstleistung. T17 nennt für Gruppe 22 8'000 Franken im Monat.
     assert occupational_group("Pflegefachfrau") == "22"
     assert occupational_group("Pflegehelfer") == "5"
-    assert job_level_wage("Pflegefachfrau", canton="SG") == 100_000
+    assert job_level_wage("Pflegefachfrau", canton="SG", step=10_000) == 100_000
     # «Pflegeassistentin» enthält «assistent», ist aber ein Pflegeberuf: Das
     # BFS führt sie unter 53 210, Hauptgruppe 5. Früher stand dort Gruppe 4
     # (Büro und Verwaltung) mit 80 000 Franken.
     assert occupational_group("Pflegeassistentin") == "5"
     assert occupational_group("Pflegeassistent SRK") == "5"
     assert occupational_group("Assistentin Gesundheit und Soziales") == "5"
-    assert job_level_wage("Pflegeassistentin", canton="SG") == 60_000
+    assert job_level_wage("Pflegeassistentin", canton="SG", step=10_000) == 60_000
     # Die Fachfrau Betreuung (FaBe) trägt den ISCO-Code 53 222 und gehört zu
     # den Betreuungsberufen (T17: 5 629 Franken im Monat). Früher stand dort
     # die Auffanggruppe Technik mit 100 000 Franken.
     assert occupational_group("Fachfrau Betreuung") == "53"
     assert occupational_group("Fachmann Betreuung") == "53"
     assert occupational_group("FaBe") == "53"
-    assert job_level_wage("Fachfrau Betreuung", canton="SG") == 70_000
+    assert job_level_wage("Fachfrau Betreuung", canton="SG", step=10_000) == 70_000
     # Sozialpädagogen sind soziale Fachkräfte (34), nicht Technik. T17 nennt
     # 7 078 Franken im Monat; auf die nächste Stufe sind das 90 000.
     assert occupational_group("Sozialpädagogin") == "34"
-    assert job_level_wage("Sozialpädagogin", canton="SG") == 90_000
+    assert job_level_wage("Sozialpädagogin", canton="SG", step=10_000) == 90_000
     # Kita-, Hort- und Tagesheimleitung: BFS-Code 1341, Untergruppe 13.
     # «leiter» allein machte daraus Gruppe 1 mit 130 000 Franken.
     assert occupational_group("Kitaleiterin") == "13"
     assert occupational_group("Hortleiterin") == "13"
     assert occupational_group("Leiterin Kita") == "13"
-    assert job_level_wage("Kitaleiterin", canton="SG") == 120_000
+    assert job_level_wage("Kitaleiterin", canton="SG", step=10_000) == 120_000
     # Die Zeile «Grundlage» nennt die Gruppe mit dem Namen aus T17.
     # «Kader in Produktion und Technik» passte nicht zu einer Kita-Leitung.
     assert "spezialisierten Dienstleistungen" in salary_basis(
@@ -166,14 +171,63 @@ def test_occupation_group_from_the_title() -> None:
     )
     # Eine Betreuungsperson ohne Leitung bleibt in der Dienstleistung.
     assert occupational_group("Kita-Betreuerin") == "5"
+    # Heimleitung: Die Berufsliste des SGB führt «Heimleiter» und
+    # «Altersheimleiter» in Gruppe 13. «Heimleitung» traf früher kein Wort und
+    # galt als Technik (100 000), «Heimleiter» über «leiter» als Führungskraft
+    # (130 000).
+    assert occupational_group("Heimleitung") == "13"
+    assert occupational_group("Heimleiterin") == "13"
+    assert occupational_group("Altersheimleitung") == "13"
+    assert job_level_wage("Heimleitung", canton="SG", step=10_000) == 120_000
+    # Schulleitung: Dieselbe Liste nennt «Schulleiter», «Schuldirektor» und
+    # «Rektor» in Gruppe 13.
+    assert occupational_group("Schulleitung") == "13"
+    assert occupational_group("Schulleiter") == "13"
+    assert occupational_group("Schuldirektorin") == "13"
+    assert occupational_group("Rektorin") == "13"
+    # Die Spalte rundet auf die nächste Stufe: 133'328 wird zu 130'000.
+    assert job_level_wage("Schulleitung", canton="ZH", step=10_000) == 130_000
+    # Pflegedienstleitung: Die Liste des SGB und Obsan führen sie als 22 211,
+    # also zu den Gesundheitsberufen (22). Gruppe 13 läge 20 000 höher.
+    assert occupational_group("Pflegedienstleitung") == "22"
+    assert occupational_group("Pflegedienstleiter") == "22"
+    # Spalte: 104'000 auf die nächste Stufe = 100'000. Das Lohnfenster rundet
+    # auf: 110'000, gleich wie der Durchschnitt von jobs.ch (110'000).
+    assert job_level_wage("Pflegedienstleitung", step=10_000) == 100_000
+    assert salary_offer(
+        {"gehalt_rundung": "10000"}, "Pflegedienstleitung", "x", level=""
+    )["rounded"] == 110_000
+    # Getrennte Wörter zählen wie die zusammengesetzte Form: Die Berufsliste
+    # des SGB nennt «Leiter / Leiterin Pflegedienst» (22), «Heimleiter» und
+    # «Schulleiter» (13). Früher traf nur «leiter» zu (Gruppe 1, 140 000).
+    assert occupational_group("Leiterin Pflegedienst") == "22"
+    assert occupational_group("Leiter Pflegedienst") == "22"
+    assert job_level_wage("Leiterin Pflegedienst", step=10_000) == 100_000
+    assert occupational_group("Leiter Heim") == "13"
+    assert occupational_group("Leiterin Heim") == "13"
+    assert occupational_group("Leiter Schule") == "13"
+    assert occupational_group("Leiterin Schule") == "13"
+    assert job_level_wage("Leiter Heim", canton="SG", step=10_000) == 120_000
+    assert job_level_wage("Leiter Schule", canton="ZH", step=10_000) == 130_000
+    # Spitexleitung: Die Berufsliste des SGB führt «Spitexleiter» in Gruppe
+    # 13. Über «leiter» galt der Titel bisher als Führungskraft (140 000).
+    assert occupational_group("Spitexleiter") == "13"
+    assert occupational_group("Spitexleiterin") == "13"
+    assert occupational_group("Leiterin Spitex") == "13"
+    assert job_level_wage("Spitexleiter", canton="SG", step=10_000) == 120_000
+    # Die Pflegefachperson der Spitex führt nichts und bleibt in Gruppe 22.
+    assert occupational_group("Spitex-Hauspfleger") != "13"
+    # Eine Assistenz führt nichts: Sie bleibt Büro und Verwaltung.
+    assert occupational_group("Assistenz der Schulleitung") == "4"
+    assert occupational_group("Assistenz Pflegedienstleitung") == "4"
     # Die Fachfrau Gesundheit trägt den ISCO-Code 32 210. Sie fiel früher auf
     # die Auffanggruppe 3 und zeigte 90 000 Franken. T17 nennt für 32 6 203
     # Franken im Monat, das BFS für das Personal Sek. II 5 900.
     assert occupational_group("Fachfrau Gesundheit") == "32"
     assert occupational_group("Fachmann Gesundheit") == "32"
     assert occupational_group("FaGe") == "32"
-    assert job_level_wage("Fachfrau Gesundheit", canton="SG") == 80_000
-    assert job_level_wage("Pflegehelfer", canton="SG") == 60_000
+    assert job_level_wage("Fachfrau Gesundheit", canton="SG", step=10_000) == 80_000
+    assert job_level_wage("Pflegehelfer", canton="SG", step=10_000) == 60_000
     # «Raumpflegerin» enthält «pflege» und galt darum als Verkauf.
     assert occupational_group("Raumpflegerin") == "91"
     assert occupational_group("Hilfsarbeiter") == "9"
@@ -187,7 +241,7 @@ def test_a_contact_person_does_not_decide_the_group() -> None:
         "Kontakt: Herr Muster, Produktionsleiter, Telefon 071 000 00 00."
     )
     assert occupational_group("Maschinenführer", ad) == "8"
-    assert job_level_wage("Maschinenführer", ad, canton="SG") == 70_000
+    assert job_level_wage("Maschinenführer", ad, canton="SG", step=10_000) == 70_000
     # Ohne Beruf im Titel zählt die Beschreibung – ohne die Kontaktperson.
     assert occupational_group(
         "Mitarbeiter/in",
@@ -219,7 +273,7 @@ def test_a_teaching_position_gets_no_salary() -> None:
         ]
     # Eine Dauerstelle behält ihren Median.
     assert not is_trainee("Sachbearbeiter")
-    assert job_level_wage("Sachbearbeiter", canton="SG") == 100_000
+    assert job_level_wage("Sachbearbeiter", canton="SG", step=10_000) == 100_000
 
 
 def test_age_from_the_birthday() -> None:
@@ -230,15 +284,17 @@ def test_age_from_the_birthday() -> None:
 
 
 def test_rounding_to_the_next_ten_thousand() -> None:
-    assert round_up(69_780) == 70_000
-    assert round_up(70_000) == 70_000
+    assert round_up(69_780, 10_000) == 70_000
+    assert round_up(70_000, 10_000) == 70_000
+    # Ohne Schritt wird nicht aufgerundet.
+    assert round_up(69_780, 0) == 69_780
     assert format_chf(80_000) == "80'000"
 
 
 def test_sentence_only_when_the_ad_asks() -> None:
     assert salary_sentence({}, "Verkäufer", "Disposition und Zoll.") == ""
     sentence = salary_sentence(
-        {"geschlecht": "f", "geburtsdatum": "01.01.1980"},
+        {"geschlecht": "f", "geburtsdatum": "01.01.1980", "gehalt_rundung": "10000"},
         "Verkäuferin",
         "Bitte nennen Sie Ihre Gehaltsvorstellung.",
         today=TODAY,
@@ -294,13 +350,14 @@ def test_the_job_caps_a_higher_education() -> None:
         "geschlecht": "m",
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
     }
     # Ein Verkaufsjob zahlt nicht den Median einer Universität: Es gilt der
     # Median der Berufsgruppe, Verkauf, Mann, 40-49 = 80 000.
     assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 80_000
 
     # Ohne Ausbildung ergibt dieselbe Stelle denselben Betrag.
-    plain = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    plain = {"geschlecht": "m", "geburtsdatum": "01.05.1980", "gehalt_rundung": "10000"}
     assert annual_expectation(plain, "Verkäufer", text, today=TODAY) == 80_000
     # Die Reinigungskraft bleibt bei der Reinigung, auch mit Master:
     # Mann, 40-49, 4 798 x 13 = 62 374 -> 70 000.
@@ -371,6 +428,7 @@ def test_salary_basis_names_level_median_band_and_amount() -> None:
         "geschlecht": "m",
         "ausbildung": "Speditionskaufmann EFZ",
         "geburtsdatum": "01.01.1985",
+        "gehalt_rundung": "10000",
     }
     basis = salary_basis(profile, "Speditionskaufmann", text, today=TODAY)
     # Die Ausbildung senkt den Median nicht: Es gilt die Berufsgruppe.
@@ -401,19 +459,26 @@ def test_a_higher_education_meets_the_ceiling_of_the_job() -> None:
         "geschlecht": "m",
         "ausbildung": "Fachhochschule",
         "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
     }
     uni = {
         "geschlecht": "m",
         "ausbildung": "Universität Zürich, Master",
         "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
     }
     # Eine Technikstelle, Mann, 40-49: 7 964 x 13 = 103 532 -> 110 000.
     efz = {
         "geschlecht": "m",
         "ausbildung": "Speditionskaufmann EFZ",
         "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
     }
-    eigen = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    eigen = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
+    }
     assert annual_expectation(eigen, "Techniker", text, today=TODAY) == 110_000
     # EFZ liegt tiefer und senkt nichts. FH und Universität liegen darüber;
     # die Stelle deckelt sie auf denselben Betrag.
@@ -440,7 +505,11 @@ def test_canton_gives_the_regional_median() -> None:
     text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
     # Ohne Ausbildung zählt allein die Berufsgruppe der Stelle. So ist der
     # Kanton deutlich sichtbar: Technik, Mann, 40-49.
-    base = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    base = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
+    }
     assert annual_expectation(base, "Techniker", text, today=TODAY) == 110_000
     assert annual_expectation(base, "Techniker", text, today=TODAY, canton="ZH") == 120_000
     assert annual_expectation(base, "Techniker", text, today=TODAY, canton="SG") == 100_000
@@ -452,7 +521,11 @@ def test_canton_gives_the_regional_median() -> None:
 
 def test_canton_scales_the_group_median_without_education() -> None:
     text = "Bitte nennen Sie Ihre Gehaltsvorstellung."
-    man = {"geschlecht": "m", "geburtsdatum": "01.05.1980"}
+    man = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
+    }
     # Verkauf, Mann, 40-49, Tessin: 4 389 x 13 = 57 057 -> 60 000.
     assert annual_expectation(man, "Verkäufer", text, today=TODAY, canton="TI") == 60_000
 
@@ -655,8 +728,16 @@ def test_job_education_level_reads_the_ad() -> None:
 
 def test_salary_options_show_one_amount_for_every_education() -> None:
     text = "Wir suchen mit Master."
-    efz = {"ausbildung": "Speditionskaufmann EFZ", "geschlecht": "m"}
-    master = {"ausbildung": "Universität Zürich, Master", "geschlecht": "m"}
+    efz = {
+        "ausbildung": "Speditionskaufmann EFZ",
+        "geschlecht": "m",
+        "gehalt_rundung": "10000",
+    }
+    master = {
+        "ausbildung": "Universität Zürich, Master",
+        "geschlecht": "m",
+        "gehalt_rundung": "10000",
+    }
 
     options = salary_options(efz, "Informatiker", text, canton="SG")
     assert [option["label"] for option in options] == ["Mit Ihrer Ausbildung"]
@@ -687,22 +768,43 @@ def test_salary_details_name_gender_birth_and_rounding() -> None:
     assert "Region Ostschweiz" in rows["Kanton der Stelle"]
 
 
-def test_the_rounding_fallback_is_the_setting_itself() -> None:
-    # Kein zweiter Wert im Code: Der Standard steht in den Einstellungen.
+def test_without_a_value_the_wage_is_not_rounded() -> None:
+    # Kein zweiter Wert im Code: Ohne Eintrag im Feld «Gehalt (aufrunden auf)»
+    # gibt es keine Aufrundung.
     from autoapplication.core import config, salary
 
-    default = config.DEFAULTS["profile"]["gehalt_rundung"]
-    assert salary.ROUNDING == int(default)
-    assert rounding_step({}) == salary.ROUNDING
+    assert config.DEFAULTS["profile"]["gehalt_rundung"] == ""
+    assert salary.ROUNDING == 0
+    assert rounding_step({}) == 0
+    assert round_up(69_780) == 69_780
+
+    text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
+    profile = {"geschlecht": "m", "gehalt_rundung": ""}
+    offer = salary_offer(profile, "Verkäufer", text, today=TODAY)
+    assert offer["rounded"] == offer["brutto"]
+    assert offer["rounded"] == offer["median"] * 13
+    assert offer["monthly"] == offer["median"]
+    assert offer["rounding_extra"] == 0
+    assert offer["rounding_warning"] == ""
+    assert "keine Aufrundung" in salary_basis(
+        profile, "Verkäufer", text, today=TODAY
+    )
+    rows = dict(salary_calculation(profile, "Verkäufer", text))
+    assert rows["Aufrundung"] == "keine Aufrundung"
+    assert salary_sentence(profile, "Verkäufer", text, today=TODAY) == (
+        f"Meine Lohnvorstellung liegt bei CHF {format_chf(offer['rounded'])} "
+        "(Jahreslohn inklusive 13. Monatslohn)."
+    )
 
 
 def test_the_rounding_step_comes_from_the_settings() -> None:
-    assert rounding_step({}) == 10_000
+    assert rounding_step({}) == 0
     assert rounding_step({"gehalt_rundung": "5000"}) == 5000
     assert rounding_step({"gehalt_rundung": "5'000"}) == 5000
-    # Unlesbare Angabe: der Standardwert gilt weiter.
-    assert rounding_step({"gehalt_rundung": "viel"}) == 10_000
-    assert rounding_step({"gehalt_rundung": "0"}) == 10_000
+    # Leeres Feld oder unlesbare Angabe: keine Aufrundung.
+    assert rounding_step({"gehalt_rundung": ""}) == 0
+    assert rounding_step({"gehalt_rundung": "viel"}) == 0
+    assert rounding_step({"gehalt_rundung": "0"}) == 0
     # Die Lohnvorstellung selbst folgt dem Schritt.
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     amount = annual_expectation(
@@ -726,8 +828,16 @@ def test_every_age_band_has_its_own_median() -> None:
     assert age_band(66) == "über 64"
 
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
-    young = {"geschlecht": "m", "geburtsdatum": "01.01.2001"}  # 25 Jahre
-    middle = {"geschlecht": "m", "geburtsdatum": "01.01.1991"}  # 35 Jahre
+    young = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.01.2001",
+        "gehalt_rundung": "10000",
+    }  # 25 Jahre
+    middle = {
+        "geschlecht": "m",
+        "geburtsdatum": "01.01.1991",
+        "gehalt_rundung": "10000",
+    }  # 35 Jahre
     # Verkauf, Mann, 20-29: 5 439 x 5 654/7 276 = 4 227 -> 54 951 -> 60 000.
     assert annual_expectation(young, "Verkäufer", text, today=TODAY) == 60_000
     # Verkauf, Mann, 30-39: 5 439 x 7 132/7 276 = 5 331 -> 69 303 -> 70 000.
@@ -741,6 +851,7 @@ def test_pensum_of_the_ad_is_shown_next_to_the_full_time_wage() -> None:
         "geschlecht": "m",
         "ausbildung": "efz",
         "geburtsdatum": "01.01.1985",
+        "gehalt_rundung": "10000",
     }
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     offer = salary_offer(
@@ -770,6 +881,7 @@ def test_the_sentence_names_the_pensum_of_the_ad() -> None:
         "geschlecht": "m",
         "ausbildung": "efz",
         "geburtsdatum": "01.01.1985",
+        "gehalt_rundung": "10000",
     }
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     sentence = salary_sentence(
@@ -794,6 +906,7 @@ def test_large_rounding_gives_a_hint() -> None:
         "geschlecht": "m",
         "ausbildung": "efz",
         "geburtsdatum": "01.01.1985",
+        "gehalt_rundung": "10000",
     }
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     # Ostschweiz, Führungskräfte, Mann: 10 222 x 13 = 132 886. Die Aufrundung
@@ -846,6 +959,7 @@ def test_the_comparison_shows_where_the_offer_stands() -> None:
         "geschlecht": "m",
         "ausbildung": "Fachhochschule",
         "geburtsdatum": "01.05.1980",
+        "gehalt_rundung": "10000",
     }
     rows = dict(
         salary_comparison(
@@ -881,15 +995,22 @@ def test_the_job_wage_follows_the_occupation_of_the_ad() -> None:
     # am Profil statt an der Stelle. Jetzt zählt die Berufsgruppe der Anzeige.
     text = "Bitte geben Sie Ihre Gehaltsvorstellung an."
     # Gerundet wird auf die nächste Stufe, nicht aufgerundet.
-    assert job_level_wage("Hilfsarbeiter Reinigung", text, canton="SG") == 60_000
-    assert job_level_wage("Techniker", text, canton="SG") == 90_000
-    assert job_level_wage("Geschäftsführer", text, canton="SG") == 120_000
-    # Die Region bleibt: derselbe Titel bringt im Tessin weniger.
-    assert job_level_wage("Techniker", text, canton="TI") < job_level_wage(
-        "Techniker", text, canton="SG"
+    assert (
+        job_level_wage("Hilfsarbeiter Reinigung", text, canton="SG", step=10_000)
+        == 60_000
     )
-    # Ohne Kanton gilt die ganze Schweiz.
-    assert job_level_wage("Techniker", text) == 100_000
+    assert job_level_wage("Techniker", text, canton="SG", step=10_000) == 90_000
+    assert (
+        job_level_wage("Geschäftsführer", text, canton="SG", step=10_000)
+        == 120_000
+    )
+    # Die Region bleibt: derselbe Titel bringt im Tessin weniger.
+    assert job_level_wage("Techniker", text, canton="TI", step=10_000) < (
+        job_level_wage("Techniker", text, canton="SG", step=10_000)
+    )
+    # Ohne Kanton gilt die ganze Schweiz. Ohne Schritt bleibt der Betrag genau.
+    assert job_level_wage("Techniker", text, step=10_000) == 100_000
+    assert job_level_wage("Techniker", text) % 1_000 != 0
 
 
 def test_the_zip_decides_the_canton_when_both_are_known() -> None:

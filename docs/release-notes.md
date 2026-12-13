@@ -1,3 +1,31 @@
+## AutoApplication 1.2.43
+
+### Behoben
+
+- **Heim-, Schul- und Spitexleitung zählen als Führungskräfte in
+  spezialisierten Dienstleistungen (13).** Diese Titel fielen über «leiter»
+  auf Gruppe 1 (CHF 130'000). Die Berufsliste des SGB führt «Heimleiter»,
+  «Altersheimleiter», «Wohnheimleiter», «Schulleiter», «Schuldirektor»,
+  «Rektor» und «Spitexleiter» in Gruppe 13. Die Spalte zeigt jetzt CHF
+  120'000 statt 130'000. Wohnheim- und Altersheimleitung, Schuldirektion und
+  Rektorat zählen gleich.
+- **Die Pflegedienstleitung zählt zu den Gesundheitsberufen (22).** Sie fiel
+  über «leiter» auf Gruppe 1 und über «pflege» auf Dienstleistung (CHF
+  70'000). Die Berufsliste des SGB und Obsan führen «Pflegedienstleiter» als
+  22 211. Die Spalte zeigt jetzt CHF 100'000, das Lohnfenster CHF 110'000 -
+  gleich wie der Durchschnitt von jobs.ch.
+- **Das Leitungswort zählt auch getrennt.** «Leiter Heim», «Leiter Schule»
+  und «Leiterin Pflegedienst» fielen weiter auf Gruppe 1, weil nur
+  «Heimleiter» und «Schulleiter» ein Stichwort trafen. Jetzt genügt ein
+  Leitungswort zusammen mit dem Fachwort. Eine Assistenz führt nichts:
+  «Assistenz der Schulleitung» bleibt Büro und Verwaltung.
+- **Ohne Wert wird nicht aufgerundet.** Stand im Feld «Gehalt (aufrunden
+  auf)» kein Wert, rundete das Programm auf CHF 10'000 auf. Jetzt bleibt der
+  Jahreslohn genau: Verkäufer, Median CHF 5'136 im Monat, ergibt CHF 66'768
+  statt CHF 70'000. Das Feld startet leer; ein eingetragener Wert gilt
+  weiter. Die Zeilen «Grundlage» und «Aufrundung» nennen in diesem Fall
+  «keine Aufrundung».
+
 ## AutoApplication 1.2.42
 
 ### Behoben

@@ -43,7 +43,7 @@ from ..core.ai import (
     OPENAI_BASE,
     OPENAI_MODEL,
 )
-from ..core.config import DEFAULTS, Settings
+from ..core.config import Settings
 from ..core.documents import (
     ensure_default_letter_template,
     letter_template_folder,
@@ -253,13 +253,13 @@ class SettingsPage(QWidget):
         # Für den Bewerbungsreife-Check: Ausweise. Die Ausbildung entsteht aus
         # den Häkchen im Werdegang.
         # Schrittweite der Lohnvorstellung: Der Jahreslohn wird auf diesen
-        # Betrag aufgerundet, statt immer auf 10 000 Franken.
+        # Betrag aufgerundet. Ohne Eintrag wird nicht aufgerundet.
         self.gehalt_rundung = QLineEdit()
-        self.gehalt_rundung.setPlaceholderText("z. B. 10000")
+        self.gehalt_rundung.setPlaceholderText("z. B. 10000 – leer = keine Aufrundung")
         self.gehalt_rundung.setToolTip(
             "Betrag in Franken, auf den der Jahreslohn aufgerundet wird. "
-            "Standard: 10000. Bei 5000 wird aus CHF 82 300 zum Beispiel "
-            "CHF 85 000."
+            "Bei 5000 wird aus CHF 82 300 zum Beispiel CHF 85 000. "
+            "Bleibt das Feld leer, wird nicht aufgerundet."
         )
         # Aus der privaten Adresse werden die Koordinaten fuer die Suche
         # geholt; der Hinweis nennt die gefundene Adresse.
@@ -1974,10 +1974,10 @@ class SettingsPage(QWidget):
         settings.set("profile.geschlecht", self.gender.currentData() or "")
         settings.set("profile.geburtsdatum", self.geburtstag.text().strip())
         settings.set("profile.verfuegbar", self.verfuegbar.text().strip())
+        # Leeres Feld heisst: nicht aufrunden. Darum steht hier kein Ersatzwert.
         settings.set(
             "profile.gehalt_rundung",
-            re.sub(r"\D", "", self.gehalt_rundung.text())
-            or DEFAULTS["profile"]["gehalt_rundung"],
+            re.sub(r"\D", "", self.gehalt_rundung.text()),
         )
         settings.set(
             "profile.merkmale",

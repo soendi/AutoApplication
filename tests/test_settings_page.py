@@ -215,15 +215,15 @@ def test_invalid_birth_date_warns_and_saves_nothing(app, tmp_path, monkeypatch) 
 def test_the_salary_rounding_is_saved_as_a_number(app, tmp_path) -> None:
     path = tmp_path / "einstellungen.json"
     page = _page(path, app)
-    # Das Feld steht zwischen Ausbildung und Interessen.
-    assert page.gehalt_rundung.text() == "10000"
+    # Das Feld steht zwischen Ausbildung und Interessen; ohne Wert ist es leer.
+    assert page.gehalt_rundung.text() == ""
     page.gehalt_rundung.setText("5'000")
     page.save()
     assert Settings(path).load().text("profile.gehalt_rundung") == "5000"
-    # Ein leeres Feld fällt auf den Standardwert zurück.
+    # Ein leeres Feld bleibt leer: Dann wird nicht aufgerundet.
     page.gehalt_rundung.setText("")
     page.save()
-    assert Settings(path).load().text("profile.gehalt_rundung") == "10000"
+    assert Settings(path).load().text("profile.gehalt_rundung") == ""
 
 
 def test_theme_choice_is_saved(app, tmp_path) -> None:
