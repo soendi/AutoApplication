@@ -564,6 +564,7 @@ def test_the_salary_window_opens_for_every_job(app, tmp_path, monkeypatch) -> No
         "Kanton der Stelle",
         "Pensum der Stelle",
         "Lohn der Stelle",
+        "Berufsgruppe der Stelle",
         "Datengrundlage",
         "Quelle Berufsgruppe",
         "Quelle Ausbildung und Region",
@@ -609,15 +610,16 @@ def test_the_salary_window_shows_the_education_of_the_ad_too(app, tmp_path, monk
 
     page.show_salary(job)
 
-    # Ein Betrag: Die Anzeige verlangt einen Master, aber die Stelle deckelt
-    # ihn. Die Ausbildung hebt den Betrag nicht über die Stelle.
+    # Ein Betrag: Der Median der Berufsgruppe liegt höher als der Median nach
+    # Ausbildung. Darum gilt der tiefere, also das EFZ aus dem Profil.
     assert [option["label"] for option in seen["options"]] == [
         "Mit Ihrer Ausbildung"
     ]
-    assert seen["options"][0]["amount"] == "CHF 100'000"
-    # Das Profil nennt EFZ, die Stelle liegt darüber: kein Deckel. Der Master
-    # der Anzeige ändert den Betrag nicht.
+    assert seen["options"][0]["amount"] == "CHF 90'000"
+    # Kein Deckel: Die Stelle deckelt die Ausbildung nicht, sie liegt tiefer.
+    # Der Master der Anzeige hebt den Betrag nicht.
     assert seen["options"][0]["capped"] is False
+    assert seen["options"][0]["lowered"] is True
 
 
 # --------------------------------------------------------------------------
