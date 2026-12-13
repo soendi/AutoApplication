@@ -604,6 +604,7 @@ def test_the_salary_window_shows_the_education_of_the_ad_too(app, tmp_path, monk
         "ausbildung": "Speditionskaufmann EFZ",
         "geschlecht": "m",
         "geburtsdatum": "14.03.1980",
+        "gehalt_rundung": "10000",
     }
 
     page.show_salary(job)
