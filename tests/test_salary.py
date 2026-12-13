@@ -481,6 +481,32 @@ def test_leading_roles_with_a_line_in_the_sgb_list() -> None:
     assert occupational_group("Leiter Reinigung") == "1"
 
 
+def test_a_circuit_board_is_no_leader() -> None:
+    # «Leiterplatten» enthält «leiter». Darum galt die Bestückung von
+    # Leiterplatten als Führungskraft (1) und zeigte 120 000 Franken. Der
+    # Titel führt niemanden: Er ist Produktionsarbeit (8).
+    title = (
+        "Produktionsmitarbeiter - Bestückung und Löten von Leiterplatten - "
+        "befristet"
+    )
+    assert occupational_group(title) == "8"
+    assert job_level_wage(title, canton="SG", step=10_000) == 70_000
+    # Eine Leitung vor dem Werkstoff bleibt eine Leitung.
+    assert occupational_group("Leiter Leiterplattenfertigung") == "1"
+
+
+def test_a_plant_worker_is_one_of_the_lowest_levels() -> None:
+    # Die Berufsliste des SGB führt «Betriebsarbeiter / Betriebsarbeiterin»
+    # (47101048), «Fabrikangestellter / Fabrikangestellte» (47101122) und
+    # «Betriebsgehilfe / Betriebsgehilfin» (47101037) in Gruppe 93, den
+    # Hilfskräften bei der Herstellung von Waren. Das ist Hauptgruppe 9.
+    title = "Betriebsmitarbeiterin Elektronikfertigung (Löterfahrung)"
+    assert occupational_group(title) == "9"
+    assert job_level_wage(title, canton="SG", step=10_000) == 60_000
+    assert job_level_wage("Betriebsarbeiter", canton="SG", step=10_000) == 60_000
+    assert job_level_wage("Fabrikangestellter", canton="SG", step=10_000) == 60_000
+
+
 def test_an_unknown_title_gets_no_amount() -> None:
     # Ohne belegte Berufsgruppe gibt es keinen Median. Früher stand dort die
     # Auffanggruppe Technik, also eine geschätzte Zahl.

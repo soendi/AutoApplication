@@ -1,3 +1,18 @@
+## AutoApplication 1.2.45
+
+### Behoben
+
+- **«Leiterplatten» ist keine Leitung.** Der Titel «Produktionsmitarbeiter –
+  Bestückung und Löten von Leiterplatten» galt über das Wort «Leiter» in
+  «Leiterplatten» als Führungskraft und zeigte CHF 120'000. Jetzt zählt er
+  als Produktionsarbeit (Gruppe 8) und zeigt CHF 70'000 (Kanton SG).
+  «Leiter Leiterplattenfertigung» bleibt eine Führungskraft.
+- **Betriebsmitarbeiter zählt zur Hilfsarbeit.** Die Berufsliste des SGB
+  führt «Betriebsarbeiter» (47101048), «Fabrikangestellter» (47101122) und
+  «Betriebsgehilfe» (47101037) in Gruppe 93, den Hilfskräften bei der
+  Herstellung von Waren. «Betriebsmitarbeiterin Elektronikfertigung
+  (Löterfahrung)» zeigt darum CHF 60'000 (Kanton SG) statt gar keinem Betrag.
+
 ## AutoApplication 1.2.44
 
 ### Neu

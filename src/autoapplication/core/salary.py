@@ -665,11 +665,19 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "versand", "kurier",
         ),
     ),
+    # Untergruppe 9: Hilfsarbeit. Die Berufsliste des SGB führt «Betriebs-
+    # arbeiter / Betriebsarbeiterin» (47101048), «Fabrikangestellter /
+    # Fabrikangestellte» (47101122) und «Betriebsgehilfe / Betriebsgehilfin»
+    # (47101037) in Gruppe 93 «Hilfskräfte im Bergbau, Bau, bei der Herstellung
+    # von Waren u. im Transportwesen». Das ist die unterste Stufe der
+    # Produktion. «Betriebsmitarbeiter» ist die geschlechtsneutrale Form davon.
     (
         "9",
         (
             "hilfsarbeit", "küchenhilfe", "packer", "aushilfe", "praktikant",
             "praktikum", "lernende", "lehrstelle", "schnupper",
+            "betriebsmitarbeiter", "betriebsarbeiter", "betriebsgehilfe",
+            "fabrikangestellte", "fabrikangestellter",
         ),
     ),
 )
@@ -845,6 +853,12 @@ def _lead_group(haystack: str, stage: str) -> str:
 
 def _group_from_text(haystack: str) -> str:
     """Berufsgruppe aus einem Text; leer, wenn kein Stichwort passt."""
+    # «Leiterplatte» enthält «leiter», führt aber niemanden: Wer Leiterplatten
+    # bestückt oder lötet, arbeitet in der Fertigung. Ohne diese Regel galt
+    # «Produktionsmitarbeiter – Bestückung und Löten von Leiterplatten» als
+    # Führungskraft (1) und zeigte 120 000 Franken. Das Wort wird vor der
+    # Suche ersetzt; «Leiter Leiterplattenfertigung» behält sein «leiter».
+    haystack = re.sub(r"leiterplatt\w*", "platte", haystack)
     # «Assistenz der Hoteldirektion» führt nichts: Sie bleibt Büro (4).
     assist = any(word in haystack for word in _ASSIST_WORDS)
     # Kiosk und Gastronomie ohne Leitung: Die Liste nennt für diese Stellen
