@@ -7,6 +7,7 @@ from datetime import date
 import pytest
 
 from autoapplication.core.salary import (
+    NO_GROUP_HINT,
     TRAINEE_HINT,
     add_salary_line,
     canton_for_zip,
@@ -16,6 +17,7 @@ from autoapplication.core.salary import (
     job_education_level,
     job_level_wage,
     salary_calculation,
+    salary_comparison,
     salary_details,
     salary_options,
     salary_sources,
@@ -209,6 +211,142 @@ def test_occupation_group_from_the_title() -> None:
     assert occupational_group("Leiterin Schule") == "13"
     assert job_level_wage("Leiter Heim", canton="SG", step=10_000) == 120_000
     assert job_level_wage("Leiter Schule", canton="ZH", step=10_000) == 130_000
+    # Leitung eines Fachbereichs: Die Berufsliste des SGB nennt für jede
+    # dieser Stellen eine eigene Zeile. «Leiter Verkauf» ist dieselbe Stelle
+    # wie «Verkaufsleiter». Früher traf nur «leiter» zu (Gruppe 1, 130 000).
+    assert occupational_group("Leiter Verkauf") == "12"
+    assert occupational_group("Verkaufsleiter") == "12"
+    assert occupational_group("Leiter Marketing") == "12"
+    assert occupational_group("Personalleiter") == "12"
+    assert occupational_group("Leiter Administration") == "12"
+    assert job_level_wage("Leiter Verkauf", step=10_000) == 130_000
+    assert occupational_group("Leiter Einkauf") == "13"
+    assert occupational_group("Logistikleiter") == "13"
+    assert occupational_group("Leiter Produktion") == "13"
+    assert occupational_group("Werkstattleiter") == "31"
+    assert occupational_group("Leiter Montage") == "31"
+    assert job_level_wage("Werkstattleiter", canton="SG", step=10_000) == 90_000
+    assert occupational_group("Leiter Kundendienst") == "33"
+    assert (
+        job_level_wage("Leiter Kundendienst", canton="ZH", step=10_000)
+        == 110_000
+    )
+    # Die Assistenz führt nichts und bleibt Büro und Verwaltung.
+    assert occupational_group("Assistenz des Verkaufsleiters") == "4"
+    # Das Fachwort muss ein ganzes Wort sein: «Personalrestaurant» enthält
+    # «personal», ist aber ein Restaurant. Die SGB-Liste führt
+    # «Personalrestaurantleiter» in Gruppe 14.
+    assert occupational_group("Leiter Personalrestaurant") == "14"
+    assert occupational_group("Personalrestaurantleiter") == "14"
+    # «Verkaufsstand» enthält «verkauf», ist aber kein Verkaufsleiter. Die
+    # Liste führt «Kioskleiter» in 52 und «Imbissstandleiter» in 14; für den
+    # Verkaufsstand gibt es keine Zeile. Darum bleibt es bei der Auffanggruppe.
+    # Kiosk: Die Liste führt «Kioskleiter» und «Kioskverkäufer» in Gruppe 52.
+    # Kioskleiter galt über «leiter» als Führungskraft (130 000).
+    assert occupational_group("Kioskleiter") == "52"
+    assert occupational_group("Kioskverkäufer") == "52"
+    assert occupational_group("Kioskverkäuferin") == "52"
+    # Gastronomieberatung: Die Liste führt «Gastronomieberater» (46106114) in
+    # Gruppe 24, den Betriebswirten. Über «berater» galt der Titel als
+    # Dienstleistung (5, 70 000).
+    assert occupational_group("Gastronomieberater") == "24"
+    assert occupational_group("Gastronomieberaterin") == "24"
+    # Gruppe 24 (T17): 9'509 im Monat, 123'617 im Jahr, auf die Stufe 120'000.
+    assert job_level_wage("Gastronomieberater", step=10_000) == 120_000
+    # Die Beratung ist keine Leitung und kein Küchenposten.
+    assert occupational_group("Leiter Gastronomie") == "14"
+    assert occupational_group("Gastronomiekoch") == "51"
+    assert occupational_group("Gastronomiefachfrau") == "51"
+    # Gruppe 52 (T17): 4'970 im Monat, 64'610 im Jahr, auf die Stufe 60'000.
+    assert job_level_wage("Kioskleiter", step=10_000) == 60_000
+    assert occupational_group("Leiter Verkaufsstand") != "12"
+    assert occupational_group("Leiter Verkaufsstand") == "1"
+    # Hotel, Restaurant und Gemeinschaftsgastronomie: Die Berufsliste des SGB
+    # führt diese Leitungsposten in Gruppe 14 – «Kantinenleiter»,
+    # «Cafeterialeiter», «Buvetteleiter», «Restaurationsleiter»,
+    # «Restaurantchef», «Hotelchef», «Hotelmanager», «Hoteldirektor»,
+    # «Bankettmanager», «Partyserviceleiter», «Imbissstandleiter»,
+    # «Gastro-Betriebsleiter» und «Leiter / Leiterin Gemeinschaftsgastronomie».
+    # Vorher galten sie als Führungskraft (1), Dienstleistung (5) oder
+    # Produktion (13).
+    assert occupational_group("Kantinenleiter") == "14"
+    assert occupational_group("Leiter Kantine") == "14"
+    assert occupational_group("Leiterin Kantine") == "14"
+    assert occupational_group("Kantinenchefin") == "14"
+    assert occupational_group("Cafeterialeiter") == "14"
+    assert occupational_group("Buvetteleiter") == "14"
+    assert occupational_group("Restaurationsleiter") == "14"
+    assert occupational_group("Leiter Restauration") == "14"
+    assert occupational_group("Restaurantchef") == "14"
+    assert occupational_group("Restaurantdirektor") == "14"
+    assert occupational_group("Hotelchef") == "14"
+    assert occupational_group("Hotelmanager") == "14"
+    assert occupational_group("Hoteldirektor") == "14"
+    assert occupational_group("Leiter Hotel") == "14"
+    assert occupational_group("Bankettmanager") == "14"
+    assert occupational_group("Partyserviceleiter") == "14"
+    assert occupational_group("Leiter Partyservice") == "14"
+    assert occupational_group("Imbissstandleiter") == "14"
+    assert occupational_group("Gastro-Betriebsleiter") == "14"
+    assert occupational_group("Leiter Gemeinschaftsgastronomie") == "14"
+    # Gruppe 14 (T17): 6'723 im Monat, 87'399 im Jahr, auf die Stufe 90'000.
+    assert job_level_wage("Kantinenleiter", step=10_000) == 90_000
+    assert job_level_wage("Kantinenleiter", canton="SG", step=10_000) == 80_000
+    # Küchenchef und Chefkoch: Die Berufsliste des SGB führt «Küchenchef»,
+    # «Küchenchef/Produktionsleiter» und «Chefkoch» in Gruppe 34. Vorher galt
+    # «Küchenchef» über «küche» als Technik (100 000) und «Chefkoch» als
+    # Dienstleistung (70 000).
+    assert occupational_group("Küchenchef") == "34"
+    assert occupational_group("Küchenchefin") == "34"
+    assert occupational_group("Chefkoch") == "34"
+    assert occupational_group("Chefköchin") == "34"
+    assert occupational_group("Sous-Chef, stv. Küchenchef") == "34"
+    assert occupational_group("Küchenchef/Produktionsleiter") == "34"
+    # Gruppe 34 (T17): 7'078 im Monat, 92'014 im Jahr, auf die Stufe 90'000.
+    assert job_level_wage("Küchenchef", step=10_000) == 90_000
+    assert job_level_wage("Chefkoch", step=10_000) == 90_000
+    assert job_level_wage("Küchenchef", canton="ZH", step=10_000) == 100_000
+    # Ein Koch ohne Küchenleitung bleibt in der Dienstleistung.
+    assert occupational_group("Koch") == "5"
+    assert occupational_group("Küchenhilfe") == "9"
+    # Die Assistenz führt nichts und bleibt Büro und Verwaltung.
+    assert occupational_group("Assistenz der Hoteldirektion") == "4"
+    assert occupational_group("Assistenz des Küchenchefs") == "4"
+    # «Restaurateur» führt die Liste in 14, aber «Antiquitätenrestaurateur»
+    # steht als Handwerk in 73. Das Fachwort muss ein eigenes Wort sein.
+    assert occupational_group("Restaurateur") == "14"
+    assert occupational_group("Antiquitätenrestaurateur") != "14"
+    # Personal ohne Leitung in der Gastronomie: Die Liste führt
+    # «Kantinenangestellter» und «Restaurantangestellter» in 51, «Gastronomie-
+    # koch» und «Catering Assistent» in 51, «Bartender» und «Barista» in 51.
+    # Vorher galt es als Technik (100 000), weil kein Wort traf.
+    assert occupational_group("Kantinenangestellte") == "51"
+    assert occupational_group("Kantinenangestellter") == "51"
+    assert occupational_group("Kantinenmitarbeiter") == "51"
+    assert occupational_group("Restaurantangestellte") == "51"
+    assert occupational_group("Gastronomiekoch") == "51"
+    assert occupational_group("Gastronomiefachfrau") == "51"
+    assert occupational_group("Catering Assistent") == "51"
+    assert occupational_group("Barkeeper") == "51"
+    assert occupational_group("Barmann") == "51"
+    assert occupational_group("Bartender") == "51"
+    assert occupational_group("Barista") == "51"
+    # Gruppe 51 (T17): 4'927 im Monat, 64'051 im Jahr, auf die Stufe 60'000.
+    assert job_level_wage("Kantinenangestellte", step=10_000) == 60_000
+    # Gehilfen führt die Liste in 91 (Reinigung und Hilfskräfte).
+    assert occupational_group("Kantinengehilfe") == "91"
+    assert occupational_group("Cafeteriagehilfe") == "91"
+    assert job_level_wage("Kantinengehilfe", step=10_000) == 60_000
+    # Die Liste nennt «Bankettmanager», aber keinen «Bankettleiter». Über das
+    # Wort «leiter» gilt der Titel als Führungskraft (1).
+    assert occupational_group("Bankettleiter") == "1"
+    assert occupational_group("Cateringleiter") == "1"
+    assert occupational_group("Serviceleiter") == "1"
+    # «Bankettmitarbeiter» hat keine Zeile in der Liste: keine Gruppe, also
+    # kein Betrag. Früher stand dort die Auffanggruppe Technik (3).
+    assert occupational_group("Bankettmitarbeiter") == ""
+    # Ein Koch ohne Leitung bleibt in der Dienstleistung.
+    assert occupational_group("Koch") == "5"
     # Spitexleitung: Die Berufsliste des SGB führt «Spitexleiter» in Gruppe
     # 13. Über «leiter» galt der Titel bisher als Führungskraft (140 000).
     assert occupational_group("Spitexleiter") == "13"
@@ -274,6 +412,105 @@ def test_a_teaching_position_gets_no_salary() -> None:
     # Eine Dauerstelle behält ihren Median.
     assert not is_trainee("Sachbearbeiter")
     assert job_level_wage("Sachbearbeiter", canton="SG", step=10_000) == 100_000
+
+
+def test_leading_roles_with_a_line_in_the_sgb_list() -> None:
+    # Diese Leitungen fielen über das Wort «leiter» in die Führungskräfte (1).
+    # Die Berufsliste des SGB nennt für sie eine eigene Zeile.
+    # «Leiter / Leiterin EDV» (33301038), «Informatik-Leiter» (51103434),
+    # «Leiter / Leiterin Informatik und Kommunikation» (51103432) und
+    # «IT Manager» (33301061): Gruppe 13.
+    assert occupational_group("Leiter IT") == "13"
+    assert occupational_group("IT-Leiter") == "13"
+    assert occupational_group("Leiter Informatik") == "13"
+    assert occupational_group("Informatikleiter") == "13"
+    assert occupational_group("Leiter EDV") == "13"
+    assert job_level_wage("Leiter IT", step=10_000) == 120_000
+    # Eine Projektleitung führt ein Projekt, keinen Fachbereich:
+    # «IT-Projektleiter» steht in Gruppe 25, darum nicht in 13.
+    assert occupational_group("IT-Projektleiter") != "13"
+    # «Lagerchef» (46103004) steht in Gruppe 43 «Bürokräfte Finanz- u.
+    # Rechnungswesen, Statistik und Materialwirtschaft», also in Büro und
+    # Verwaltung (4). «Leiter Lager» ist die getrennte Form davon;
+    # «Logistiker, Lager» (51101926) steht ebenfalls in 43.
+    assert occupational_group("Leiter Lager") == "4"
+    assert occupational_group("Lagerchef") == "4"
+    assert job_level_wage("Leiter Lager", step=10_000) == 80_000
+    # Der Logistikbereich ist eine andere Stelle: «Bereichsleiter Logistik»
+    # (33206027), «Logistikleiter» (51103267) und «Leiter Materialdisposition»
+    # (33105100) stehen in Gruppe 13.
+    assert occupational_group("Bereichsleiter Logistik") == "13"
+    assert occupational_group("Leiter Logistik") == "13"
+    assert occupational_group("Logistikleiter") == "13"
+    assert occupational_group("Leiter Materialdisposition") == "13"
+    assert job_level_wage("Leiter Logistik", step=10_000) == 120_000
+    # «Leiter Verpflegung» führt die Verpflegung eines Betriebs:
+    # «Betriebsleiter / Betriebsleiterin der Gemeinschaftsverpflegung»
+    # (39101071) steht in Gruppe 14. Über «leiter» galt die Stelle früher als
+    # Führungskraft (1, 130 000).
+    assert occupational_group("Leiter Verpflegung") == "14"
+    assert occupational_group("Verpflegungsleiter") == "14"
+    assert occupational_group("Leiter Gemeinschaftsverpflegung") == "14"
+    assert job_level_wage("Leiter Verpflegung", step=10_000) == 90_000
+    # «Leiter / Leiterin Hauswirtschaft» (51101329): Gruppe 51.
+    assert occupational_group("Leiter Hauswirtschaft") == "51"
+    assert occupational_group("Hauswirtschaftsleiterin") == "51"
+    assert job_level_wage("Leiter Hauswirtschaft", step=10_000) == 60_000
+    # «Sicherheitschef» (51102122): Gruppe 13.
+    assert occupational_group("Leiter Sicherheit") == "13"
+    assert occupational_group("Sicherheitschef") == "13"
+    # «Chef / Chefin Technischer Unterhalt» (29403036): Gruppe 31.
+    assert occupational_group("Leiter Unterhalt") == "31"
+    assert job_level_wage("Leiter Unterhalt", step=10_000) == 100_000
+    # «Leiter Technik» und «Leiter Haustechnik» führen den technischen
+    # Bereich: «Technischer Leiter / Technische Leiterin» (29401004) und
+    # «Leiter / Leiterin Technischer Dienst» (29401009) stehen in Gruppe 13.
+    # Über «leiter» galten beide früher als Führungskraft (1, 130 000).
+    assert occupational_group("Leiter Technik") == "13"
+    assert occupational_group("Technikleiter") == "13"
+    assert occupational_group("Leiter Haustechnik") == "13"
+    assert occupational_group("Haustechnikleiter") == "13"
+    assert occupational_group("Technischer Leiter") == "13"
+    assert job_level_wage("Leiter Technik", step=10_000) == 120_000
+    # Eine Team- oder Schichtleitung führt nur einen Teil des Bereichs.
+    assert occupational_group("Teamleiter Technik") == "31"
+    assert occupational_group("Schichtleiter Technik") == "31"
+    # «Leiter Reinigung»: Die Liste nennt nur «Direktor /
+    # Direktorin Reinigungsunternehmen» (33101282). Das ist die Firma, nicht
+    # die Abteilung. Darum bleibt es bei der Führungskraft (1).
+    assert occupational_group("Leiter Reinigung") == "1"
+
+
+def test_an_unknown_title_gets_no_amount() -> None:
+    # Ohne belegte Berufsgruppe gibt es keinen Median. Früher stand dort die
+    # Auffanggruppe Technik, also eine geschätzte Zahl.
+    profile = {"ausbildung": "EFZ", "geburtsdatum": "01.01.1990"}
+    title = "Fachkraft für besondere Aufgaben"
+    text = "Bitte senden Sie uns Ihre Gehaltsvorstellung."
+    assert occupational_group(title) == ""
+    assert job_level_wage(title, text, canton="SG", step=10_000) == 0
+    assert annual_expectation(profile, title, text, today=TODAY) is None
+    assert salary_sentence(profile, title, text, today=TODAY) == ""
+    assert salary_calculation(profile, title, text) == [
+        ("Lohn", "kein Betrag"),
+        ("Grund", NO_GROUP_HINT),
+    ]
+    offer = salary_offer(profile, title, text, today=TODAY, canton="SG")
+    assert offer["unknown"] is True
+    assert offer["median"] == 0
+    assert offer["monthly"] == 0
+    assert offer["basis"] == f"{NO_GROUP_HINT}, Region Ostschweiz"
+    option = salary_options(profile, title, text, today=TODAY)[0]
+    assert option["amount"] == "–"
+    assert option["caption"] == NO_GROUP_HINT
+    # Ein Betrag im Inserat bleibt ohne Vergleich: Es fehlt die Grundlage.
+    assert salary_comparison(profile, title, "Lohn CHF 90'000.", today=TODAY) == []
+    rows = dict(salary_sources(profile, title, text))
+    assert "nicht belegt" in rows["Berufsgruppe der Stelle"]
+    # Die Grundlage nennt den Grund und keine Zahl.
+    basis = salary_basis(profile, title, text, canton="SG")
+    assert basis == NO_GROUP_HINT
+    assert "CHF" not in basis
 
 
 def test_age_from_the_birthday() -> None:

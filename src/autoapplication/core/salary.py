@@ -42,15 +42,18 @@ log = logging.getLogger(__name__)
 # weil die Gruppen ungleich besetzt sind.
 # Quelle: BFS, LSE 2024, Tabelle px-x-0304010000_205 «Monatlicher Bruttolohn
 # nach Grossregion, Berufsgruppe, Alter und Geschlecht», Schweiz, alle
-# Altersgruppen, Stand 29.04.2026. Die Zeilen «14», «33» und «91» sind
-# Untergruppen aus Tabelle T17, Stand 24.02.2026: dort liegen Kader im Handel,
-# kaufmännische Fachkräfte und Reinigung tiefer als ihre Hauptgruppe.
+# Altersgruppen, Stand 29.04.2026. Die Zeilen «12», «14», «33» und «91» sind
+# Untergruppen aus Tabelle T17, Stand 24.02.2026: dort liegen Kader im
+# kaufmännischen Bereich, Kader im Handel, kaufmännische Fachkräfte und
+# Reinigung tiefer als ihre Hauptgruppe.
 MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
     "1": (9088, 10787, 10208),  # Führungskräfte
+    "12": (9211, 11237, 10375),  # Führungskräfte im kaufmännischen Bereich
     "13": (9316, 9711, 9594),  # Führungskräfte in Produktion und spezialisierten Dienstleistungen
     "14": (6048, 7167, 6723),  # Kader im Handel und Gastgewerbe
     "2": (8492, 9652, 9027),  # akademische Berufe
     "22": (7821, 8685, 8000),  # Gesundheitsberufe
+    "24": (8627, 10375, 9509),  # Betriebswirte und vergleichbare Spezialisten
     "3": (6927, 7964, 7523),  # Technik und gleichrangige Berufe
     "31": (6912, 7592, 7507),  # technische Fachkräfte
     "32": (6133, 6807, 6203),  # Assistenzberufe im Gesundheitswesen
@@ -58,6 +61,8 @@ MEDIAN_MONTHLY: dict[str, tuple[int, int, int]] = {
     "34": (7051, 7124, 7078),  # soziale und juristische Fachkräfte
     "4": (6400, 6319, 6370),  # Büro und Verwaltung
     "5": (4984, 5439, 5136),  # Dienstleistung und Verkauf
+    "51": (4745, 5159, 4927),  # Berufe im Bereich personenbezogener Dienstleistungen
+    "52": (4859, 5503, 4970),  # Verkaufskräfte
     "53": (5592, 5835, 5629),  # Betreuungsberufe
     "6": (5158, 5725, 5670),  # Land- und Forstwirtschaft
     "7": (5333, 6273, 6190),  # Handwerk und verwandte Berufe
@@ -305,6 +310,192 @@ _PLANT_WORDS = (
 # Fachkräfte (31), die er führt. Im Handel und Gastgewerbe gilt Kader im
 # Handel (14). Die BFS-Zahl für Kader in Produktion (13) ist der Median der
 # Produktionsleiter und liegt für Teamleiter zu hoch.
+# Kiosk: Die Berufsliste des SGB führt «Kioskleiter», «Kioskverkäufer» und
+# «Detailhandelsangestellter, Kiosk» in Gruppe 52. «Kioskleiter» galt über
+# «leiter» als Führungskraft (130 000), «Kioskverkäufer» über «verkäufer» als
+# Dienstleistung (70 000).
+_KIOSK_WORDS = ("kiosk",)
+# Gastronomieberatung: Die Berufsliste des SGB führt «Gastronomieberater»
+# (46106114) in Gruppe 24, den Betriebswirten und vergleichbaren akademischen
+# Berufen. Über «berater» galt der Titel als Dienstleistung (5, 70 000).
+_GASTRONOMY_ADVISOR_WORDS = ("gastronomieberat",)
+# Personal ohne Leitung in Kantine, Restaurant und Gastronomie: Die Liste
+# führt «Kantinenangestellter» und «Restaurantangestellter» in 51, dazu
+# «Gastronomiekoch», «Gastronomiefachmann» und «Catering Assistent» (51),
+# «Bartender», «Barkeeper» und «Barista» (51) sowie «Kantinengehilfe» und
+# «Cafeteriagehilfe» (91). Ohne diese Regel galten sie als Technik (100 000),
+# weil kein Wort der Liste traf – «Kantinenangestellte» etwa traf nichts.
+_SERVICE_FIELD_WORDS = (
+    "kantine", "cafeteria", "buvette", "restauration", "restaurant",
+    "gastronomie", "catering",
+)
+_SERVICE_STAFF_WORDS = (
+    "angestellte", "mitarbeiter", "assistent", "koch", "köchin", "kellner",
+    "bedienung", "buffetier", "gastronomiefach",
+)
+_SERVICE_HELPER_WORDS = ("gehilfe", "hilfe")
+_SERVICE_BAR_WORDS = (
+    "bartender", "barkeeper", "barmann", "barmaid", "barmitarbeiter",
+    "barista", "sommelier",
+)
+# «Leiter» und «Chef» zeigen eine Leitung an.
+_LEAD_WORDS = ("leit", "chef")
+# Eine Team-, Schicht- oder Gruppenleitung führt nur einen Teil eines
+# Fachbereichs. Sie bleibt bei den Fachkräften (31), auch in der Technik:
+# «Teamleiter Technik» ist kein «Technischer Leiter».
+_TEAM_LEAD_WORDS = (
+    "teamleit", "schichtleit", "gruppenleit", "teamchef", "schichtchef",
+    "gruppenchef",
+)
+# Leitung nach Fachbereich: eine Tabelle für Küche, Gastronomie und die
+# Fachbereiche. Grundlage ist die Berufsliste des SGB (Lohnrechner): Sie führt
+# für jede dieser Stellen eine eigene Zeile, darum entscheiden die Fachwörter
+# mit. «Leiter Kantine» ist dieselbe Stelle wie «Kantinenleiter».
+# Die Stufe «early» gilt vor der Hauptgruppe 13, die Stufe «late» erst nach
+# den Team- und Schichtleitern: «Teamleiter Verkauf» bleibt Kader im Handel
+# (14) und wird nicht Verkaufsleiter (12).
+# (Gruppe, zusammengesetzte Wörter, Fachwörter, Leitungs-Wörter, Stufe)
+_LEAD_RULES: tuple[
+    tuple[str, tuple[str, ...], tuple[str, ...], tuple[str, ...], str], ...
+] = (
+    # 34 Küche: «Küchenchef», «Küchenchef/Produktionsleiter» und «Chefkoch».
+    # Über «küche» galt «Küchenchef» als Technik (100 000), «Chefkoch» über
+    # «chef» als Dienstleistung (70 000).
+    (
+        "34",
+        ("küchenchef", "kuechenchef", "chefkoch", "chefköch"),
+        (),
+        (),
+        "early",
+    ),
+    # 14 Gastronomie: Kantinenleiter, Cafeterialeiter, Buvetteleiter,
+    # Restaurationsleiter, Restaurantchef, Restaurantdirektor, Hotelchef,
+    # Hotelmanager, Hoteldirektor, Hotelführer, Bankettmanager,
+    # Partyserviceleiter, Imbissstandleiter, Gastro-Betriebsleiter, «Leiter /
+    # Leiterin Gemeinschaftsgastronomie» und Restaurantleiter. «Leiter
+    # Kantine» ist die getrennte Form von «Kantinenleiter». «Hotel» und
+    # «Gastro» decken auch «Hotellerie» und «Gastronomieleiter».
+    # «Leiter Verpflegung» führt die Verpflegung eines Betriebs: Die
+    # Berufsliste des SGB nennt dafür «Betriebsleiter / Betriebsleiterin der
+    # Gemeinschaftsverpflegung» (39101071) in Gruppe 14. «Verpflegung» ist die
+    # getrennte Form von «Verpflegungsleiter». Ohne diese
+    # Regel galten «Kantinenleiter» und «Hotelchef» als Führungskraft (1) oder
+    # Dienstleistung (5), «Hoteldirektor» und «Gastro-Betriebsleiter» als
+    # Produktion (13). Fachwörter zählen nur als eigenes Wort: «Leiter
+    # Kantine» ist «Kantinenleiter», aber «Antiquitätenrestaurateur» ist ein
+    # Handwerk (73).
+    (
+        "14",
+        (
+            "kantinen", "cafeterialeit", "buvetteleit", "restaurationsleit",
+            "restaurantleit", "restaurantchef", "restaurantdirekt", "hotel",
+            "bankettmanager", "partyserviceleit", "imbissstandleit", "gastro",
+            "gemeinschaftsgastronomie", "gemeinschaftsverpflegung",
+            "verpflegungsleit",
+        ),
+        (
+            "kantine", "cafeteria", "buvette", "restauration", "restaurant",
+            "personalrestaurant", "hotel", "hotellerie", "partyservice",
+            "imbissstand", "restaurateur", "verpflegung",
+        ),
+        (
+            "leit", "chef", "direktor", "manager", "gerant", "pächter",
+            "unternehmer", "restaurateur",
+        ),
+        "early",
+    ),
+    # 14 Restaurantleiter, Personalrestaurantleiter: «Leiter
+    # Personalrestaurant» ist die getrennte Form davon. Ohne eigene Zeile
+    # träfe «personal» das Fachwort für Personalleiter und gäbe Gruppe 12.
+    (
+        "14",
+        ("personalrestaurantleit", "restaurantleit"),
+        ("personalrestaurant", "restaurant"),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 12: Verkaufsleiter, Verkaufschef, Marketingleiter, Personalleiter,
+    # Personalchef, Administrationsleiter.
+    (
+        "12",
+        (
+            "verkaufsleit", "verkaufschef", "marketingleit",
+            "personalleit", "personalchef", "administrationsleit",
+        ),
+        ("verkauf", "marketing", "personal", "administration"),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 13: Einkaufsleiter, Logistikleiter, Produktionschef. Die Berufsliste des
+    # SGB führt «Bereichsleiter / Bereichsleiterin Logistik» (33206027),
+    # «Logistikleiter / Logistikleiterin» (51103267) und «Leiter / Leiterin
+    # Materialdisposition» (33105100) in Gruppe 13.
+    (
+        "13",
+        ("einkaufsleit", "logistikleit", "produktionschef"),
+        ("einkauf", "logistik", "produktion", "materialdisposition"),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 31: Werkstatt-, Montage- und Instandhaltungsleiter.
+    (
+        "31",
+        ("werkstattleit", "montageleit", "instandhaltungsleit"),
+        ("werkstatt", "montage", "instandhaltung"),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 33: Kundendienstleiter.
+    ("33", ("kundendienstleit",), ("kundendienst",), _LEAD_WORDS, "late"),
+    # 13: Die Berufsliste des SGB führt «Leiter / Leiterin EDV» (33301038),
+    # «Informatik-Leiter» (51103434), «Leiter / Leiterin Informatik und
+    # Kommunikation» (51103432) und «IT Manager» (33301061) in Gruppe 13.
+    # «Leiter IT» ist die getrennte Form davon.
+    (
+        "13",
+        ("informatikleit", "informatikchef", "edvleit", "edvchef"),
+        ("informatik", "edv", "it"),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 4: «Lagerchef» (46103004) steht in Gruppe 43 «Bürokräfte Finanz- u.
+    # Rechnungswesen, Statistik und Materialwirtschaft», also in Büro und
+    # Verwaltung (4). «Logistiker / Logistikerin, Lager» (51101926) steht
+    # ebenfalls in 43. «Leiter Lager» ist die getrennte Form von «Lagerchef».
+    # Die Zeilen der Gruppe 13 führen anderes: «Bereichsleiter Logistik»
+    # (33206027) führt den ganzen Logistikbereich, «Leiter Materialdisposition»
+    # (33105100) die Disposition. Darum bleibt «Leiter Logistik» Kader der
+    # Produktion (13), «Leiter Lager» aber Büro und Verwaltung (4).
+    ("4", ("lagerchef", "lagerleit"), ("lager",), _LEAD_WORDS, "late"),
+    # 51: «Leiter / Leiterin Hauswirtschaft» (51101329) und
+    # «Hauswirtschaftsleiter» (39201007) stehen bei den personenbezogenen
+    # Dienstleistungen (51).
+    (
+        "51",
+        ("hauswirtschaftsleit",),
+        ("hauswirtschaft",),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 13: «Sicherheitschef» (51102122) und «Chef im Sicherheitsdienst»
+    # (51101879) führen die Sicherheit, nicht die Firma.
+    (
+        "13",
+        ("sicherheitschef", "sicherheitsleit"),
+        ("sicherheit",),
+        _LEAD_WORDS,
+        "late",
+    ),
+    # 31: «Chef / Chefin Technischer Unterhalt» (29403036) steht bei den
+    # ingenieurtechnischen Fachkräften (31), nicht bei den Führungskräften.
+    (
+        "31",
+        ("unterhaltsleit", "unterhaltschef"),
+        ("unterhalt",),
+        _LEAD_WORDS,
+        "late",
+    ),
+)
 # Leiter einer Baustelle: technische Fachkräfte mit Führung. Der Median der
 # Kader in Produktion (13) gilt für das Management des ganzen Betriebs; der
 # Median des Handwerks (7) liegt bei den Facharbeitern. Beides passt nicht.
@@ -317,7 +508,7 @@ _CHILD_CARE_WORDS = (
 )
 _LEADER_WORDS = (
     "filialleit", "teamleit", "schichtleit", "gruppenleit", "marktleit",
-    "verkaufsleit", "restaurantleit", "stationsleit",
+    "restaurantleit", "stationsleit",
 )
 # Pflegedienstleitung: Die Berufsliste des SGB (Grundlage des Lohnrechners)
 # führt «Pflegedienstleiter» als 22 211 und damit in den Gesundheitsberufen
@@ -339,7 +530,6 @@ _SPITEX_WORDS = ("spitex",)
 # Gruppe 22. «Leiter Heim» und «Leiter Schule» sind «Heimleiter» und
 # «Schulleiter», also Gruppe 13. Ohne diese Regel traf nur das Wort «leiter»
 # zu und machte daraus eine Führungskraft der Gruppe 1.
-_LEAD_WORDS = ("leit", "chef")
 _NURSING_SERVICE_WORDS = ("pflegedienst",)
 _HOME_WORDS = ("heim",)
 _SCHOOL_WORDS = ("schule",)
@@ -625,8 +815,86 @@ def _role_text(text: str) -> str:
     return " ".join(part for part in sentences if not _CONTACT.search(part))
 
 
+def _is_own_word(haystack: str, word: str) -> bool:
+    """Steht das Wort als eigenes Wort im Text? «Restaurant» in
+    «Antiquitätenrestaurateur» steht nicht allein."""
+    return bool(
+        re.search(rf"(?<![a-zäöüß]){re.escape(word)}(?![a-zäöüß])", haystack)
+    )
+
+
+def _lead_group(haystack: str, stage: str) -> str:
+    """Gruppe aus der Tabelle für Leitung nach Fachbereich; leer, wenn keine
+    Zeile dieser Stufe passt."""
+    # Eine Projektleitung führt ein Projekt, keinen Fachbereich: Die
+    # Berufsliste führt «IT-Projektleiter» (33301055) in Gruppe 25, nicht
+    # «Informatik-Leiter» (51103434) in Gruppe 13.
+    if "projekt" in haystack:
+        return ""
+    for group, words, areas, leads, row_stage in _LEAD_RULES:
+        if row_stage != stage:
+            continue
+        if leads and not any(word in haystack for word in leads):
+            continue
+        if any(word in haystack for word in words) or any(
+            _is_own_word(haystack, area) for area in areas
+        ):
+            return group
+    return ""
+
+
 def _group_from_text(haystack: str) -> str:
     """Berufsgruppe aus einem Text; leer, wenn kein Stichwort passt."""
+    # «Assistenz der Hoteldirektion» führt nichts: Sie bleibt Büro (4).
+    assist = any(word in haystack for word in _ASSIST_WORDS)
+    # Kiosk und Gastronomie ohne Leitung: Die Liste nennt für diese Stellen
+    # eigene Gruppen. «Kioskleiter» ist Kioskpersonal (52), kein Kader.
+    # Die Regel gilt auch für «Assistent»: «Catering Assistent» steht in der
+    # Liste als 51, es ist keine Assistenz der Geschäftsleitung.
+    if any(word in haystack for word in _KIOSK_WORDS):
+        return "52"
+    if any(word in haystack for word in _GASTRONOMY_ADVISOR_WORDS):
+        return "24"
+    service_field = any(word in haystack for word in _SERVICE_FIELD_WORDS)
+    if service_field and any(
+        word in haystack for word in _SERVICE_HELPER_WORDS
+    ):
+        return "91"
+    if service_field and any(
+        word in haystack for word in _SERVICE_STAFF_WORDS
+    ):
+        return "51"
+    if any(word in haystack for word in _SERVICE_BAR_WORDS):
+        return "51"
+    # «Leiter Technik» und «Leiter Haustechnik» führen den technischen
+    # Bereich: Die Berufsliste des SGB nennt «Technischer Leiter / Technische
+    # Leiterin» (29401004), «Leiter / Leiterin Technischer Dienst» (29401009)
+    # und «Technical Manager / Managerin» (29401011) in Gruppe 13.
+    # «Leiter Haustechnik» ist die Leitung des technischen Dienstes; die
+    # Haustechnik-Fachkräfte selbst stehen in 31. «Chef / Chefin Technischer
+    # Unterhalt» (29403036) und «Instandhaltungsleiter» (25404104) führen den
+    # Unterhalt, nicht den Bereich: Sie bleiben in 31.
+    if (
+        not assist
+        and not any(word in haystack for word in _TEAM_LEAD_WORDS)
+        and any(word in haystack for word in _LEAD_WORDS)
+        and (
+            _is_own_word(haystack, "technik")
+            or _is_own_word(haystack, "haustechnik")
+            or "technikleit" in haystack
+            or "technischer leit" in haystack
+            or "technische leit" in haystack
+        )
+    ):
+        return "13"
+    # Küche und Gastronomie: Die Berufsliste des SGB nennt für diese Leitungen
+    # eigene Zeilen. Das Fachwort muss ein ganzes Wort sein oder im
+    # zusammengesetzten Titel stecken: «Kantinenleiter» und «Leiter Kantine»
+    # zählen gleich.
+    if not assist:
+        lead = _lead_group(haystack, "early")
+        if lead:
+            return lead
     if any(word in haystack for word in _PLANT_WORDS):
         return "13"
     # Kita-, Hort- und Tagesheimleitung: CH-ISCO 1341 «Führungskräfte in der
@@ -642,7 +910,6 @@ def _group_from_text(haystack: str) -> str:
     ):
         return "13"
     # «Assistenz der Schulleitung» führt nichts: Sie bleibt Büro (4).
-    assist = any(word in haystack for word in _ASSIST_WORDS)
     if not assist and any(word in haystack for word in _NURSING_LEAD_WORDS):
         return "22"
     if not assist and any(
@@ -669,6 +936,14 @@ def _group_from_text(haystack: str) -> str:
         if any(word in haystack for word in _MARKET_WORDS):
             return "14"
         return "31"
+    # Fachbereichsleitung: Das Fachwort muss ein ganzes Wort sein: «personal»
+    # in «Personalrestaurant» ist keins. Sonst gäbe «Leiter Personalrestaurant»
+    # die Gruppe 12 und «Leiter Verkaufsstand» die Gruppe 12 statt der Gruppe
+    # des Stands.
+    if not assist:
+        lead = _lead_group(haystack, "late")
+        if lead:
+            return lead
     if any(word in haystack for word in _CARE_WORDS):
         # Vor der Assistenten-Regel: «Pflegeassistentin» enthält «assistent».
         return "5"
@@ -694,6 +969,15 @@ TRAINEE_HINT = (
     "Lehrstelle, Praktikum oder Aushilfe: Für solche Stellen erhebt das BFS "
     "keinen Medianlohn. Darum steht kein Betrag."
 )
+# Kein Titelstichwort passt zu einer Berufsgruppe der Lohnstrukturerhebung.
+# Dann gibt es keinen Median: Der Median der Technik (3) oder aller
+# Beschäftigten wäre geschätzt, und ein geschätzter Betrag gehört nicht in
+# den Brief. Die App nennt darum keinen Betrag.
+NO_GROUP_HINT = (
+    "Der Titel passt zu keiner Berufsgruppe der Lohnstrukturerhebung. Ohne "
+    "Berufsgruppe gibt es keinen Median und keinen Betrag. Ergänzen Sie die "
+    "Berufsbezeichnung im Titel, dann rechnet die App."
+)
 
 
 def is_trainee(title: str = "") -> bool:
@@ -708,12 +992,16 @@ def is_trainee(title: str = "") -> bool:
 def occupational_group(*texts: str) -> str:
     """Berufsgruppe aus dem Titel; die Beschreibung zählt nur als Ersatz.
 
-    Meist ist es eine Hauptgruppe (1-9). Für neun Fälle zählt die genauere
-    Untergruppe aus Tabelle T17: Führungskräfte in Produktion und
+    Meist ist es eine Hauptgruppe (1-9). Für dreizehn Fälle zählt die genauere
+    Untergruppe aus Tabelle T17: Kader im kaufmännischen Bereich (12),
+    Führungskräfte in Produktion und
     spezialisierten Dienstleistungen (13), Kader
-    im Handel und Gastgewerbe (14), Gesundheitsberufe (22), technische
+    im Handel und Gastgewerbe (14), Gesundheitsberufe (22), Betriebswirte
+    (24), technische
     Fachkräfte (31), Assistenzberufe im Gesundheitswesen (32), kaufmännische
-    Fachkräfte (33), soziale und juristische Fachkräfte (34), Betreuungsberufe
+    Fachkräfte (33), soziale und juristische Fachkräfte (34),
+    personenbezogene Dienstleistungen (51), Verkaufskräfte (52),
+    Betreuungsberufe
     (53) und Reinigung (91). Die
     Hauptgruppe allein läge dort zu hoch oder zu tief. Bauleiter und Bauführer
     zählen zu den technischen Fachkräften, Leiter einer Gruppe ebenso.
@@ -722,10 +1010,14 @@ def occupational_group(*texts: str) -> str:
     zählt nur, wenn der Titel keine Berufsangabe enthält – und dann ohne die
     Sätze mit einer Kontaktperson. Sonst hinge der Lohn an der Person, an die
     die Bewerbung geht.
+
+    Passt nichts, bleibt das Ergebnis leer. Dann gibt es keinen Betrag: Eine
+    Auffanggruppe wäre geschätzt, und ein geschätzter Betrag gehört nicht in
+    den Brief.
     """
     values = [str(item or "") for item in texts]
     if not values:
-        return "3"
+        return ""
     found = _group_from_text(values[0].casefold())
     if found:
         return found
@@ -733,7 +1025,7 @@ def occupational_group(*texts: str) -> str:
         found = _group_from_text(_role_text(value).casefold())
         if found:
             return found
-    return "3"
+    return ""
 
 
 def education_level(value: str | None) -> str:
@@ -1181,11 +1473,13 @@ def salary_offer(
     # Medianlohn. Ein Betrag wäre erfunden, darum steht keiner.
     trainee = is_trainee(title)
     group = occupational_group(title, description)
+    # Keine belegte Berufsgruppe: Dann gibt es keinen Median und keinen Betrag.
+    unknown = not group and not trainee
     age = age_on(profile.get("geburtsdatum"), today)
     step = rounding_step(profile)
     median, capped = (
         (0, False)
-        if trainee
+        if trainee or unknown
         else _median_and_cap(profile, group, age, level, canton)
     )
     # 13 Monatslöhne: der Jahreslohn enthält den 13. Monatslohn.
@@ -1197,6 +1491,8 @@ def salary_offer(
     if trainee:
         # Kein Median, also auch keine Aufrundung.
         basis = TRAINEE_HINT
+    elif unknown:
+        basis = NO_GROUP_HINT
     elif capped:
         # Die Stelle liegt unter der Ausbildung: Es gilt ihr Median.
         basis = (
@@ -1212,6 +1508,7 @@ def salary_offer(
         "level_label": _EDUCATION_LABEL.get(level, level),
         "capped": capped,
         "trainee": trainee,
+        "unknown": unknown,
         "group": group,
         "group_label": _GROUP_LABEL.get(group, group),
         "age": age,
@@ -1261,7 +1558,7 @@ def job_level_wage(
         level="",
         canton=canton,
     )
-    if is_trainee(title):
+    if is_trainee(title) or offer.get("unknown"):
         # Kein Median, also kein Betrag: Die Spalte «Lohn» zeigt «–».
         return 0
     if step <= 0:
@@ -1293,6 +1590,9 @@ def annual_expectation(
     if is_trainee(title):
         # Ohne Median gibt es keinen Satz im Brief.
         return None
+    if not occupational_group(title, description):
+        # Keine belegte Berufsgruppe: kein Betrag, also auch kein Satz.
+        return None
     if asks is None:
         asks = asks_for_salary(description)
     if not asks:
@@ -1320,14 +1620,18 @@ _EDUCATION_LABEL = {
     "obligatorisch": "ohne Berufsausbildung",
 }
 _GROUP_LABEL = {
+    "12": "Führungskräfte im kaufmännischen Bereich",
     "13": "Führungskräfte in Produktion und spezialisierten Dienstleistungen",
     "31": "technische Fachkräfte",
     "14": "Kader im Handel und Gastgewerbe",
     "33": "kaufmännische Fachkräfte",
     "22": "Gesundheitsberufe",
+    "24": "Betriebswirte",
     "32": "Assistenzberufe im Gesundheitswesen",
     "34": "soziale und juristische Fachkräfte",
     "53": "Betreuungsberufe",
+    "51": "personenbezogene Dienstleistungen",
+    "52": "Verkaufskräfte",
     "91": "Reinigung",
     "1": "Führungskräfte",
     "2": "akademische Berufe",
@@ -1407,6 +1711,9 @@ def salary_basis(
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
     group = occupational_group(title, description)
+    if not group:
+        # Ohne belegte Berufsgruppe gibt es keinen Median und keinen Satz.
+        return NO_GROUP_HINT
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
     median, capped = _median_and_cap(profile, group, age, level, canton)
@@ -1468,10 +1775,13 @@ def salary_calculation(
     """
     if is_trainee(title):
         return [("Lohn", "kein Betrag"), ("Grund", TRAINEE_HINT)]
+    group = occupational_group(title, description)
+    if not group:
+        # Ohne belegte Berufsgruppe gibt es keinen Median.
+        return [("Lohn", "kein Betrag"), ("Grund", NO_GROUP_HINT)]
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
     level = education_level(profile.get("ausbildung"))
-    group = occupational_group(title, description)
     median_value, capped = _median_and_cap(
         profile,
         group,
@@ -1549,7 +1859,11 @@ def salary_sources(
     age = age_on(profile.get("geburtsdatum"), today)
     region = region_of(canton)
     index = _gender_index(profile)
-    _median, capped = _median_and_cap(profile, group, age, level, canton)
+    _median, capped = (
+        (0, False)
+        if not group
+        else _median_and_cap(profile, group, age, level, canton)
+    )
     rows: list[tuple[str, str]] = [
         (
             "Grundlage",
@@ -1596,11 +1910,16 @@ def salary_sources(
         ),
         (
             "Berufsgruppe der Stelle",
-            f"{_GROUP_LABEL.get(group, group)}"
-            + (
-                " – deckelt den Median, weil die Stelle tiefer liegt"
-                if capped
-                else " – zählt für den Median"
+            (
+                f"{_GROUP_LABEL.get(group, group)}"
+                + (
+                    " – deckelt den Median, weil die Stelle tiefer liegt"
+                    if capped
+                    else " – zählt für den Median"
+                )
+                if group
+                else "nicht belegt – der Titel nennt keine bekannte Gruppe, "
+                "darum kein Betrag"
             ),
         ),
     ]
@@ -1662,13 +1981,14 @@ def salary_options(
     offer = salary_offer(
         profile, title, description, today=today, canton=canton, pensum=pensum
     )
-    if offer.get("trainee"):
+    if offer.get("trainee") or offer.get("unknown"):
+        hint = TRAINEE_HINT if offer.get("trainee") else NO_GROUP_HINT
         return [
             {
                 "label": "Kein Betrag",
-                "caption": TRAINEE_HINT,
+                "caption": hint,
                 "amount": "–",
-                "rows": [("Grund", TRAINEE_HINT)],
+                "rows": [("Grund", hint)],
                 "capped": False,
             }
         ]
@@ -1853,6 +2173,9 @@ def salary_comparison(
     """
     band = ad_salary_band(description, title)
     if band is None or is_trainee(title):
+        return []
+    if not occupational_group(title, description):
+        # Ohne Betrag der Vorstellung gibt es nichts zu vergleichen.
         return []
     offer = salary_offer(
         profile, title, description, today=today, canton=canton, pensum=pensum

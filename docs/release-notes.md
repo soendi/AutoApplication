@@ -1,3 +1,44 @@
+## AutoApplication 1.2.44
+
+### Neu
+
+- **Vier weitere Untergruppen aus Tabelle T17.** Die App zählt jetzt
+  dreizehn Untergruppen statt neun. Neu sind Führungskräfte im
+  kaufmännischen Bereich (12), Betriebswirte (24), Berufe im Bereich
+  personenbezogener Dienstleistungen (51) und Verkaufskräfte (52).
+  Verkaufs-, Marketing-, Personal- und Administrationsleiter zeigt die
+  Spalte mit CHF 130'000 statt CHF 90'000, Gastronomieberater mit
+  CHF 120'000 statt CHF 70'000, Kantinenangestellte, Barkeeper und
+  Hauswirtschaftsleitung mit CHF 60'000, Kioskleiter und Kioskverkäufer
+  mit CHF 60'000 statt CHF 130'000 und CHF 70'000.
+
+### Behoben
+
+- **Ohne belegte Berufsgruppe gibt es keinen Betrag.** Passte kein Stichwort
+  der Berufsliste, nahm die App früher die Auffanggruppe Technik und zeigte
+  CHF 100'000. Diese Zahl war geschätzt. Jetzt zeigt die Spalte «Lohn» «–»,
+  die Lohnvorstellung nennt den Grund statt einer Zahl, und die Zeile
+  «Berufsgruppe der Stelle» sagt «nicht belegt». Der Vergleich mit einem
+  Betrag im Inserat entfällt.
+- **Küche und Gastronomie folgen der Berufsliste des SGB.** «Kantinenleiter»
+  und «Hotelchef» galten als Führungskraft (CHF 130'000) oder Dienstleistung
+  (CHF 70'000); «Küchenchef» galt als Technik (CHF 100'000), «Chefkoch» als
+  Dienstleistung (CHF 70'000). Die Liste führt diese Stellen mit eigener
+  Zeile: Küchenchef und Chefkoch in 34 (CHF 90'000), Kantinen-, Restaurant-,
+  Hotel- und Gastroleitung in 14 (CHF 90'000).
+- **Weitere Leitungstitel folgen der Berufsliste.** Jeder Titel hatte bisher
+  über «leiter» die Gruppe 1 und CHF 130'000. Jetzt gilt die belegte Zeile:
+  Leiter IT, Leiter Technik und Leiter Haustechnik in 13 (CHF 120'000),
+  Leiter Verpflegung in 14 (CHF 90'000), Leiter Lager in 4 (CHF 80'000),
+  Leiter Unterhalt in 31 (CHF 100'000), Leiter Hauswirtschaft in 51
+  (CHF 60'000).
+- **Die getrennte Wortform zählt wie die zusammengesetzte.** «Leiter
+  Kantine» ist «Kantinenleiter», «Leiter Lager» ist «Lagerchef». Das
+  Fachwort muss aber ein eigenes Wort sein: «Antiquitätenrestaurateur»
+  bleibt Handwerk. Eine Projektleitung führt kein Fachgebiet
+  («IT-Projektleiter» bleibt 25), eine Team-, Schicht- oder Gruppenleitung
+  bleibt bei den Fachkräften (31).
+
 ## AutoApplication 1.2.43
 
 ### Behoben

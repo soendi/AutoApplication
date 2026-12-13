@@ -58,9 +58,11 @@ from ..core.models import Job
 from ..core.readiness import check_readiness, readiness_badge
 from ..core.salary import (
     DATA_LABEL,
+    NO_GROUP_HINT,
     TRAINEE_HINT,
     canton_code,
     format_chf,
+    is_trainee,
     job_education_level,
     job_level_wage,
     pensum_label,
@@ -2098,7 +2100,11 @@ class JobsPage(QWidget):
                     "Stufe gerundet. Die Beträge oben rechnen mit Ihrem Profil "
                     "und runden auf."
                     if amount
-                    else f"kein Betrag – {TRAINEE_HINT}"
+                    else (
+                        f"kein Betrag – {TRAINEE_HINT}"
+                        if is_trainee(title)
+                        else f"kein Betrag – {NO_GROUP_HINT}"
+                    )
                 ),
             )
         ]

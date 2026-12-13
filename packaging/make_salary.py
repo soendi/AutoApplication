@@ -50,13 +50,17 @@ MATRIX_GROUP = "px-x-0304010000_205"
 
 # Schlüssel im Code und die Beschriftung im Kommentar.
 GROUP_LABELS = {
+    "12": "Führungskräfte im kaufmännischen Bereich",
     "13": "Führungskräfte in Produktion und spezialisierten Dienstleistungen",
     "31": "technische Fachkräfte",
     "32": "Assistenzberufe im Gesundheitswesen",
     "14": "Kader im Handel und Gastgewerbe",
     "22": "Gesundheitsberufe",
+    "24": "Betriebswirte und vergleichbare Spezialisten",
     "34": "soziale und juristische Fachkräfte",
     "53": "Betreuungsberufe",
+    "51": "Berufe im Bereich personenbezogener Dienstleistungen",
+    "52": "Verkaufskräfte",
     "33": "kaufmännische Fachkräfte",
     "91": "Reinigung",
     "1": "Führungskräfte",
@@ -71,11 +75,14 @@ GROUP_LABELS = {
 }
 # Reihenfolge in der Zieldatei: Hauptgruppe, darunter ihre Untergruppe.
 GROUP_ORDER = (
-    "1", "13", "14", "2", "22", "3", "31", "32", "33", "34", "4", "5",
-    "53", "6", "7", "8", "9", "91",
+    "1", "12", "13", "14", "2", "22", "24", "3", "31", "32", "33", "34", "4",
+    "5", "51", "52", "53", "6", "7", "8", "9", "91",
 )
 # Untergruppen aus T17 und ihre Zeile in der Tabelle.
-SUBGROUP_CODES = ("13", "14", "22", "31", "32", "33", "34", "53", "91")
+SUBGROUP_CODES = (
+    "12", "13", "14", "22", "24", "31", "32", "33", "34", "51", "52",
+    "53", "91",
+)
 EDUCATION_LABELS = {
     "Universitäre Hochschule (UNI,ETH)": ("uni", "Universität, ETH"),
     "Fachhochschule (FH), Pädagogische Hochschule (PH) oder gleichwertige Ausbildung": (
