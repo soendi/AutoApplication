@@ -3393,6 +3393,10 @@ class Pipeline:
                     continue
             is_new = self.store.upsert_job(job, now=stamp)
             if is_new:
+                # Der Lauf hat etwas gefunden: die Kachel «Neue Stellen» zählt
+                # ab jetzt die Funde dieses Laufs und füllt sich schon während
+                # der Suche, nicht erst mit dem letzten Schritt.
+                self.store.meta_set("letzter_lauf", stamp)
                 # Kanton sofort aus der PLZ eintragen; das Inserat nennt ihn
                 # oft nicht.
                 code = canton_code(job.canton, job.zip)

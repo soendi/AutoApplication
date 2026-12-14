@@ -1,3 +1,22 @@
+## AutoApplication 1.2.49
+
+### Neu
+
+- **Die Kachel «Neue Stellen» zählt den ganzen Tag.** Bisher zeigte sie nur
+die Funde des letzten Laufs. Ein zweiter Lauf am selben Tag setzte die Zahl
+zurück. Jetzt zählen alle Läufe des Tages zusammen: drei Stellen um 1 Uhr,
+zwei weitere um 6 Uhr ergeben fünf. Am ersten Lauf eines neuen Tages beginnt
+die Zahl wieder bei 0.
+- **Der Punkt «Neu» zeigt dieselben Stellen.** Die Liste folgt der Kachel,
+auch über mehrere Läufe. Für den Tag zählt die eigene Uhrzeit: Ein Fund um
+00:30 Uhr gehört schon zum neuen Tag.
+
+### Behoben
+
+- **Die Kachel füllte sich erst nach dem Lauf.** Sie zählt jetzt mit jedem
+Fund nach, im Takt von gut einer Sekunde. Das gilt für die Suche von Hand
+und für den Tageslauf.
+
 ## AutoApplication 1.2.48
 
 ### Behoben

@@ -5,7 +5,14 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from PySide6.QtCore import Property, QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtCore import (
+    Property,
+    QEasingCurve,
+    QPropertyAnimation,
+    QTimer,
+    Qt,
+    Signal,
+)
 from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
@@ -331,6 +338,12 @@ class OverviewPage(QWidget):
         self.pulse.setKeyValueAt(0.5, 1.0)
         self.pulse.setKeyValueAt(1.0, 0.0)
 
+        # Läuft eine Suche, zählen die Kacheln im kurzen Takt nach: die Zahl
+        # «Neue Stellen» wächst mit jedem Fund, nicht erst am Ende des Laufs.
+        self._live_timer = QTimer(self)
+        self._live_timer.setInterval(1200)
+        self._live_timer.timeout.connect(self._tick_live)
+
         self.next_label = QLabel("")
         self.next_label.setObjectName("Hint")
         layout.addWidget(self.next_label)
@@ -369,7 +382,31 @@ class OverviewPage(QWidget):
         frame.set_fill(fill, PULSE_FILLS.get(key))
 
     # ------------------------------------------------------------------
-    def refresh(self) -> None:
+    def watch_run(self) -> None:
+        """Zahlen der Kacheln beobachten, solange ein Suchlauf läuft."""
+        if not self._live_timer.isActive():
+            self._live_timer.start()
+
+    def _run_active(self) -> bool:
+        """Läuft gerade eine Suche - von Hand oder als Tageslauf?"""
+        return bool(
+            getattr(self.window, "_search_running", False)
+            or getattr(self.window, "_daily_running", False)
+        )
+
+    def _tick_live(self) -> None:
+        """Während des Laufs die Zahlen nachziehen; danach einmal ganz."""
+        if not self._run_active():
+            self._live_timer.stop()
+            self.refresh()
+            return
+        try:
+            self._fill_counts()
+        except Exception:  # noqa: BLE001 - die nächste Runde zählt neu
+            return
+
+    def _fill_counts(self) -> None:
+        """Zahlen und Farben der Kacheln setzen."""
         store = self.window.store
         applications = store.application_counts()
         waiting = (
@@ -379,10 +416,11 @@ class OverviewPage(QWidget):
         )
         # Nur ungelesene Antworten zaehlen - gelesene fallen aus der Zahl.
         unread = store.unseen_total()
-        # «Neue Stellen» meint die Anzeigen des letzten Laufs, die noch offen
-        # sind - egal ob «passend» oder «ohne Passung». Wird eine davon
-        # beworben, ignoriert oder archiviert, schrumpft die Zahl; sie steht
-        # dann nur noch unter «Alle» und in ihrer eigenen Ansicht.
+        # «Neue Stellen» meint die heute neu dazugekommenen, noch offenen
+        # Anzeigen - über alle Läufe des Tages, egal ob «passend» oder «ohne
+        # Passung». Wird eine davon beworben, ignoriert oder archiviert,
+        # schrumpft die Zahl; sie steht dann nur noch unter «Alle» und in
+        # ihrer eigenen Ansicht.
         newest = store.newest_job_count()
         # «Passend» folgt der Trefferquote - dieselbe Regel wie die Liste unter
         # dem Filter «Passend»; der gespeicherte Status allein zählt nicht.
@@ -419,6 +457,10 @@ class OverviewPage(QWidget):
             self._pulsing = False
             self.pulse.stop()
 
+    # ------------------------------------------------------------------
+    def refresh(self) -> None:
+        self._fill_counts()
+        store = self.window.store
         if self.window.settings.flag("automation.hourly", False):
             upcoming = next_hour_at()
         else:

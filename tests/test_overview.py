@@ -49,6 +49,7 @@ class _Store:
         self._due: list[dict] = []
         self._report: dict = {}
         self._meta: dict[str, str] = {}
+        self.newest = 0
 
     def application_counts(self) -> dict[str, int]:
         return self._applications
@@ -57,7 +58,7 @@ class _Store:
         return self._unread
 
     def newest_job_count(self) -> int:
-        return 0
+        return self.newest
 
     def due_follow_ups(self, days: int = 14) -> list[dict]:
         return self._due
@@ -156,6 +157,26 @@ def test_invitations_and_confirmations_have_their_own_cards(app) -> None:
     # Die beiden Farben sind neu und unterscheiden sich von allen anderen.
     colors = {key: fill[0] for key, fill in CARD_FILLS.items()}
     assert len(set(colors.values())) == len(colors)
+
+
+def test_the_new_card_fills_while_the_search_runs(app) -> None:
+    window = _Window({}, 0)
+    window._search_running = True
+    page = OverviewPage(window)
+
+    page.watch_run()
+    assert page._live_timer.isActive()
+
+    # Der Lauf trägt eine Stelle ein: der nächste Takt zeigt sie sofort.
+    window.store.newest = 3
+    page._tick_live()
+    assert page.values["neu"].text() == "3"
+    assert CARD_FILLS["neu"][0] in page.frames["neu"].styleSheet()
+
+    # Nach dem Lauf hält der Takt an; «Fertig» füllt die Seite einmal ganz.
+    window._search_running = False
+    page._tick_live()
+    assert not page._live_timer.isActive()
 
 
 def test_run_report_shows_the_numbers_of_the_last_run(app) -> None:

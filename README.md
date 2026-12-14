@@ -1,4 +1,4 @@
-# AutoApplication 1.2.48
+# AutoApplication 1.2.49
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -112,8 +112,9 @@ stillen Updates.
 
 Unter den Kacheln nennt die Übersicht das Ergebnis des letzten Laufs
 (gefunden, neu, passend, nicht passend, Fehler) mit Datum und Uhrzeit. Die
-Zahlen stammen aus dem Lauf selbst, nicht aus dem letzten Fund: findet ein
-Lauf nichts, steht die Kachel **Neue Stellen** bei 0. Bei schmalem Fenster
+Kachel **Neue Stellen** zählt alle offenen Anzeigen, die am heutigen Tag neu
+dazugekommen sind – über mehrere Läufe hinweg. Am ersten Lauf eines neuen
+Tages beginnt sie wieder bei 0. Bei schmalem Fenster
 stehen die acht Kacheln in zwei Reihen (bei 1024 und 1280 px je vier); erst
 bei viel Platz stehen alle in einer Reihe. Keine Kachel wird dabei schmaler
 als ihre Beschriftung.
@@ -156,8 +157,8 @@ Stelle die Quote nicht, steht dort **Nicht passend**; eine eigene Einteilung
 werden die gespeicherten Zeilen beim nächsten Start einmal neu bewertet. Ohne
 Stichworte im Profil entscheidet die Quote allein aus den Pflichtanforderungen;
 nennt die Anzeige auch keine, gilt die Vorlagenpassung. Der Punkt **Neu** zeigt nur die offenen Anzeigen,
-die zuletzt dazugekommen sind – also alles, was der jüngste Suchlauf neu
-gefunden hat, egal ob passend oder nicht passend eingeteilt; die Kachel
+die heute dazugekommen sind – also alles, was die Läufe des heutigen Tages
+neu gefunden haben, egal ob passend oder nicht passend eingeteilt; die Kachel
 **Neue Stellen** zählt dieselbe Zahl. Wird eine dieser Stellen beworben,
 ignoriert oder archiviert, verlässt sie auch diese Zahl. Ältere Zeilen
 bleiben unter **Alle** sichtbar. Die Punkte **Passend** und **Nicht passend**
@@ -421,7 +422,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.48-Setup.exe` von der
+`AutoApplication-1.2.49-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

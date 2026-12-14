@@ -648,6 +648,8 @@ class MainWindow(QMainWindow):
         dialog.cancel_requested.connect(self.pipeline.cancel_search)
         self._search_running = True
         self._search_dialog = dialog
+        # Die Kacheln der Übersicht zählen mit jedem Fund nach.
+        self._watch_overview_run()
 
         def ended() -> None:
             self._search_running = False
@@ -683,6 +685,12 @@ class MainWindow(QMainWindow):
             ),
         )
         dialog.show()
+
+    def _watch_overview_run(self) -> None:
+        """Die Übersicht den laufenden Suchlauf mitzählen lassen."""
+        watcher = getattr(self.overview, "watch_run", None)
+        if callable(watcher):
+            watcher()
 
     def _offer_new_brokers(self, since: str) -> None:
         """Neu gefundene Jobvermittler nach dem Lauf zur Auswahl anbieten."""
@@ -1147,6 +1155,8 @@ class MainWindow(QMainWindow):
             self.statusBar().showMessage("Der Tageslauf läuft bereits.", 6000)
             return
         self._daily_running = True
+        # Auch der Tageslauf füllt die Kacheln der Übersicht laufend.
+        self._watch_overview_run()
 
         def done(summary: Any) -> None:
             self._daily_running = False

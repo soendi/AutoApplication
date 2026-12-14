@@ -31,16 +31,20 @@ class _Store:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
 
-    def list_jobs(self, status=None, search="", first_seen=None):
+    def list_jobs(self, status=None, search="", first_seen_day=None):
         rows = [dict(job) for job in self.jobs]
         if status:
             rows = [row for row in rows if row.get("status") == status]
-        if first_seen:
-            rows = [row for row in rows if row.get("first_seen") == first_seen]
+        if first_seen_day:
+            rows = [
+                row
+                for row in rows
+                if str(row.get("first_seen") or "")[:10] == first_seen_day
+            ]
         return rows
 
-    def newest_job_stamp(self) -> str:
-        return STAMP
+    def newest_job_day(self) -> str:
+        return STAMP[:10]
 
     def job_ids_with_applications(self) -> set[str]:
         return set(getattr(self, "applications", set()))

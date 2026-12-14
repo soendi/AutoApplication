@@ -243,7 +243,7 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert store.get_job("ostjob:1")["template_id"] == "spedition"
     assert store.get_job("ostjob:2")["template_id"] == "allgemein"
     # Die Kachel «Neue Stellen» zählt beide - auch die ohne Passung.
-    assert store.newest_job_count() == 2
+    assert store.newest_job_count("2026-11-18") == 2
 
     application_id = pipeline.prepare_application(MATCHING.id)
     assert application_id > 0
@@ -256,6 +256,45 @@ def test_run_search_marks_jobs_without_draft(tmp_path) -> None:
     assert applications[0]["template_id"] == "spedition"
     assert applications[0]["status"] == "entwurf"
     assert store.get_job("ostjob:1")["status"] == "beworben"
+
+
+def test_the_new_count_fills_during_the_run(tmp_path) -> None:
+    """Die Kachel «Neue Stellen» zählt mit jedem Fund, nicht erst am Ende."""
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    seen: list[int] = []
+
+    def progress(message: str) -> None:
+        # Die Meldung für die zweite Anzeige kommt, nachdem die erste
+        # eingetragen ist - und bevor der Lauf endet.
+        if message.startswith("Anzeige 2 von 2"):
+            seen.append(store.newest_job_count("2026-11-18"))
+
+    pipeline.progress = progress
+    try:
+        summary = pipeline.run_search(
+            datetime(2026, 11, 18, 7, 30, tzinfo=timezone.utc)
+        )
+    finally:
+        pipeline.progress = None
+
+    assert summary.new == 2
+    assert seen and seen[0] == 1
+    assert store.newest_job_count("2026-11-18") == 2
+
+
+def test_the_new_count_adds_up_the_runs_of_the_day(tmp_path) -> None:
+    """Morgens um 1 und um 6: die Kachel zählt die Funde beider Läufe."""
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    pipeline.run_search(datetime(2026, 11, 18, 1, 0, tzinfo=timezone.utc))
+    assert store.newest_job_count("2026-11-18") == 2
+
+    late = replace(MATCHING, id="ostjob:8", source_id="8", title="Lagermitarbeiter")
+    pipeline._ostjob = FakeOstjob([MATCHING, UNRELATED, late])
+    pipeline.run_search(datetime(2026, 11, 18, 6, 0, tzinfo=timezone.utc))
+
+    # Beide Läufe zählen; ein neuer Tag beginnt bei 0.
+    assert store.newest_job_count("2026-11-18") == 3
+    assert store.newest_job_count("2026-11-19") == 0
 
 
 def test_search_restores_a_truncated_stored_title(tmp_path) -> None:

@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import sqlite3
 from contextlib import contextmanager
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
@@ -641,7 +641,7 @@ class Store:
         status: str | None = None,
         search: str = "",
         limit: int = 500,
-        first_seen: str | None = None,
+        first_seen_day: str | None = None,
     ) -> list[dict[str, Any]]:
         query = "SELECT * FROM jobs"
         # Abgelaufene Anzeigen stehen nicht mehr in der Liste - auch dann
@@ -651,10 +651,10 @@ class Store:
         if status:
             conditions.append("status = ?")
             values.append(status)
-        if first_seen:
-            # Nur die Stellen eines bestimmten Zugangs (z. B. Suchlauf).
-            conditions.append("first_seen = ?")
-            values.append(first_seen)
+        if first_seen_day:
+            # Nur die Stellen eines Tages in Ortszeit (Ansicht «Neu»).
+            conditions.append("date(first_seen, 'localtime') = ?")
+            values.append(str(first_seen_day)[:10])
         if search.strip():
             conditions.append(
                 "(title LIKE ? OR company LIKE ? OR city LIKE ? "
@@ -669,23 +669,15 @@ class Store:
         with self._db() as db:
             return self._rows(db.execute(query, values))
 
-    def newest_job_stamp(self) -> str:
-        """Zeitpunkt des letzten Suchlaufs - nicht des letzten Fundes.
+    def newest_job_day(self) -> str:
+        """Heutiger Tag in Ortszeit - der Tag der Kachel «Neue Stellen».
 
-        Die Kachel «Neu» und ihre Liste zeigen damit die Funde des letzten
-        Laufs. Hat der Lauf nichts gefunden, bleibt die Zahl bei 0, statt die
-        Funde des vorherigen Laufs weiterzuzaehlen. Ablagen ohne Laufvermerk
-        (etwa aus einer frueheren Fassung) fallen auf den juengsten Zugang
-        zurueck.
+        Die Kachel «Neu» und ihre Liste zeigen damit alle offenen Anzeigen,
+        die am heutigen Tag neu dazugekommen sind - über mehrere Läufe hinweg.
+        Die Ablage speichert den Zugang in UTC; für den Tag zählt die eigene
+        Uhrzeit, deshalb rechnet die Abfrage mit «localtime» um.
         """
-        stamp = self.meta_get("letzter_lauf", "")
-        if stamp:
-            return stamp
-        with self._db() as db:
-            row = db.execute(
-                "SELECT MAX(first_seen) AS stamp FROM jobs"
-            ).fetchone()
-        return str((row["stamp"] if row else "") or "")
+        return datetime.now().date().isoformat()
 
     def run_report(self) -> dict[str, Any]:
         """Bericht des letzten Suchlaufs; leer, wenn noch keiner lief."""
@@ -700,24 +692,23 @@ class Store:
             return {}
         return value if isinstance(value, dict) else {}
 
-    def newest_job_count(self) -> int:
-        """Wie viele offene Stellen der jüngste Zugang (letzter Suchlauf) hat.
+    def newest_job_count(self, day: str = "") -> int:
+        """Wie viele offene Stellen am Tag ``day`` neu dazugekommen sind.
 
-        Gezählt wird alles, was dieser Lauf neu eingetragen hat - egal ob
-        «passend» oder «Nicht passend». Sobald eine dieser Stellen beworben,
-        ignoriert oder archiviert wird, verlässt sie die Zahl; sie steht dann
-        nur noch unter «Alle» und in ihrer eigenen Ansicht.
+        Gezählt wird alles, was an diesem Tag neu eingetragen wurde - egal ob
+        «passend» oder «Nicht passend» und egal in welchem Lauf. Sobald eine
+        dieser Stellen beworben, ignoriert oder archiviert wird, verlässt sie
+        die Zahl; sie steht dann nur noch unter «Alle» und in ihrer eigenen
+        Ansicht. Ohne Angabe gilt der heutige Tag in Ortszeit.
         """
-        stamp = self.newest_job_stamp()
-        if not stamp:
-            return 0
+        wanted = (day or "").strip()[:10] or datetime.now().date().isoformat()
         hidden = sorted(APPLIED_STATUSES | IGNORED_STATUSES | ARCHIVED_STATUSES)
         with self._db() as db:
             row = db.execute(
                 "SELECT COUNT(*) AS anzahl FROM jobs "
-                "WHERE first_seen = ? AND expired_at = '' "
+                "WHERE date(first_seen, 'localtime') = ? AND expired_at = '' "
                 "AND status NOT IN (%s)" % ", ".join("?" * len(hidden)),
-                (stamp, *hidden),
+                (wanted, *hidden),
             ).fetchone()
         return int((row["anzahl"] if row else 0) or 0)
 

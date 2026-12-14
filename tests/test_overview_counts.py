@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 from pathlib import Path
 
 import pytest
@@ -159,7 +159,8 @@ def _store(tmp_path: Path) -> Store:
                 url=f"https://example.org/{number}",
                 keywords="Zoll",
             ),
-            now="2026-12-04T08:00:00+00:00",
+            # Heute: die Kachel «Neu» zählt die Funde des heutigen Tages.
+            now=datetime.now().isoformat(timespec="seconds"),
         )
         store.update_job(f"ostjob:{number}", status=status, score=3)
     for number, status in (
@@ -274,7 +275,7 @@ def test_new_card_shrinks_after_a_job_is_handled(app, tmp_path) -> None:
     window, overview = _window(tmp_path)
     assert window.applications is not None
     store = window.store
-    stamp = "2026-12-05T08:00:00+00:00"
+    stamp = datetime.now().isoformat(timespec="seconds")
     for number in ("71", "72", "73"):
         store.upsert_job(
             Job(

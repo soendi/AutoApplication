@@ -7,7 +7,7 @@ Nahtstellen fest, an denen Kachel, Liste und Status auseinanderliefen.
 
 from __future__ import annotations
 
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 
@@ -21,8 +21,14 @@ except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
 
 from test_pipeline import _pipeline
 
-FIRST_RUN = datetime(2026, 11, 18, 7, 30, tzinfo=timezone.utc)
-EMPTY_RUN = datetime(2026, 11, 19, 7, 30, tzinfo=timezone.utc)
+# Zwei Läufe am heutigen Tag und einer am nächsten Tag: die Kachel zählt die
+# Funde des Tages, nicht den letzten Lauf. Mittags in UTC liegt in jeder
+# gewöhnlichen Zeitzone am selben Tag.
+FIRST_RUN = datetime.now(timezone.utc).replace(
+    hour=12, minute=0, second=0, microsecond=0
+)
+EMPTY_RUN = FIRST_RUN.replace(hour=13)
+NEXT_DAY_RUN = FIRST_RUN + timedelta(days=1)
 
 
 class _Window:
@@ -91,9 +97,15 @@ def test_neu_kachel_liste_und_bewerbung_passen_zusammen(app, tmp_path) -> None:
     assert _list_ids(page, "beworben") == {"ostjob:1"}
     assert _list_ids(page, "alle") == {"ostjob:1", "ostjob:2"}
 
-    # Ein Lauf ohne neue Anzeigen stellt die Kachel auf 0 - sie zaehlt nicht
-    # die Funde des vorherigen Laufs weiter.
+    # Ein zweiter Lauf am selben Tag ohne neue Anzeigen lässt die Kachel
+    # stehen: sie zählt alle Funde des Tages.
     pipeline.run_search(EMPTY_RUN)
+    overview.refresh()
+    assert overview.values["neu"].text() == "1"
+    assert _list_ids(page, "neu") == {"ostjob:2"}
+
+    # Erst der nächste Tag beginnt bei 0.
+    pipeline.run_search(NEXT_DAY_RUN)
     overview.refresh()
     assert overview.values["neu"].text() == "0"
     assert _list_ids(page, "neu") == set()

@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
 from autoapplication.core.models import Job
 from autoapplication.core.store import FORM_CHECK_VERSION, Store
@@ -439,7 +439,7 @@ def test_delete_job_removes_the_row(tmp_path) -> None:
     assert store.delete_job("ostjob:9") is False
 
 
-def test_newest_job_stamp_names_the_last_batch(tmp_path) -> None:
+def test_newest_job_day_names_todays_date(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     older = "2026-11-18T08:00:00+00:00"
     newer = "2026-11-19T08:00:00+00:00"
@@ -447,16 +447,12 @@ def test_newest_job_stamp_names_the_last_batch(tmp_path) -> None:
     store.upsert_job(_job("2"), now=newer)
     store.upsert_job(_job("3"), now=newer)
 
-    assert store.newest_job_stamp() == newer
-    # Nur der jüngste Zugang; die ältere Stelle bleibt aussen vor.
-    rows = store.list_jobs(first_seen=store.newest_job_stamp())
+    assert store.newest_job_day() == datetime.now().date().isoformat()
+    # Beide Funde des Tages, der ältere Tag bleibt aussen vor.
+    rows = store.list_jobs(first_seen_day="2026-11-19")
     assert {row["id"] for row in rows} == {"ostjob:2", "ostjob:3"}
+    assert store.list_jobs(first_seen_day="2026-11-18")
     assert store.list_jobs() and len(store.list_jobs()) == 3
-
-
-def test_newest_job_stamp_is_empty_without_jobs(tmp_path) -> None:
-    store = Store(tmp_path / "daten.db")
-    assert store.newest_job_stamp() == ""
 
 
 def test_expired_job_leaves_list_and_counts(tmp_path) -> None:
@@ -485,16 +481,17 @@ def test_job_found_again_returns_to_the_list(tmp_path) -> None:
     assert [row["id"] for row in store.list_jobs()] == [job.id]
 
 
-def test_newest_job_count_counts_the_last_batch(tmp_path) -> None:
+def test_newest_job_count_counts_the_finds_of_a_day(tmp_path) -> None:
     store = Store(tmp_path / "daten.db")
     store.upsert_job(_job("1"), now="2026-11-18T08:00:00+00:00")
     store.upsert_job(_job("2"), now="2026-11-19T08:00:00+00:00")
     store.upsert_job(_job("3"), now="2026-11-19T08:00:00+00:00")
     store.update_job("ostjob:3", expired_at="2026-11-20T08:00:00+00:00")
 
-    # Nur der jüngste Zugang, und ohne die abgelaufene Anzeige.
-    assert store.newest_job_count() == 1
-    assert Store(tmp_path / "leer.db").newest_job_count() == 0
+    # Nur die Funde des Tages, und ohne die abgelaufene Anzeige.
+    assert store.newest_job_count("2026-11-19") == 1
+    assert store.newest_job_count("2026-11-18") == 1
+    assert Store(tmp_path / "leer.db").newest_job_count("2026-11-19") == 0
 
 
 def test_newest_job_count_drops_handled_jobs(tmp_path) -> None:
@@ -503,13 +500,13 @@ def test_newest_job_count_drops_handled_jobs(tmp_path) -> None:
         store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")
     # Alle drei Funde zählen mit, auch die ohne Passung.
     store.update_job("ostjob:3", status="ohne_passung")
-    assert store.newest_job_count() == 3
+    assert store.newest_job_count("2026-11-19") == 3
 
     # Bearbeitet: die Stelle verlässt die Zahl.
     store.update_job("ostjob:1", status="beworben")
-    assert store.newest_job_count() == 2
+    assert store.newest_job_count("2026-11-19") == 2
     store.update_job("ostjob:2", status="ignoriert")
-    assert store.newest_job_count() == 1
+    assert store.newest_job_count("2026-11-19") == 1
 
 
 def test_run_report_roundtrips(tmp_path) -> None:
@@ -522,31 +519,35 @@ def test_run_report_roundtrips(tmp_path) -> None:
     assert store.run_report() == {}
 
 
-def test_newest_job_count_follows_the_last_run(tmp_path) -> None:
-    # Gezaehlt wird der letzte Lauf, nicht der letzte Fund: findet ein Lauf
-    # nichts, steht die Kachel bei 0 statt bei der alten Zahl.
+def test_newest_job_count_adds_up_the_runs_of_the_day(tmp_path) -> None:
+    # Zwei Läufe am selben Tag: morgens um 1 drei Stellen, morgens um 6 zwei
+    # weitere. Die Kachel zählt alle fünf, nicht nur den letzten Lauf.
     store = Store(tmp_path / "daten.db")
-    store.upsert_job(_job("1"), now="2026-11-19T08:00:00+00:00")
-    assert store.newest_job_count() == 1
+    for number in ("1", "2", "3"):
+        store.upsert_job(_job(number), now="2026-11-19T01:00:00+00:00")
+    assert store.newest_job_count("2026-11-19") == 3
 
-    store.meta_set("letzter_lauf", "2026-11-20T07:30:00+00:00")
-    assert store.newest_job_stamp() == "2026-11-20T07:30:00+00:00"
-    assert store.newest_job_count() == 0
+    for number in ("4", "5"):
+        store.upsert_job(_job(number), now="2026-11-19T06:00:00+00:00")
+    assert store.newest_job_count("2026-11-19") == 5
+
+    # Ein neuer Tag beginnt bei 0.
+    assert store.newest_job_count("2026-11-20") == 0
 
 
 def test_newest_job_count_matches_the_new_list(tmp_path) -> None:
     # Die Kachel «Neue Stellen» zählt wie die Liste unter «Neu»: offene Funde
-    # des Laufs, ohne die bereits bearbeiteten Anzeigen.
+    # des Tages, ohne die bereits bearbeiteten Anzeigen.
     store = Store(tmp_path / "daten.db")
     for number in ("1", "2", "3"):
         store.upsert_job(_job(number), now="2026-11-19T08:00:00+00:00")
-    assert store.newest_job_count() == 3
+    assert store.newest_job_count("2026-11-19") == 3
 
     store.update_job("ostjob:1", status="beworben")
-    assert store.newest_job_count() == 2
+    assert store.newest_job_count("2026-11-19") == 2
 
     store.update_job("ostjob:2", status="ignoriert")
-    assert store.newest_job_count() == 1
+    assert store.newest_job_count("2026-11-19") == 1
 
 
 def test_delete_jobs_filters_by_source_and_date(tmp_path) -> None:

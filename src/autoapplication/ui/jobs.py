@@ -1586,10 +1586,10 @@ class JobsPage(QWidget):
             self._filter_text = typed
         self._show_fit_threshold()
         status = self.status.currentData() or None
-        # «Neu» meint die zuletzt hinzugekommenen, noch offenen Anzeigen: alles,
-        # was der jüngste Suchlauf gefunden hat, egal ob passend oder nicht
-        # passend eingeteilt.
-        newest = self.window.store.newest_job_stamp() if status == "neu" else ""
+        # «Neu» meint die heute hinzugekommenen, noch offenen Anzeigen: alles,
+        # was der heutige Tag gefunden hat - über alle Läufe hinweg, egal ob
+        # passend oder nicht passend eingeteilt.
+        newest = self.window.store.newest_job_day() if status == "neu" else ""
         jobs = self.window.store.list_jobs(
             status=(
                 status
@@ -1598,7 +1598,7 @@ class JobsPage(QWidget):
                 else None
             ),
             search=self._filter_text,
-            first_seen=newest or None,
+            first_seen_day=newest or None,
         )
         if status == "neu" and not newest:
             jobs = []
