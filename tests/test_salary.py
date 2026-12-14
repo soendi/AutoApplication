@@ -1684,3 +1684,42 @@ def test_the_zip_decides_the_canton_when_both_are_known() -> None:
     # Ohne PLZ zählt die Angabe.
     assert canton_code("AR") == "AR"
     assert canton_code("SG, TG") == "SG"
+
+
+# ----------------------------------------------------------------------
+# Ausbildung, die die Anzeige verlangt
+# ----------------------------------------------------------------------
+def test_the_education_the_ad_asks_for_lowers_a_broad_group() -> None:
+    # «Mitarbeiter/in Einkauf» mit «abgeschlossener kaufmännischer
+    # Ausbildung»: Die Gruppe der kaufmännischen Fachkräfte führt Berufe mit
+    # Fachausweis und HF. Der Median der Gruppe (95'000 in der Ostschweiz)
+    # gilt darum nicht für eine Stelle, die EFZ verlangt.
+    ad = (
+        "Aufgaben: Operativer Einkauf, Preis- und Vertragsverhandlungen.\n"
+        "Anforderungen: Abgeschlossene kaufmännische Ausbildung oder "
+        "vergleichbare Zusatz-Ausbildung.\n"
+    )
+    assert (
+        job_level_wage("Mitarbeiter/in Einkauf (m/w)", ad, canton="SG", step=5000)
+        == 80000
+    )
+    offer = salary_offer(
+        {"ausbildung": "Fachhochschule"}, "Mitarbeiter/in Einkauf (m/w)", ad, canton="SG"
+    )
+    assert offer["level"] == "efz"
+    assert offer["lowered"] is True
+    assert offer["brutto"] == 78988
+
+
+def test_a_job_title_is_not_a_requirement() -> None:
+    # «Speditionskaufmann» ist ein Berufsname. Mit Hochschulabschluss bleibt
+    # es beim Deckel der Berufsgruppe.
+    offer = salary_offer(
+        {"ausbildung": "Fachhochschule"},
+        "Speditionskaufmann",
+        "Speditionskaufmann\nDisposition, Transport und Zoll",
+        canton="SG",
+    )
+    assert offer["level"] == "fh"
+    assert offer["capped"] is True
+    assert offer["lowered"] is False

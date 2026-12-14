@@ -1,3 +1,15 @@
+## AutoApplication 1.2.53
+
+### Behoben
+
+- **Lohn zu hoch, wenn die Anzeige eine Ausbildung verlangt.** Die App nahm
+nur die Berufsgruppe. «Mitarbeiter/in Einkauf» gehört zur Gruppe der
+kaufmännischen Fachkräfte. Deren Median liegt in der Ostschweiz bei rund
+95'000 Franken und gilt für Berufe mit Fachausweis oder Fachhochschule.
+Verlangt die Anzeige eine abgeschlossene kaufmännische Ausbildung (EFZ),
+gilt jetzt der Median dieser Ausbildung: rund 80'000 Franken. Der Titel
+zählt nicht als Forderung, der Anzeigetext schon.
+
 ## AutoApplication 1.2.52
 
 ### Behoben

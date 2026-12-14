@@ -1500,6 +1500,48 @@ def job_education_level(title: str = "", description: str = "") -> str:
     return "" if level in ("obligatorisch", "intern") else level
 
 
+# Stufen der Ausbildung von tief nach hoch: Für den Median gilt die tiefere.
+_LEVEL_RANK = {
+    "obligatorisch": 0,
+    "intern": 1,
+    "efz": 2,
+    "matur": 3,
+    "fachausweis": 4,
+    "lehrpatent": 4,
+    "fh": 5,
+    "uni": 6,
+}
+
+
+def _job_level(
+    profile: dict[str, Any], title: str = "", description: str = ""
+) -> str:
+    """Ausbildung, die den Median der Stelle bestimmt.
+
+    Die Anzeige nennt oft, was sie verlangt – «abgeschlossene kaufmännische
+    Ausbildung» heisst EFZ. Eine Berufsgruppe fasst Berufe mit verschiedenen
+    Abschlüssen zusammen; ihr Median liegt darum über dem Median eines
+    einfachen Abschlusses. Gilt die tiefere der beiden Stufen, die Anzeige
+    und Profil nennen. Fehlt eine, gilt die andere; fehlen beide, bleibt die
+    Berufsgruppe.
+
+    Gelesen wird nur der Anzeigetext, nicht der Titel: «Speditionskaufmann»
+    ist ein Berufsname und keine Forderung an die Bewerbung.
+    """
+    own = education_level(profile.get("ausbildung"))
+    text = description or ""
+    if title:
+        # Der Titel ist keine Forderung: «Speditionskaufmann» ist ein
+        # Berufsname. Steht er auch im Anzeigetext, zählt er dort nicht.
+        text = text.replace(title, " ")
+    wanted = job_education_level("", text)
+    if not own or not wanted:
+        return own or wanted
+    if _LEVEL_RANK.get(own, 9) <= _LEVEL_RANK.get(wanted, 9):
+        return own
+    return wanted
+
+
 def _parse_birth(text: str) -> date | None:
     """Datum aus «TT.MM.JJJJ» oder «JJJJ-MM-TT»; ``None``, wenn unlesbar."""
     for pattern in (r"^(\d{2})\.(\d{2})\.(\d{4})$", r"^(\d{4})-(\d{2})-(\d{2})$"):
@@ -1922,7 +1964,7 @@ def salary_offer(
     diesem Pensum.
     """
     if level is None:
-        level = education_level(profile.get("ausbildung"))
+        level = _job_level(profile, title, description)
     # Lehrstelle, Praktikum oder Aushilfe: Das BFS erhebt dafür keinen
     # Medianlohn. Ein Betrag wäre erfunden, darum steht keiner.
     trainee = is_trainee(title)
@@ -2023,7 +2065,6 @@ def job_level_wage(
         {"gehalt_rundung": str(step)},
         title,
         description,
-        level="",
         canton=canton,
     )
     if is_trainee(title) or offer.get("unknown"):
@@ -2229,7 +2270,7 @@ def salary_basis(
         return ""
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
-    level = education_level(profile.get("ausbildung"))
+    level = _job_level(profile, title, description)
     group = occupational_group(title, description)
     if not group:
         # Ohne belegte Berufsgruppe gibt es keinen Median und keinen Satz.
@@ -2313,7 +2354,7 @@ def salary_calculation(
         return [("Lohn", "kein Betrag"), ("Grund", NO_GROUP_HINT)]
     step = rounding_step(profile)
     # Der Betrag kommt nie aus dem Inserat: Eine Zahl dort kann eine PLZ sein.
-    level = education_level(profile.get("ausbildung"))
+    level = _job_level(profile, title, description)
     median_value, effect = _median_and_cap(
         profile,
         group,
@@ -2509,6 +2550,27 @@ def _offer_rows(offer: dict[str, Any]) -> list[tuple[str, str]]:
     return rows
 
 
+def _education_caption(
+    education_text: str, own: str, offer: dict[str, Any]
+) -> str:
+    """Beschriftung der Lohnkarte: welche Ausbildung den Median bestimmt."""
+    used = str(offer.get("level") or "")
+    if own and used and used != own:
+        return (
+            f"Ihr Profil: «{education_text}» – {_EDUCATION_LABEL.get(own, own)}. "
+            f"Die Stelle verlangt {_EDUCATION_LABEL.get(used, used)}: Darum "
+            "gilt ihr Median."
+        )
+    if own:
+        return f"Ihr Profil: «{education_text}» – {_EDUCATION_LABEL.get(own, own)}"
+    if used:
+        return (
+            "Ihr Profil nennt keine Ausbildung – es zählt die Ausbildung der "
+            f"Stelle ({_EDUCATION_LABEL.get(used, used)})"
+        )
+    return "Ihr Profil nennt keine Ausbildung – es zählt die Berufsgruppe der Stelle"
+
+
 def salary_options(
     profile: dict[str, Any],
     title: str = "",
@@ -2547,13 +2609,7 @@ def salary_options(
     return [
         {
             "label": "Mit Ihrer Ausbildung",
-            "caption": (
-                f"Ihr Profil: «{education_text}» – "
-                f"{_EDUCATION_LABEL.get(own, own)}"
-                if own
-                else "Ihr Profil nennt keine Ausbildung – es zählt die "
-                "Berufsgruppe der Stelle"
-            ),
+            "caption": _education_caption(education_text, own, offer),
             "amount": f"CHF {format_chf(int(offer['rounded']))}",
             "rows": _offer_rows(offer),
             "capped": bool(offer.get("capped")),
