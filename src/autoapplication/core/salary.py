@@ -1136,12 +1136,16 @@ def _lead_group(haystack: str, stage: str) -> str:
     return ""
 
 
-def _group_from_text(haystack: str, use_list: bool = True) -> str:
+def _group_from_text(
+    haystack: str, use_list: bool = True, leads: bool = True
+) -> str:
     """Berufsgruppe aus einem Text; leer, wenn nichts passt.
 
     ``use_list`` schaltet die Berufsliste des SGB ein oder aus. Im Titel
     entscheidet sie mit, in der Beschreibung nicht: Dort steht fast immer
-    irgendein Berufsname, und ein solcher Treffer wäre geraten.
+    irgendein Berufsname, und ein solcher Treffer wäre geraten. ``leads``
+    schaltet die Leitungswörter ab: In einer Beschreibung nennt «Leiterin
+    Human Resources» eine Kontaktperson, nicht die Stelle.
     """
     # «Leiterplatte» enthält «leiter», führt aber niemanden: Wer Leiterplatten
     # bestückt oder lötet, arbeitet in der Fertigung. Ohne diese Regel galt
@@ -1149,6 +1153,16 @@ def _group_from_text(haystack: str, use_list: bool = True) -> str:
     # Führungskraft (1) und zeigte 120 000 Franken. Das Wort wird vor der
     # Suche ersetzt; «Leiter Leiterplattenfertigung» behält sein «leiter».
     haystack = re.sub(r"leiterplatt\w*", "platte", haystack)
+    # «Halbleiter» ist kein Leiter: Das Material enthält das Wort, führt aber
+    # niemanden. Ohne diese Regel galt «Mitarbeiter 3D Messen» in der
+    # Halbleiterindustrie als Führungskraft (1, 125 000).
+    haystack = re.sub(r"halbleiter\w*", "chipmaterial", haystack)
+    if not leads:
+        # Die Leitung einer Stelle steht im Titel. In der Beschreibung zählen
+        # Leitungswörter nicht: «Anleitung», «Gleitzeit» und eine genannte
+        # Kontaktperson («Leiterin Human Resources») machten sonst aus einer
+        # Fachstelle eine Führungskraft.
+        haystack = re.sub(r"[a-zäöüß]*(?:leit|chef)[a-zäöüß]*", " ", haystack)
     # «Assistenz der Hoteldirektion» führt nichts: Sie bleibt Büro (4).
     assist = any(word in haystack for word in _ASSIST_WORDS)
     # Kiosk und Gastronomie ohne Leitung: Die Liste nennt für diese Stellen
@@ -1420,11 +1434,29 @@ def group_proof(*texts: str) -> dict[str, str]:
         in_title = False
         for value in values[1:]:
             text = _role_text(value).casefold()
-            group = _group_from_text(text, use_list=False)
+            group = _group_from_text(text, use_list=False, leads=False)
             if group:
                 break
     if not group:
         return {"group": "", "label": "", "source": "", "detail": ""}
+    if in_title and " oder " in f" {text} ":
+        # «Recyclist/in oder Rohstoffaufbereiter/in»: zwei Namen für dieselbe
+        # Stelle. Der tiefere Median gilt; sonst hinge der Betrag am längeren
+        # der beiden Namen (hier «Rohstoffaufbereiter», 31 statt 9).
+        parts = [
+            part.strip()
+            for part in re.split(r"\s+oder\s+", text)
+            if part.strip()
+        ]
+        found: list[tuple[int, str, str]] = []
+        for part in parts:
+            part_group = _group_from_text(part)
+            if part_group:
+                found.append(
+                    (MEDIAN_MONTHLY.get(part_group, (0, 0, 0))[2], part_group, part)
+                )
+        if len({item[1] for item in found}) > 1:
+            _median, group, text = min(found)
     label = _GROUP_LABEL.get(group, group)
     # Nur ein Name im Titel ist ein Beleg der Liste.
     match = _beruf_match(text) if in_title else None

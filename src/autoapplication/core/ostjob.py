@@ -125,6 +125,26 @@ def bracket_street(value: str | None) -> str:
     return inner
 
 
+# Titel vor einem Namen («PD Dr.», «Prof. Dr. med.») sind keine Ortschaft.
+_TITLE_WORDS = {"dr", "prof", "pd", "med", "dipl", "phd"}
+
+
+def looks_like_place(value: str | None) -> bool:
+    """Kann der Text eine Ortschaft sein? Ein Titel ist keine.
+
+    «PD Dr.» stand schon als Ort in der Liste, entstanden aus einer
+    Textzeile wie «2026 PD Dr. med. …». Erkannt werden die ueblichen Titel
+    vor einem Personennamen. Geraten wird nichts.
+    """
+    text = " ".join(str(value or "").split())
+    if not text:
+        return False
+    words = {
+        re.sub(r"[^\w]", "", word).lower() for word in text.split() if word
+    }
+    return not (words & _TITLE_WORDS)
+
+
 def clean_place(value: str | None) -> str:
     """Ort ohne Zusaetze - hoechstens ein Ort, nie eine Region.
 
@@ -150,7 +170,8 @@ def clean_place(value: str | None) -> str:
     text = _REGION_PREFIX.sub("", text).strip(" ,-–")
     if not text or (region and normalize(text) in _CANTON_NAMES):
         return ""
-    return text
+    # «PD Dr.» ist ein Titel, kein Ort.
+    return text if looks_like_place(text) else ""
 
 
 def clean_zip(value: str | None) -> str:
@@ -360,20 +381,33 @@ def parse_vacancy(
         or company.get("city")
         or ""
     )
+    city = clean_place(place_raw)
+    company_city = clean_place(str(company.get("city") or ""))
+    # Arbeitsort und Firmensitz: Strasse und PLZ der Firma gehören nur zur
+    # Stelle, wenn beide in derselben Gemeinde liegen. Sonst stehen dort die
+    # Angaben des Hauptsitzes («Wassermatte 3, 6210 Sursee» bei einer Stelle
+    # in Altstätten), und Kanton und Arbeitsweg werden falsch.
+    same_place = (
+        not city or not company_city or normalize(city) == normalize(company_city)
+    )
+    street = str(
+        _pick(item, "workplaceStreet", "workplace_street") or ""
+    ).strip()
+    zip_code = clean_zip(_pick(item, "workplaceZip", "workplace_zip") or "")
+    if not street and same_place:
+        street = _street(company, item)
+    if not zip_code and same_place:
+        zip_code = clean_zip(company.get("zip") or "")
     # «St. Gallen (Neumarkt 4)»: der Ort nennt die Strasse in der Klammer.
-    street = _street(company, item) or bracket_street(place_raw)
+    street = street or bracket_street(place_raw)
     return Job(
         id=f"ostjob:{source_id}",
         source="ostjob",
         source_id=source_id,
         title=title,
         company=str(_pick(item, "companyName", "company_name") or company.get("name") or "").strip(),
-        city=clean_place(place_raw),
-        zip=clean_zip(
-            _pick(item, "workplaceZip", "workplace_zip")
-            or company.get("zip")
-            or ""
-        ),
+        city=city,
+        zip=zip_code,
         street=street,
         canton=canton,
         workload=format_workload(

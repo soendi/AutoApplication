@@ -15,6 +15,7 @@ from autoapplication.core.ostjob import (
     bracket_canton,
     bracket_street,
     clean_place,
+    looks_like_place,
     clean_zip,
     distance_limit_km,
     job_matches,
@@ -296,6 +297,45 @@ def test_parse_vacancy_reads_single_vacancy_answer() -> None:
     assert job.keywords == ["Einkauf, Logistik, Transport, Verkehr"]
 
 
+def test_the_head_office_address_is_no_address_for_the_job() -> None:
+    # Die Stelle ist in Altstätten, der Firmensitz in Sursee. Strasse und PLZ
+    # des Sitzes machten daraus «Wassermatte 3, 6210 Altstätten» mit Kanton LU.
+    item = {
+        "id": 1141435,
+        "title": "Verkaufsmitarbeiter:in Food/Non-Food",
+        "workplace_city": "Altstätten",
+        "company": {
+            "name": "OTTO'S AG",
+            "street": "Wassermatte",
+            "house_number": "3",
+            "zip": "6210",
+            "city": "Sursee",
+        },
+        "type_value_min": 100,
+        "type_value_max": 100,
+    }
+    job = parse_vacancy(item)
+    assert job.city == "Altstätten"
+    assert (job.street, job.zip) == ("", "")
+
+
+def test_the_same_town_keeps_the_company_address() -> None:
+    item = {
+        "id": 1,
+        "title": "Verkäufer:in",
+        "workplace_city": "Sursee",
+        "company": {
+            "name": "OTTO'S AG",
+            "street": "Wassermatte",
+            "house_number": "3",
+            "zip": "6210",
+            "city": "Sursee",
+        },
+    }
+    job = parse_vacancy(item)
+    assert (job.street, job.zip, job.city) == ("Wassermatte 3", "6210", "Sursee")
+
+
 def test_client_reads_a_single_vacancy() -> None:
     seen: list[str] = []
 
@@ -335,6 +375,18 @@ def test_clean_place_removes_site_count_and_region() -> None:
     assert clean_place("Bern") == "Bern"
     assert clean_place("Buchs SG") == "Buchs SG"
     assert clean_place("   ") == ""
+
+
+def test_a_title_is_no_place() -> None:
+    # «2026 PD Dr. med. …» stand als Adresse im Inserat; «PD Dr.» ist ein
+    # Titel vor einem Namen und keine Ortschaft.
+    assert clean_place("PD Dr.") == ""
+    assert clean_place("Prof. Dr. med. Muster") == ""
+    assert not looks_like_place("PD Dr.")
+    assert not looks_like_place("")
+    # Echte Orte bleiben, auch mit Punkt («St. Gallen»).
+    assert looks_like_place("St. Gallen")
+    assert clean_place("St. Gallen") == "St. Gallen"
 
 
 def test_street_in_brackets_belongs_to_the_address() -> None:

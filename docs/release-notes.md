@@ -1,3 +1,32 @@
+## AutoApplication 1.2.51
+
+### Behoben
+
+- **Ein Titel wurde als Ortschaft gelesen.** Stand im Text eine Zeile wie
+«2026 PD Dr. …», wurde «PD Dr.» zum Ort und «2026» zur PLZ. Ein Titel ergibt
+jetzt keinen Ort mehr: Strasse, PLZ, Ort und Kanton fallen weg, und die
+Adressprüfung sucht alles neu.
+- **Strasse und PLZ aus zwei Blöcken wurden gemischt.** Der Leser nahm die
+erste Strasse und die erste PLZ der Seite, auch wenn sie zu zwei Firmen
+gehörten. Jetzt zählen Strasse und PLZ nur, wenn sie im selben Block stehen.
+- **Der Firmensitz stand als Arbeitsort in der Zeile.** Liegt der Sitz in
+einer anderen Gemeinde als die Stelle, gehören seine Strasse und PLZ nicht
+zur Stelle. «Wassermatte 3, 6210 Sursee» bei einer Stelle in Altstätten ergab
+den Kanton LU statt SG; künftig bleiben Strasse und PLZ leer und die
+Adressprüfung findet 9450 Altstätten (SG).
+- **«Halbleiter» machte eine Führungskraft.** Das Material enthält «Leiter»,
+und «Leiterin Human Resources» stand als Kontaktperson im Rohtext.
+«Mitarbeiter 3D Messen» zeigte darum CHF 125'000 statt 75'000. Ein Material
+ist kein Leiter, und Leitungswörter in der Beschreibung zählen nicht mehr:
+Die Leitung einer Stelle muss im Titel stehen.
+- **«Montage» plus «leit» ergab einen Montageleiter.** «Gleitzeit» und
+«angeleitet» trafen das Leitungswort, «FertigungsmitarbeiterIn Reinraum» galt
+als technische Fachkraft (CHF 90'000 statt 75'000).
+- **Zwei Namen im Titel hingen am längeren Namen.** «Recyclist/in oder
+Rohstoffaufbereiter/in» nahm «Rohstoffaufbereiter» (Gruppe 31,
+CHF 90'000). Nennt der Titel zwei Berufe mit «oder», gilt jetzt der tiefere
+Median (CHF 60'000).
+
 ## AutoApplication 1.2.50
 
 ### Neu

@@ -537,6 +537,62 @@ def test_an_address_of_another_town_is_not_taken(tmp_path) -> None:
     )[1] == "8645"
 
 
+def test_street_and_postal_code_must_stand_in_the_same_block() -> None:
+    # Die Seite nennt zuerst eine fremde Adresse und weiter unten das Jahr
+    # mit einem Titel. Früher entstand daraus «Bolligenstrasse 111, 2026 PD
+    # Dr.»; jetzt zählt nur ein Block mit Strasse und PLZ.
+    page = (
+        "Universitäres Psychiatrisches Zentrum Bern\n"
+        "Bolligenstrasse 111\n"
+        "3000 Bern\n"
+        "(c) 2026 PD Dr. med. Beispiel\n"
+    )
+    assert Pipeline._address_from_text(page, "Rorschach") == ("", "", "")
+
+
+def test_address_block_with_street_and_postal_code_is_read() -> None:
+    page = (
+        "Würth IT Switzerland AG\n"
+        "Churerstrasse 10\n"
+        "9400 Rorschach\n"
+    )
+    assert Pipeline._address_from_text(page, "Rorschach") == (
+        "Churerstrasse 10",
+        "9400",
+        "Rorschach",
+    )
+
+
+def test_a_title_as_place_clears_the_whole_address(tmp_path) -> None:
+    # Der gespeicherte Ort «PD Dr.» ist kein Ort: Strasse, PLZ, Kanton und
+    # Arbeitsweg gehoeren zu keiner Angabe und fallen weg.
+    pipeline, store, _outlook, _settings = _pipeline(tmp_path)
+    job = _job("47", "Trainee SAP Developer", "Informatik", ["SAP"])
+    job.street = "Bolligenstrasse 111"
+    job.zip = "2026"
+    job.city = "PD Dr."
+    job.canton = "NE"
+    job.distance_km = 120.0
+    store.upsert_job(job, now="2026-12-14T08:00:00")
+    seen: list[dict] = []
+
+    class Lookup:
+        def complete(self, **kwargs):
+            seen.append(kwargs)
+            return _Address(street="", zip="", city="")
+
+    pipeline._addresses = Lookup()
+    pipeline._complete_address(job)
+
+    assert seen[0]["street"] == ""
+    assert seen[0]["zip_code"] == ""
+    assert seen[0]["city"] == ""
+    row = store.get_job(job.id)
+    assert (row["street"], row["zip"], row["city"]) == ("", "", "")
+    assert row["canton"] == ""
+    assert row["distance_km"] is None
+
+
 class _Point:
     latitude = "47.408"
     longitude = "9.630"

@@ -98,6 +98,41 @@ def test_median_of_the_occupation_gives_the_expectation() -> None:
     assert annual_expectation(profile, "Verkäufer", text, today=TODAY) == 80_000
 
 
+def test_a_material_and_a_contact_person_are_no_leaders() -> None:
+    # «Halbleiter» ist ein Material, «Leiterin Human Resources» eine
+    # Kontaktperson. Beide standen im Text, und die Stelle galt darum als
+    # Führungskraft (125 000 statt 75 000).
+    text = (
+        "Für unsere Kunden aus Vermessungstechnik und Halbleiterindustrie.\n"
+        "Ansprechperson: Leiterin Human Resources\n"
+        "Montage elektronischer Baugruppen. Gleitzeit möglich."
+    )
+    assert occupational_group("Mitarbeiter 3D Messen", text) == "7"
+    assert job_level_wage("Mitarbeiter 3D Messen", text, canton="SG", step=5000) == 75000
+
+
+def test_the_title_decides_the_leadership_not_the_description() -> None:
+    # «Anleitung», «Gleitzeit» und «verteilt» nennen keine Leitung. Ohne
+    # diese Regel galt «FertigungsmitarbeiterIn Reinraum» über «montage» als
+    # technische Fachkraft (90 000).
+    text = "Montage von Baugruppen. Gleitzeit möglich. Die Lernenden werden angeleitet."
+    assert occupational_group("FertigungsmitarbeiterIn Reinraum", text) == "7"
+    assert (
+        job_level_wage("FertigungsmitarbeiterIn Reinraum", text, canton="SG", step=5000)
+        == 75000
+    )
+
+
+def test_two_names_in_the_title_take_the_lower_group() -> None:
+    # Zwei Namen für dieselbe Stelle: Der tiefere Median gilt, damit der
+    # Betrag nicht am längeren Namen hängt («Rohstoffaufbereiter», 31).
+    title = "Recyclist/in oder Rohstoffaufbereiter/in 100%"
+    assert occupational_group(title) == "9"
+    assert job_level_wage(title, "", canton="SG", step=5000) == 60000
+    # Ein Name allein bleibt bei seiner Gruppe.
+    assert occupational_group("Rohstoffaufbereiter/in 100%") == "31"
+
+
 def test_occupation_group_from_the_title() -> None:
     # Untergruppen aus T17: Kader, technische Fachkräfte, Kaufleute,
     # Reinigung. Teamleiter zählen wie die Fachkräfte, die sie führen;

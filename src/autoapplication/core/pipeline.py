@@ -60,6 +60,7 @@ from .ostjob import (
     bracket_street,
     clean_place,
     home_coordinates,
+    looks_like_place,
     parse_vacancy,
     search_jobs,
 )
@@ -1644,23 +1645,33 @@ class Pipeline:
 
     @staticmethod
     def _address_from_text(text: str, city: str = "") -> tuple[str, str, str]:
-        """Strasse, Postleitzahl und Ort aus einem Seitentext lesen."""
+        """Strasse, Postleitzahl und Ort aus einem Seitentext lesen.
+
+        Strasse und PLZ müssen im selben Block stehen: sonst mischt der Text
+        die Strasse der einen Firma mit der PLZ einer anderen. Ein Ort, der
+        kein Ortsname ist («PD Dr.»), zählt nicht.
+        """
         plain = re.sub(r"[ \t]+", " ", strip_html(text or ""))
         if not plain.strip():
             return "", "", ""
-        zip_code = ""
-        place = ""
         for match in _ZIP_CITY_RE.finditer(plain):
-            found = " ".join(match.group(2).split()[:2])
-            if not city or normalize(found).startswith(normalize(city)):
-                zip_code = match.group(1)
-                place = found
-                break
-        street = ""
-        for match in _STREET_RE.finditer(plain):
-            street = re.sub(r"\s+", " ", match.group(1)).strip()
-            break
-        return street, zip_code, place
+            zip_code = match.group(1)
+            place = clean_place(" ".join(match.group(2).split()[:2]))
+            if not place:
+                continue
+            if city and not normalize(place).startswith(normalize(city)):
+                continue
+            # Nur eine Strasse aus demselben Block, höchstens 120 Zeichen
+            # vor der PLZ.
+            window = plain[max(0, match.start() - 120) : match.start()]
+            streets = list(_STREET_RE.finditer(window))
+            street = (
+                re.sub(r"\s+", " ", streets[-1].group(1)).strip()
+                if streets
+                else ""
+            )
+            return street, zip_code, place
+        return "", "", ""
 
     def _page_text_for(self, url: str) -> str:
         """Seite einmal holen - gleicher Zwischenspeicher wie die Kontaktsuche."""
@@ -2272,6 +2283,20 @@ class Pipeline:
         # Zuerst die Strasse aus der Klammer des Ortes setzen. Sonst sucht
         # das Telefonbuch eine Strasse, obwohl die Anzeige sie schon nennt.
         self._place_hints(job)
+        if job.city and not looks_like_place(job.city):
+            # «2026 PD Dr.» ist kein Ort. Mit ihm ist die ganze Adresse
+            # unbrauchbar: Strasse, PLZ, Ort, Kanton und Weg fallen weg.
+            # Die nächste Prüfung sucht alles neu.
+            self.store.update_job(
+                job.id,
+                street="",
+                zip="",
+                city="",
+                canton="",
+                distance_km=None,
+            )
+            job.street = job.zip = job.city = job.canton = ""
+            job.distance_km = None
         try:
             done = self._address_lookup().complete(
                 company=job.company,
