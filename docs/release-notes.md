@@ -1,3 +1,21 @@
+## AutoApplication 1.2.50
+
+### Neu
+
+- **Entwickleroptionen für fehlerhafte Angaben.** Fünf schnelle Klicks auf
+das Logo oben links schalten die Optionen ein; fünf weitere schalten sie
+wieder aus. Danach zeigt der Rechtsklick auf eine Stelle im Reiter
+«Stellen» das Untermenü «Entwickler». Normale Benutzer sehen das Menü
+nicht, und das Logo trägt keinen Hinweis darauf.
+- **«Adressen prüfen» legt einen fertigen Text in die Zwischenablage.** Er
+beginnt mit der Anweisung an die KI und nennt darunter jede gewählte Stelle
+mit Adresse, Kanton, Distanz, Pensum, Link zum Inserat und Beschreibung.
+Der Text wird direkt im KI-Chat eingefügt. Mit Ctrl-Klick lassen sich
+mehrere Zeilen auf einmal schicken.
+- **«Gehalt prüfen» macht dasselbe für den Lohn.** Zusätzlich steht bei jeder
+Stelle der Lohn, den die Software errechnet. Fehlt ein Betrag, bleibt die
+Zeile weg.
+
 ## AutoApplication 1.2.49
 
 ### Neu

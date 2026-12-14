@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from ..core.dev_prompts import address_prompt, salary_prompt
 from ..core.matching import (
     fit_status as fit_status_for,
     language_fit_detail,
@@ -1943,6 +1944,37 @@ class JobsPage(QWidget):
         """Die gewaehlten Zeilen; ohne Auswahl die aktuelle Zeile."""
         return self._selected_jobs()
 
+    def _developer_options(self) -> bool:
+        """Sind die Entwickleroptionen freigeschaltet? (fuenf Klicks aufs Logo)"""
+        check = getattr(self.window, "developer_options", None)
+        return bool(check()) if callable(check) else False
+
+    def copy_dev_prompt(self, kind: str) -> None:
+        """Text fuer die KI bauen und in die Zwischenablage legen.
+
+        «address» prueft die Adressen, «salary» den Lohn. Der Text gilt fuer
+        alle gewaehlten Zeilen; ohne Auswahl fuer die aktuelle Zeile.
+        """
+        jobs = self._targets()
+        if not jobs:
+            return
+        if kind == "salary":
+            profile = self.window.settings.profile()
+            salaries = []
+            for job in jobs:
+                amount = job_salary_amount(profile, job)
+                # Ohne Betrag bleibt die Zeile weg statt «CHF 0» zu zeigen.
+                salaries.append(f"CHF {format_chf(amount)}" if amount else "")
+            text = salary_prompt(jobs, salaries)
+        else:
+            text = address_prompt(jobs)
+        QApplication.clipboard().setText(text)
+        self.window.statusBar().showMessage(
+            f"Text für {len(jobs)} Stelle(n) kopiert – jetzt im KI-Chat "
+            "einfügen.",
+            8000,
+        )
+
     def _update_buttons(self) -> None:
         job = self._selected()
         exists = (
@@ -2010,6 +2042,10 @@ class JobsPage(QWidget):
                 self.ignore()
         elif chosen is actions["fetch"]:
             self.window.refresh_job(str(job.get("id") or ""))
+        elif chosen is actions.get("dev_address"):
+            self.copy_dev_prompt("address")
+        elif chosen is actions.get("dev_salary"):
+            self.copy_dev_prompt("salary")
 
     def context_menu(self, job: dict[str, Any]) -> tuple[QMenu, dict[str, Any]]:
         """Menue einer Zeile; Rueckgabe: Menue und die Aktionen."""
@@ -2078,6 +2114,24 @@ class JobsPage(QWidget):
             "Kontakt - durch die neuen ersetzen."
         )
         actions["fetch"] = fetch
+        if self._developer_options():
+            # Nur nach fuenf Klicks auf das Logo: Texte fuer die KI.
+            menu.addSeparator()
+            developer = menu.addMenu("Entwickler")
+            addresses = developer.addAction("Adressen prüfen")
+            addresses.setToolTip(
+                "Die gewählten Stellen als Text in die Zwischenablage legen: "
+                "Anweisung an die KI und alle Angaben der Stellen. Im "
+                "KI-Chat einfügen."
+            )
+            actions["dev_address"] = addresses
+            salary_check = developer.addAction("Gehalt prüfen")
+            salary_check.setToolTip(
+                "Die gewählten Stellen als Text in die Zwischenablage legen: "
+                "Anweisung an die KI, alle Angaben der Stellen und der Lohn "
+                "aus der Software. Im KI-Chat einfügen."
+            )
+            actions["dev_salary"] = salary_check
         return menu, actions
 
     def show_salary(self, job: dict[str, Any]) -> None:

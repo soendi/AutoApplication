@@ -9,6 +9,7 @@ try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
     from PySide6.QtCore import QItemSelectionModel
     from PySide6.QtWidgets import QApplication
 
+    from autoapplication.core.dev_prompts import ADDRESS_PROMPT, SALARY_PROMPT
     from autoapplication.ui.jobs import (
         COLUMNS,
         FILTER_DELAY_MS,
@@ -679,6 +680,36 @@ def test_ctrl_click_selection_counts_as_checked(app, tmp_path) -> None:
     _multi_select(page, 0, 1)
     assert [job["id"] for job in page._targets()] == ["a", "b"]
     assert page.broker_button.isEnabled()
+
+
+def test_developer_options_are_hidden_until_the_logo_unlocks_them(
+    app, tmp_path
+) -> None:
+    window = _Window([_job("a", "passend")], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+    page.table.setCurrentCell(0, 0)
+
+    # Ohne Freischaltung steht im Menü nichts von den Entwickleroptionen.
+    _menu, actions = page.context_menu(page._rows[0])
+    assert "dev_address" not in actions
+    assert "dev_salary" not in actions
+
+    # Nach fünf Klicks auf das Logo meldet das Fenster die Optionen.
+    window.developer_options = lambda: True
+    _menu, actions = page.context_menu(page._rows[0])
+    assert actions["dev_address"].text() == "Adressen prüfen"
+    assert actions["dev_salary"].text() == "Gehalt prüfen"
+
+    page.copy_dev_prompt("address")
+    text = QApplication.clipboard().text()
+    assert text.startswith(ADDRESS_PROMPT)
+    assert "Stelle 1: Zoll Disposition" in text
+    assert "Adresse: keine Angabe" in text
+
+    page.copy_dev_prompt("salary")
+    assert QApplication.clipboard().text().startswith(SALARY_PROMPT)
 
 
 def test_auto_menu_switches_the_global_automation(app, tmp_path) -> None:

@@ -10,7 +10,7 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import QEvent, QRect, Qt, QTimer, QUrl
+from PySide6.QtCore import QEvent, QRect, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QAction, QDesktopServices
 from PySide6.QtWidgets import (
     QApplication,
@@ -70,6 +70,23 @@ TAB_STATE_KEY = "ansicht.reiter"
 MIN_WINDOW_WIDTH = 800
 MIN_WINDOW_HEIGHT = 520
 
+# Entwickleroptionen: fünf Klicks auf das Logo, ein Klick zählt nur, wenn er
+# innerhalb dieser Pause auf den vorigen folgt.
+DEV_MODE_KEY = "entwickler.aktiv"
+LOGO_TAPS = 5
+LOGO_TAP_WINDOW_MS = 1500
+
+
+class LogoTapLabel(QLabel):
+    """Logo im Kopf; jeder Linksklick meldet sich beim Fenster."""
+
+    clicked = Signal()
+
+    def mousePressEvent(self, event: Any) -> None:  # noqa: N802 - Qt-Name
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.clicked.emit()
+        super().mousePressEvent(event)
+
 
 def mail_countdown_text(upcoming: datetime, now: datetime | None = None) -> str:
     """Kurztext fuer die Statusleiste: wie lange bis zum Postfach-Abruf."""
@@ -114,6 +131,12 @@ class MainWindow(QMainWindow):
         self._update_lock_timer = QTimer(self)
         self._update_lock_timer.setSingleShot(True)
         self._update_lock_timer.timeout.connect(self._release_update_button)
+        # Zähler für die fünf Klicks auf das Logo; die Pause setzt ihn zurück.
+        self._logo_taps = 0
+        self._logo_tap_timer = QTimer(self)
+        self._logo_tap_timer.setSingleShot(True)
+        self._logo_tap_timer.setInterval(LOGO_TAP_WINDOW_MS)
+        self._logo_tap_timer.timeout.connect(self._reset_logo_taps)
 
         self.setWindowTitle(f"{APP_NAME} {APP_VERSION}")
         self.setWindowIcon(app_icon())
@@ -249,8 +272,10 @@ class MainWindow(QMainWindow):
         header_layout.setContentsMargins(18, 12, 18, 12)
         header_layout.setSpacing(12)
 
-        logo = QLabel()
+        logo = LogoTapLabel()
         logo.setPixmap(logo_pixmap(38))
+        logo.clicked.connect(self._logo_clicked)
+        self.logo = logo
         header_layout.addWidget(logo)
 
         titles = QVBoxLayout()
@@ -279,6 +304,38 @@ class MainWindow(QMainWindow):
         self.tabs.currentChanged.connect(self._tab_changed)
         layout.addWidget(self.tabs, 1)
         self.setCentralWidget(container)
+
+    def _logo_clicked(self) -> None:
+        """Fünf schnelle Klicks auf das Logo schalten die Entwickleroptionen."""
+        self._logo_taps += 1
+        self._logo_tap_timer.start()
+        if self._logo_taps < LOGO_TAPS:
+            return
+        self._reset_logo_taps()
+        enabled = not self.developer_options()
+        self.settings.set(DEV_MODE_KEY, enabled)
+        try:
+            self.settings.save()
+        except OSError:
+            # Ohne schreibbare Einstellungen gilt der Schalter nur bis zum
+            # nächsten Start; das darf die Bedienung nicht aufhalten.
+            pass
+        self.statusBar().showMessage(
+            (
+                "Entwickleroptionen eingeschaltet: Rechtsklick auf eine "
+                "Stelle zeigt «Adressen prüfen» und «Gehalt prüfen»."
+            )
+            if enabled
+            else "Entwickleroptionen ausgeschaltet.",
+            8000,
+        )
+
+    def _reset_logo_taps(self) -> None:
+        self._logo_taps = 0
+
+    def developer_options(self) -> bool:
+        """Sind die Entwickleroptionen freigeschaltet?"""
+        return self.settings.flag(DEV_MODE_KEY, False)
 
     def _build_tabs(self) -> None:
         self.overview = OverviewPage(self)
