@@ -3783,7 +3783,11 @@ class Pipeline:
             for candidate in (job.url, fresh.url, job.apply_url, fresh.apply_url):
                 key = (candidate or "").strip()
                 if key.lower().startswith(("http://", "https://")):
-                    self._page_texts[key] = page_html
+                    # Ohne «Ähnliche Stellen»: deren Firmen, Adressen und
+                    # Kontakte stehen im selben HTML.
+                    self._page_texts[key] = jobscout24.without_similar_jobs(
+                        page_html
+                    )
         digest = self._digest(fresh)
         fresh = replace(
             fresh,

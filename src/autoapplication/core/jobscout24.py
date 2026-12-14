@@ -78,6 +78,17 @@ _SNIPPET = re.compile(r'data-slot="description"[^>]*>(.*?)</div>', re.S)
 _BADGE = re.compile(r'badge badge--size_default[^>]*>(.*?)</div>', re.S)
 _TAGS = re.compile(r"<[^>]+>")
 _LD = re.compile(r'<script[^>]*type="application/ld\+json"[^>]*>(.*?)</script>', re.S)
+# Rückfall ohne JobPosting: Überschrift, Firmenlink und Zusammenfassung.
+_H1 = re.compile(r"<h1[^>]*>(.*?)</h1>", re.S)
+_COMPANY_LINK = re.compile(
+    r'<a[^>]+href="[^"]*/company/[^"]*"[^>]*>(.*?)</a>', re.S
+)
+_SUMMARY_VALUE = re.compile(r'<p class="text grid-c_1">([^<]{1,60})</p>')
+_RSC_PLACE = re.compile(r'place:"([^"]{2,60})",postalCode:"(\d{4})"')
+_MAILTO = re.compile(r'href="mailto:([^"?]+)')
+_PUBLISHED = re.compile(r"Veröffentlicht\s+([^<·|]{1,40})")
+# Ab hier folgen Anzeigen anderer Firmen und Suchvorschläge.
+_SIMILAR = re.compile(r"<h2[^>]*>\s*Ähnliche Stellen\s*</h2>", re.IGNORECASE)
 _CITY_SUFFIX = re.compile(r"^(.*?)[\s,(]+([A-Z]{2})\)?\s*$")
 _RELATIVE = re.compile(
     r"vor\s+(\d+)\s*"
@@ -348,14 +359,133 @@ def parse_detail(
     )
 
 
+def without_similar_jobs(html: str) -> str:
+    """Die Anzeigeseite ohne «Ähnliche Stellen».
+
+    Darunter stehen Anzeigen anderer Firmen mit eigener Adresse und eigenem
+    Kontakt. Wer die ganze Seite liest, übernimmt deren Angaben: Aus einer
+    Stelle in Rorschach wurde so schon «Bolligenstrasse 111, 3000 Bern».
+    """
+    page = html or ""
+    match = _SIMILAR.search(page)
+    return page[: match.start()] if match else page
+
+
+def webpage_data(html: str) -> dict[str, Any]:
+    """Der schema.org-``WebPage``-Block einer Detailseite."""
+    for block in _LD.findall(html or ""):
+        try:
+            data = json.loads(html_module.unescape(block))
+        except ValueError:
+            continue
+        for item in _walk(data):
+            if item.get("@type") == "WebPage":
+                return item
+    return {}
+
+
+def _summary_value(page: str, label: str) -> str:
+    """Wert der Zusammenfassung: «Pensum» → «100%», «Standort(e)» → «9400»."""
+    start = page.find(f">{label}<")
+    if start < 0:
+        return ""
+    match = _SUMMARY_VALUE.search(page[start : start + 700])
+    return _clean(match.group(1)) if match else ""
+
+
+def _title_place(page: str) -> str:
+    """Ort aus dem Seitentitel: «… bei Firma in Rorschach | JobScout24»."""
+    match = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
+    text = _clean(match.group(1)) if match else ""
+    match = re.search(r"\bin\s+([^|–-]{2,60})\s*\|\s*JobScout24", text)
+    return clean_place(match.group(1)) if match else ""
+
+
+def parse_detail_text(
+    html: str, source_id: str = "", reference: date | None = None
+) -> Job | None:
+    """Anzeige ohne JobPosting aus dem sichtbaren Text lesen.
+
+    Manche Anzeigen liefern keinen schema.org-``JobPosting``-Block. Titel,
+    Firma, Standort, Pensum und Text stehen trotzdem auf der Seite: Sie
+    kommen aus der Überschrift, dem Firmenlink, der Zusammenfassung und dem
+    ``WebPage``-Block. Ohne Titel bleibt es leer; geraten wird nichts.
+    """
+    reference = reference or date.today()
+    page = without_similar_jobs(html or "")
+    title_match = _H1.search(page)
+    title = _clean(title_match.group(1)) if title_match else ""
+    if not title:
+        return None
+    company_match = _COMPANY_LINK.search(page)
+    company = _clean(company_match.group(1)) if company_match else ""
+    zip_code = clean_zip(_summary_value(page, "Standort(e)"))
+    place = ""
+    for place_match in _RSC_PLACE.finditer(page):
+        if not zip_code or place_match.group(2) == zip_code:
+            place = place_match.group(1)
+            break
+    place = place or _title_place(page)
+    city, canton = split_city(place)
+    low, high = workload_range(_summary_value(page, "Pensum"))
+    block = webpage_data(page)
+    description = str(block.get("description") or "").strip()
+    if not description:
+        # Ohne WebPage-Block bleibt der sichtbare Text der Seite.
+        description = _clean(page)
+    contact_email = ""
+    for match in _MAILTO.finditer(page):
+        candidate = html_module.unescape(match.group(1)).strip()
+        if candidate and "jobscout24" not in candidate.casefold():
+            contact_email = candidate
+            break
+    published_match = _PUBLISHED.search(page)
+    published = ""
+    if published_match is not None:
+        published = parse_relative_date(published_match.group(1), reference)
+    key = (source_id or "").strip()
+    url = f"{BASE}{DETAIL_PATH.format(source_id=key)}" if key else ""
+    return Job(
+        id=f"jobscout24:{key}",
+        source="jobscout24",
+        source_id=key,
+        title=title,
+        company=company,
+        city=city,
+        zip=zip_code,
+        canton=canton,
+        workload=format_workload(low, high),
+        workload_min=low,
+        workload_max=high,
+        url=url,
+        apply_url=url,
+        contact_email=contact_email or next(iter(emails(description)), ""),
+        contact_name=contact_person(description) or contact_name(description),
+        published=published or reference.isoformat(),
+        description=description,
+        home_office=bool("homeoffice" in description.casefold()),
+        raw={
+            "urlApplication": url,
+            # Dieser Datensatz stammt aus dem sichtbaren Text, nicht aus
+            # einem JobPosting; der Neuabruf kennt keine Koordinaten.
+            "jobscout24": {"detail_fallback": True},
+        },
+    )
+
+
 def detail_job(
     html: str,
     source_id: str = "",
     home: tuple[float, float] | None = None,
     reference: date | None = None,
 ) -> Job | None:
-    """Detailseite als Anzeige, mit Arbeitsweg ab der eigenen Adresse."""
+    """Detailseite als Anzeige, mit Arbeitsweg ab der eigenen Adresse.
+
+    Fehlt der JobPosting-Block, liest der Rückfall den sichtbaren Text.
+    """
     job = parse_detail(html, source_id=source_id, reference=reference)
+    if job is None:
+        job = parse_detail_text(html, source_id=source_id, reference=reference)
     if job is None or home is None:
         return job
     raw = job.raw.get("jobscout24") if isinstance(job.raw, dict) else {}
@@ -742,11 +872,13 @@ def search_jobs(
         if job_matches(job, settings, reference):
             result.append(job)
             if pages is not None and html:
-                # Die eben geladene Seite gehoert zum Ergebnis.
+                # Die eben geladene Seite gehoert zum Ergebnis - ohne die
+                # Anzeigen der Nachbarn am Seitenende.
+                trimmed = without_similar_jobs(html)
                 for candidate_url in (job.url, job.apply_url):
                     key = (candidate_url or "").strip()
                     if key.lower().startswith(("http://", "https://")):
-                        pages[key] = html
+                        pages[key] = trimmed
     if skipped:
         log.info("jobscout24: %d Anzeige(n) ohne vollstaendigen Text", skipped)
     if too_far:
@@ -776,10 +908,12 @@ __all__ = [
     "detail_job",
     "jobposting",
     "parse_detail",
+    "parse_detail_text",
     "parse_relative_date",
     "parse_results",
     "search_jobs",
     "split_city",
     "town",
+    "without_similar_jobs",
     "workload_range",
 ]

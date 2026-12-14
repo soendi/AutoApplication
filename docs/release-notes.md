@@ -1,3 +1,16 @@
+## AutoApplication 1.2.52
+
+### Behoben
+
+- **Anzeigen ohne JobPosting liessen sich nicht neu laden.** Manche Seiten
+bei JobScout24 liefern den maschinenlesbaren Block nicht mehr. «Daten neu
+aus dem Internet holen» brach darum mit «Die Anzeige liess sich bei
+JobScout24 nicht lesen» ab. Jetzt liest die App den sichtbaren Text: Titel,
+Firma, PLZ, Ort, Pensum, Datum, Beschreibung und Kontakt.
+- **«Ähnliche Stellen» am Seitenende wurden mitgelesen.** Die Anzeigen der
+Nachbarn brachten fremde Adressen und Kontakte ins Inserat. Dieser Teil der
+Seite fällt jetzt weg.
+
 ## AutoApplication 1.2.51
 
 ### Behoben

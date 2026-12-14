@@ -633,3 +633,68 @@ def test_card_place_that_is_only_a_region_stays_empty() -> None:
     )
     jobs = parse_results(page, date(2026, 12, 8))
     assert jobs[0].city == ""
+
+
+# ----------------------------------------------------------------------
+# Seiten ohne JobPosting: der sichtbare Text
+# ----------------------------------------------------------------------
+TEXT_ONLY_DETAIL = """
+<!DOCTYPE html><html><head>
+<title>Trainee SAP Developer (w/m/d) – Job bei Würth IT Switzerland AG in Rorschach | JobScout24</title>
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [
+  {"@type": "WebPage", "name": "SAP Developer FI/CO", "description": "Als Trainee SAP Developer lernst du SAP FI/CO kennen.\\n\\nFür weitere Auskünfte steht dir Herr Ogün Bozkurt zur Verfügung."},
+  {"@type": "BreadcrumbList"}
+]}</script>
+</head><body>
+<h1 class="textStyle_title4">Trainee SAP Developer (w/m/d)</h1>
+<a class="link" href="/de/company/3a353b4c-wuerth-it-switzerland-ag/">Würth IT Switzerland AG</a>
+<p class="text">Standort(e)</p><ul><li class="x"><p class="text grid-c_1">9400</p></li></ul>
+<p class="text">Pensum</p><div class="d"><p class="text grid-c_1">100%</p></div>
+<p><span class="c">Veröffentlicht vor 4 Stunden</span></p>
+<a href="mailto:jobs@wuerth-management.com">E-Mail</a>
+<script>self.__next_f=[[1,"{address:{place:\\"Rorschach\\",postalCode:\\"9400\\",street:null}}"]]</script>
+</body></html>
+"""
+
+
+def test_a_page_without_jobposting_reads_the_visible_text() -> None:
+    reference = date(2026, 12, 14)
+    assert parse_detail(TEXT_ONLY_DETAIL, FIRST) is None
+    job = jobscout24.parse_detail_text(TEXT_ONLY_DETAIL, FIRST, reference)
+    assert job is not None
+    assert job.title == "Trainee SAP Developer (w/m/d)"
+    assert job.company == "Würth IT Switzerland AG"
+    assert (job.city, job.zip) == ("Rorschach", "9400")
+    assert job.workload == "100 %"
+    assert job.published == "2026-12-14"
+    assert job.contact_email == "jobs@wuerth-management.com"
+    assert "SAP FI/CO" in job.description
+    assert job.raw["jobscout24"]["detail_fallback"] is True
+
+
+def test_the_fallback_needs_a_title() -> None:
+    assert jobscout24.parse_detail_text("<html><body>Nichts</body></html>") is None
+
+
+def test_detail_job_uses_the_fallback() -> None:
+    job = detail_job(TEXT_ONLY_DETAIL, FIRST, reference=date(2026, 12, 14))
+    assert job is not None
+    assert job.title == "Trainee SAP Developer (w/m/d)"
+
+
+def test_similar_jobs_at_the_end_are_not_read() -> None:
+    # Unter «Ähnliche Stellen» stehen fremde Firmen mit eigener Adresse und
+    # eigenem Kontakt. Sie gehören nicht zu dieser Anzeige.
+    page = TEXT_ONLY_DETAIL.replace(
+        "</body></html>",
+        '<h2 class="textStyle_title5">Ähnliche Stellen</h2>'
+        '<a href="mailto:bewerbungen@beispiel.ch">E-Mail</a>'
+        '<a href="/de/company/999-beispiel-ag/">Beispiel AG</a>'
+        "</body></html>",
+    )
+    trimmed = jobscout24.without_similar_jobs(page)
+    assert "bewerbungen@beispiel.ch" not in trimmed
+    job = jobscout24.parse_detail_text(page, FIRST, date(2026, 12, 14))
+    assert job is not None
+    assert job.contact_email == "jobs@wuerth-management.com"
+    assert job.company == "Würth IT Switzerland AG"
