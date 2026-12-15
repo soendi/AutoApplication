@@ -1733,8 +1733,8 @@ class JobsPage(QWidget):
             jobs = sorted(
                 jobs,
                 key=lambda item: priority_key(
-                    0,
-                    0,
+                    [],
+                    [],
                     int(item.get("score") or 0),
                     str(item.get("published") or ""),
                 ),
