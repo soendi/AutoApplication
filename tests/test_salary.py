@@ -57,6 +57,47 @@ def test_product_manager_is_not_classified_as_a_manager() -> None:
     assert offer["rounded"] < salary_offer({}, "Manager", "")["rounded"]
 
 
+def test_project_and_quality_leaders_do_not_fall_into_top_management() -> None:
+    # «leiter» und «manager» machten alle drei Stellen zu Führungskräften
+    # der Gruppe 1 (135 000 Franken). Die Berufsliste belegt tiefere Gruppen.
+    titles = (
+        (
+            "Projektleiter/-in Bauwerksabdichtung, Region Ostschweiz",
+            "31",
+            "Projektleiter",
+        ),
+        (
+            "projektleiter ausführung in einem architekturbüro, 90-100% (w/m/d)",
+            "31",
+            "Projektleiter",
+        ),
+        (
+            "Customer & Project Quality Manager 100% (m/w/d)",
+            "13",
+            "Quality Manager",
+        ),
+    )
+    profile = {
+        "geschlecht": "m",
+        "ausbildung": "efz",
+        "gehalt_rundung": "5000",
+    }
+    for title, group, proof_name in titles:
+        proof = group_proof(title)
+        assert proof["group"] == group, title
+        assert proof["source"] == "Berufsliste", title
+        assert proof_name in proof["detail"], title
+        offer = salary_offer(profile, title, "", canton="SG")
+        assert offer["group"] == group, title
+        assert offer["rounded"] < 135_000, title
+    # Die weibliche Form und der Zusatz «Senior» treffen dieselbe Gruppe.
+    assert occupational_group("Projektleiterin") == "31"
+    assert occupational_group("Senior Quality Manager") == "13"
+    # Speziellere Qualitätsstellen bleiben in Gruppe 2.
+    assert occupational_group("Data Quality Manager") == "2"
+    assert occupational_group("ICT Quality Manager") == "2"
+
+
 def test_asks_for_salary() -> None:
     assert asks_for_salary("Bitte senden Sie uns Ihre Gehaltsvorstellung.")
     assert asks_for_salary("Salärvorstellung erbeten")

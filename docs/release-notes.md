@@ -1,3 +1,17 @@
+## AutoApplication 1.2.61
+
+### Behoben
+
+- **Glaubwürdiger Lohn bei Projekt- und Qualitätsleitungen.** Titel wie
+  «Projektleiter/-in Bauwerksabdichtung», «projektleiter ausführung» und
+  «Customer & Project Quality Manager» fielen über die allgemeinen Wörter
+  «leiter» oder «manager» in die Gruppe der Führungskräfte (CHF 135'000).
+  Jetzt entscheidet die belegte Berufsliste: Projektleitungen stehen in der
+  Gruppe der technischen Fachkräfte oder der akademischen Berufe,
+  Qualitätsleitungen in der Gruppe der Führungskräfte in Produktion und
+  spezialisierten Dienstleistungen. Damit sinkt der Betrag in diesen Fällen
+  auf CHF 85'000 bis CHF 120'000.
+
 ## AutoApplication 1.2.60
 
 ### Behoben

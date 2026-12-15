@@ -1180,6 +1180,44 @@ def _group_from_text(
     # 123 000 Franken; mit Zusatz wie «Senior» traf die Liste nicht mehr.
     if re.search(r"\b(?:product|produkt)\s*manager", haystack):
         return "24"
+    # «Customer & Project Quality Manager» und «Senior Quality Manager»:
+    # Die allgemeine Regel «manager» machte daraus Führungskräfte der Gruppe 1
+    # (135 000). Die Berufsliste nennt «Quality Manager» (33105206) und
+    # «Qualitätsmanager» (33105203) in Gruppe 13. Speziellere Namen wie «Data
+    # Quality Manager» oder «ICT Quality Manager» stehen in Gruppe 2 und
+    # gewinnen als längster Treffer.
+    if (
+        use_list
+        and not assist
+        and re.search(r"\b(?:quality|qualit(?:ä|ae)ts?)", haystack)
+        and any(word in haystack for word in ("manager", "leit", "chef"))
+    ):
+        match = _beruf_match(haystack)
+        if match:
+            return match[1]
+        return "13"
+    # «Projektleiter/-in Bauwerksabdichtung» und «projektleiter ausführung»:
+    # «leiter» machte daraus Führungskräfte der Gruppe 1 (135 000). Die
+    # Berufsliste nennt «Projektleiter» (23210063) und «Bauprojektleiter»
+    # (51101611) in Gruppe 31 sowie «Projektleiter, Architektur» (51103545)
+    # in Gruppe 2. Eine Projektleitung führt ein Projekt, keinen Fachbereich.
+    if (
+        use_list
+        and not assist
+        and (
+            "projektleit" in haystack
+            or "projektmanager" in haystack
+            or "projektmanagement" in haystack
+            or re.search(r"\bproject\s+manager", haystack)
+        )
+    ):
+        match = _beruf_match(
+            haystack.replace("projektleiterin", "projektleiter")
+            .replace("projektmanagerin", "projektmanager")
+        )
+        if match:
+            return match[1]
+        return "3"
     service_field = any(word in haystack for word in _SERVICE_FIELD_WORDS)
     if service_field and any(
         word in haystack for word in _SERVICE_HELPER_WORDS
