@@ -1895,7 +1895,7 @@ def birth_date_problem(value: str | None) -> str:
     return ""
 
 
-def round_up(value: int, step: int = ROUNDING) -> int:
+def round_up(value: int, step: int = 0) -> int:
     """Auf den nächsten Schritt aufrunden: 69 790 wird zu 70 000.
 
     Ohne Schritt (0) bleibt der Betrag unverändert.
@@ -1908,13 +1908,10 @@ def round_up(value: int, step: int = ROUNDING) -> int:
 def rounding_step(profile: dict[str, Any]) -> int:
     """Schritt für die Aufrundung aus den Einstellungen.
 
-    «Gehalt (aufrunden auf)» in «Persönlich». Steht dort kein Wert, wird
-    nicht aufgerundet: 0 heisst «keine Aufrundung». Fehlt der Schlüssel ganz,
-    gilt der Standard aus derselben Einstellung (``DEFAULTS``) - so rechnen
-    Aufrufe ohne Profil wie bisher.
+    «Gehalt (aufrunden auf)» in «Persönlich». Nur dieser Wert zählt. Steht
+    dort kein Wert oder fehlt der Schlüssel, wird nicht gerundet: 0 heisst
+    «keine Aufrundung».
     """
-    if "gehalt_rundung" not in profile:
-        return ROUNDING
     raw = re.sub(r"\D", "", str(profile.get("gehalt_rundung") or ""))
     return int(raw) if raw else 0
 
@@ -2049,7 +2046,7 @@ def job_level_wage(
     description: str = "",
     *,
     canton: str = "",
-    step: int = ROUNDING,
+    step: int = 0,
 ) -> int:
     """Jahreslohn, den die Stelle selbst erwarten lässt – ohne Profil.
 

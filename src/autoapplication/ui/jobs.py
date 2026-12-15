@@ -537,14 +537,13 @@ def _salary_of(job: dict[str, Any]) -> str:
 
 
 def job_salary_amount(profile: dict[str, Any], job: dict[str, Any]) -> int:
-    """Errechneter Jahreslohn einer Stelle – nach ihrer Berufsgruppe.
+    """Errechneter Jahreslohn einer Stelle mit dem eigenen Profil.
 
-    Der Betrag hängt an der Stelle, nicht am Profil: Median der Berufsgruppe
-    aus Titel und Anzeige, dazu der Faktor der Grossregion. So sind zwei
-    Stellen vergleichbar, auch wenn dieselbe Person sie liest. Nur die
-    Schrittweite der Aufrundung kommt aus den Einstellungen. Die
-    Lohnvorstellung im Fenster rechnet dagegen mit dem eigenen Profil
-    (Ausbildung, Alter).
+    Der Betrag folgt dem Profil (Ausbildung, Alter, Geschlecht) und der Stelle
+    (Berufsgruppe, Kanton). Es gilt der tiefere von zwei Medianen:
+    Berufsgruppe und Ausbildungsniveau. Eine höhere Ausbildung hebt den Betrag
+    nie über die Stelle. Gerundet wird wie im Lohnfenster auf die Stufe aus den
+    Einstellungen auf. Zahlen aus dem Inserat zählen nicht.
     """
     text = "\n".join(
         str(part)
@@ -555,12 +554,13 @@ def job_salary_amount(profile: dict[str, Any], job: dict[str, Any]) -> int:
         )
         if part
     )
-    return job_level_wage(
+    offer = salary_offer(
+        profile,
         str(job.get("title") or ""),
         text,
         canton=_canton_of(job),
-        step=rounding_step(profile),
     )
+    return int(offer.get("rounded") or 0)
 
 
 def _sort_value(
@@ -1629,8 +1629,8 @@ class JobsPage(QWidget):
         # Bewerbungsreife je Zeile: Pflichtanforderungen aus der Anzeige gegen
         # Profil, Werdegang und Sprachtabelle.
         profile = self.window.settings.profile()
-        # Jahreslohn je Zeile: Median der Berufsgruppe der Stelle. Das Fenster
-        # rechnet dagegen mit dem eigenen Profil.
+        # Jahreslohn je Zeile: mit dem eigenen Profil (Ausbildung, Alter,
+        # Geschlecht) und der Berufsgruppe der Stelle, wie im Lohnfenster.
         self._salary_amounts = {
             str(job.get("id") or ""): job_salary_amount(profile, job)
             for job in jobs
@@ -1809,12 +1809,13 @@ class JobsPage(QWidget):
                         )
                 elif header == "Lohn":
                     item.setToolTip(
-                        "Errechneter Jahreslohn inklusive 13. Monatslohn: "
-                        "Median der Berufsgruppe dieser Stelle aus dem BFS, mit "
-                        "dem Faktor der Grossregion, auf die nächste Stufe "
-                        "gerundet. Der Wert gilt für die Stelle und ist darum "
-                        "mit anderen Stellen vergleichbar; Zahlen aus dem "
-                        "Inserat zählen nicht."
+                        "Errechneter Jahreslohn inklusive 13. Monatslohn mit "
+                        "Ihrem Profil (Ausbildung, Alter, Geschlecht): der "
+                        "tiefere Median aus Berufsgruppe der Stelle und Ihrer "
+                        "Ausbildung, mit dem Faktor der Grossregion, "
+                        "aufgerundet auf die Stufe aus den Einstellungen. Eine "
+                        "höhere Ausbildung hebt den Betrag nicht über die "
+                        "Stelle; Zahlen aus dem Inserat zählen nicht."
                         if salary_amount
                         else "Für diese Stelle ist kein Betrag errechenbar."
                     )
@@ -2161,17 +2162,20 @@ class JobsPage(QWidget):
         # Geschlecht, Geburtsdatum, Aufrundung, Pensum und Kanton gelten für
         # beide Beträge. Der Lohn der Anzeige steht nur als Vergleich da.
         details = list(salary_details(profile, canton=canton, pensum=pensum))
-        # Die Spalte «Lohn» nennt den Wert ohne Profil. Der Unterschied zu den
-        # Beträgen oben steht als eigene Zeile da, gleich vor der Grundlage.
-        amount = job_salary_amount(profile, job)
+        # Der Lohn der Stelle ohne Profil steht als Vergleich da, gleich vor
+        # der Grundlage. Die Spalte «Lohn» und die Karte oben rechnen mit dem
+        # eigenen Profil und runden auf.
+        amount = job_level_wage(
+            title, text, canton=canton, step=rounding_step(profile)
+        )
         rows = [
             (
                 "Lohn der Stelle",
                 (
-                    f"CHF {format_chf(amount)} – wie in der Spalte «Lohn»: "
-                    "Median der Berufsgruppe ohne Ihr Profil, auf die nächste "
-                    "Stufe gerundet. Die Beträge oben rechnen mit Ihrem Profil "
-                    "und runden auf."
+                    f"CHF {format_chf(amount)} – Median der Berufsgruppe ohne "
+                    "Ihr Profil, auf die nächste Stufe gerundet. Die Spalte "
+                    "«Lohn» rechnet wie der Betrag oben mit Ihrem Profil und "
+                    "rundet auf."
                     if amount
                     else (
                         f"kein Betrag – {TRAINEE_HINT}"

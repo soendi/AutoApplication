@@ -1,3 +1,18 @@
+## AutoApplication 1.2.54
+
+### Geändert
+
+- **Spalte «Lohn» mit Ihrem Profil.** Die Spalte zeigt jetzt Ihren möglichen
+  Jahreslohn für jede Stelle: Ausbildung, Alter und Geschlecht aus dem Profil,
+  dazu die Berufsgruppe der Stelle und der Faktor der Grossregion. Es gilt der
+  tiefere von zwei Medianen: Berufsgruppe und Ausbildungsniveau. Eine höhere
+  Ausbildung hebt den Betrag nie über die Stelle. Der Mauszeiger nennt die
+  Grundlage; das Lohnfenster zeigt den Lohn der Stelle ohne Profil weiter als
+  Vergleich.
+- **Rundung nur nach Einstellung.** Die Spalte «Lohn» rundet ausschliesslich
+  mit dem Wert aus «Gehalt (aufrunden auf)». Ist dort kein Wert eingetragen,
+  bleibt der Betrag ungerundet.
+
 ## AutoApplication 1.2.53
 
 ### Behoben

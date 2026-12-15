@@ -1,4 +1,4 @@
-# AutoApplication 1.2.53
+# AutoApplication 1.2.54
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -364,20 +364,24 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   die Quelle jeder Tabelle (Berufsgruppe, Ausbildung und Region, Altersband,
   Untergruppe),
   das Pensum der Stelle und der Kanton. Eine eigene Zeile nennt den Lohn der
-  Stelle aus der Spalte **Lohn** (ohne Profil, auf die nächste Stufe gerundet)
-  und sagt, warum er von den Beträgen oben abweicht: Die Beträge oben rechnen
-  mit Ihrem Profil und runden auf. Nennt die Anzeige selbst einen Lohn
+  Stelle ohne Profil (Median der Berufsgruppe, auf die nächste Stufe gerundet)
+  und sagt, warum er von den Beträgen oben abweicht: Die Beträge oben und die
+  Spalte **Lohn** rechnen mit Ihrem Profil und runden auf. Nennt die Anzeige selbst einen Lohn
   (etwa «CHF 6'500 – 7'500»), zeigt das Fenster ihn zum Vergleich und sagt, ob
   die eigene Vorstellung darunter, darin oder darüber liegt. Der Betrag kommt
   weiter aus dem Median; Zahlen aus dem Inserat zählen nicht mit, weil sie oft
   eine PLZ sind.
-- **Spalte «Lohn» und Mindestlohn.** Die Spalte **Lohn** nennt den errechneten
-  Jahreslohn jeder Stelle. Der Betrag richtet sich nach der Stelle: Median
-  ihrer Berufsgruppe aus dem Titel (bei Kadern, Leitungspersonen,
-  kaufmännischen Fachkräften und Reinigung die genauere Untergruppe), dazu der
-  Faktor der Grossregion. Der Titel entscheidet allein; die Beschreibung zählt
+- **Spalte «Lohn» und Mindestlohn.** Die Spalte **Lohn** nennt Ihren möglichen
+  Jahreslohn jeder Stelle – mit Ihrem Profil (Ausbildung, Alter, Geschlecht)
+  und der Stelle (Median ihrer Berufsgruppe aus dem Titel, bei Kadern,
+  Leitungspersonen, kaufmännischen Fachkräften und Reinigung die genauere
+  Untergruppe; dazu der Faktor der Grossregion) sowie der Aufrundung aus den
+  Einstellungen. Es gilt der tiefere von zwei Medianen: Berufsgruppe und
+  Ausbildungsniveau. Eine höhere Ausbildung hebt den Betrag nie über die
+  Stelle. Ist unter **Gehalt (aufrunden auf)** kein Wert eingetragen, bleibt der
+  Betrag ungerundet. Der Titel entscheidet allein; die Beschreibung zählt
   nur, wenn er keinen Beruf nennt, und dann ohne die Sätze mit einer
-  Kontaktperson.   «Kontakt: Herr Muster, Produktionsleiter» macht so aus einem
+  Kontaktperson. «Kontakt: Herr Muster, Produktionsleiter» macht so aus einem
   Maschinenführer keinen Produktionsleiter.
   **Lehrstellen, Praktika und Aushilfen bleiben ohne Betrag.** Für solche
   Stellen erhebt das BFS keinen Medianlohn; die Entschädigung von Lernenden
@@ -385,8 +389,7 @@ Nachname: Aus «Herr Boris Pilchowski» wird «Sehr geehrter Herr Pilchowski».
   Spalte zeigt darum «–». Auch im Lohnfenster und im Anschreiben steht kein
   Betrag, sondern der Grund. Der Titel entscheidet: Wörter wie «Lernende»,
   «Lehrstelle», «Praktikant», «Schnupperlehre» oder «Aushilfe» genügen.
-  Ausbildung und Alter aus dem Profil zählen hier nicht, damit sich zwei
-  Stellen vergleichen lassen. Die Auswahl **Lohn: alle** über der Liste blendet
+  Die Auswahl **Lohn: alle** über der Liste blendet
   alle Stellen unter einer Grenze aus (CHF 60'000 bis 120'000); die Wahl bleibt
   für den nächsten Start erhalten. So bleiben nur Stellen, die für dich in
   Frage kommen.
@@ -422,7 +425,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.53-Setup.exe` von der
+`AutoApplication-1.2.54-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

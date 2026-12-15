@@ -508,6 +508,42 @@ def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
     assert not actions["route"].isEnabled()
 
 
+def test_salary_column_uses_the_education_of_the_profile(app, tmp_path) -> None:
+    job = _job("einkauf", "passend", text="Mitarbeiter/in Einkauf")
+    job.update(
+        {
+            "description": (
+                "Abgeschlossene kaufmännische Ausbildung oder vergleichbare "
+                "Zusatz-Ausbildung im Bereich Industrie-/Bergbahnbranche."
+            ),
+            "zip": "9436",
+        }
+    )
+    window = _Window([job], tmp_path / "vorlagen.json")
+    window.settings = _Settings()
+    profile = {
+        "ausbildung": "Speditionskaufmann EFZ",
+        "geschlecht": "m",
+    }
+    window.settings.profile = lambda: dict(profile)
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+
+    cell = page.table.item(0, COLUMNS.index("Lohn"))
+
+    # Der Betrag folgt dem Profil (EFZ, Mann, Ostschweiz) und nicht nur der
+    # Berufsgruppe der Stelle. Ohne Wert für die Rundung bleibt er ungerundet.
+    assert cell is not None and cell.text() == "CHF 83'681"
+    assert "Ihrem Profil" in cell.toolTip()
+
+    # Mit einem Wert in den Einstellungen gilt genau dieser Schritt.
+    profile["gehalt_rundung"] = "5000"
+    page.refresh()
+    cell = page.table.item(0, COLUMNS.index("Lohn"))
+    assert cell is not None and cell.text() == "CHF 85'000"
+
+
 def test_context_menu_offers_the_salary_calculation(app, tmp_path) -> None:
     job = _job("gehalt", "passend")
     job.update({"description": "Bitte mit Gehaltsvorstellung.", "zip": "9000"})
