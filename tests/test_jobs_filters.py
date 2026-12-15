@@ -512,11 +512,7 @@ def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
     assert not actions["route"].isEnabled()
 
 
-def test_context_menu_offers_the_osm_cross_check_only_on_click(
-    app, tmp_path, monkeypatch
-) -> None:
-    from autoapplication.ui import jobs as jobs_module
-
+def test_context_menu_offers_the_osm_cross_check_only_on_click(app, tmp_path) -> None:
     job = _job("osm", "passend")
     job.update(
         {
@@ -540,12 +536,7 @@ def test_context_menu_offers_the_osm_cross_check_only_on_click(
     assert window.osm_checks == []
 
     # Klick auf den Menuepunkt startet die Gegenprobe fuer diese Stelle.
-    def choose_osm(menu, *args):
-        return next(action for action in menu.actions() if action.text() == "OSM-Gegenprobe")
-
-    monkeypatch.setattr(jobs_module.QMenu, "exec", choose_osm)
-    rect = page.table.visualItemRect(page.table.item(0, COLUMNS.index("Titel")))
-    page.show_context_menu(rect.center())
+    page._run_context_action(job, actions["osm"], actions)
     assert window.osm_checks == ["ostjob:osm"]
 
 

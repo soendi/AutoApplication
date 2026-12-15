@@ -2292,6 +2292,12 @@ class JobsPage(QWidget):
         job = self._rows[index.row()]
         menu, actions = self.context_menu(job)
         chosen = menu.exec(self.table.viewport().mapToGlobal(position))
+        self._run_context_action(job, chosen, actions)
+
+    def _run_context_action(
+        self, job: dict[str, Any], chosen: Any, actions: dict[str, Any]
+    ) -> None:
+        """Die gewaehlte Aktion einer Zeile ausfuehren."""
         if chosen is None:
             return
         if chosen is actions["open"]:
