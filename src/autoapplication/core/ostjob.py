@@ -181,6 +181,161 @@ def clean_zip(value: str | None) -> str:
     return digits[:4] if len(digits) >= 4 else ""
 
 
+def looks_like_street(value: str | None) -> bool:
+    """Sieht die Angabe wie eine Strasse mit Hausnummer aus?
+
+    «Breitestrasse 4» und «Spühlstrasse 4» sind Strassen; «Pizolcenter
+    Restaurant» ist ein Ortsteil und keine Strasse. Solche Angaben werden
+    verworfen und ueber das Telefonbuch gesucht.
+    """
+    text = " ".join(str(value or "").split())
+    if len(text) < 3:
+        return False
+    return bool(re.search(r"[A-Za-zÄÖÜäöüß]", text) and re.search(r"\d", text))
+
+
+def _clean_street(value: str | None) -> str:
+    return " ".join(str(value or "").replace("\u00a0", " ").split()).strip(" ,;-")
+
+
+def _street_with_number(street: Any, number: Any) -> str:
+    name = _clean_street(str(street or ""))
+    extra = str(number or "").strip()
+    if name and extra and extra not in name.split():
+        return f"{name} {extra}"
+    return name
+
+
+def _contact_street_line(value: str) -> str:
+    """Strasse mit Hausnummer aus einer Zeile des Kontaktblocks.
+
+    Telefon-, Fax- und E-Mail-Zeilen sind keine Strasse.
+    """
+    text = _clean_street(value)
+    if not looks_like_street(text) or _HOUSE_NUMBER.match(text) is None:
+        return ""
+    if re.search(r"@|https?://|www\.", text, re.IGNORECASE):
+        return ""
+    if re.match(
+        r"^(?:tel|telefon|telephone|phone|fax|mobil|mobile|e-?mail)\b",
+        text,
+        re.IGNORECASE,
+    ):
+        return ""
+    return text
+
+
+def contact_address_from_text(value: str | None) -> tuple[str, str, str]:
+    """Anschrift fuer die Bewerbung aus dem Kontaktblock lesen.
+
+    Gesucht wird eine PLZ mit Ort und - direkt davor - eine Strasse mit
+    Hausnummer. Fehlt die Strasse, bleibt sie leer; es wird nichts geraten.
+    """
+    plain = strip_html(value)
+    if not plain:
+        return "", "", ""
+    lines = [
+        " ".join(line.replace("\u00a0", " ").split()).strip(" ,;-")
+        for line in plain.splitlines()
+    ]
+    lines = [line for line in lines if line]
+    for index, line in enumerate(lines):
+        inline = re.match(r"^(.+?),\s*(?:CH-)?(\d{4})\s+(.+)$", line)
+        if inline is not None:
+            street = _contact_street_line(inline.group(1))
+            place = clean_place(inline.group(3))
+            if street and place:
+                return street, inline.group(2), place
+        match = re.match(r"^(?:CH-)?(\d{4})\s+(.+)$", line)
+        if match is None:
+            continue
+        zip_code = match.group(1)
+        place = clean_place(match.group(2))
+        if not place:
+            continue
+        street = ""
+        for back in range(index - 1, max(-1, index - 4), -1):
+            candidate = _contact_street_line(lines[back])
+            if candidate:
+                street = candidate
+                break
+        return street, zip_code, place
+    return "", "", ""
+
+
+def _company_address(company: dict[str, Any]) -> tuple[str, str, str]:
+    """Vollstaendige Anschrift der Firma aus dem Portalobjekt."""
+    street = _street_with_number(
+        company.get("street"),
+        company.get("houseNumber") or company.get("house_number"),
+    )
+    zip_code = clean_zip(company.get("zip") or company.get("postalCode"))
+    city_raw = str(company.get("city") or "").strip()
+    city = clean_place(city_raw)
+    if not street:
+        street = bracket_street(city_raw)
+    return street, zip_code, city
+
+
+def _same_street(left: str, right: str) -> bool:
+    return normalize(left) == normalize(right)
+
+
+def addresses_compatible(
+    one: tuple[str, str, str], two: tuple[str, str, str]
+) -> bool:
+    """Widersprechen sich zwei Adressteile?"""
+    street_a, zip_a, city_a = one
+    street_b, zip_b, city_b = two
+    if street_a and street_b and not _same_street(street_a, street_b):
+        return False
+    if zip_a and zip_b and zip_a != zip_b:
+        return False
+    if city_a and city_b and not geocode.places_match(city_a, city_b):
+        return False
+    return True
+
+
+def merge_address_parts(
+    base: tuple[str, str, str], other: tuple[str, str, str]
+) -> tuple[str, str, str]:
+    """Fehlende Teile ergaenzen - nur wenn die Angaben nicht widersprechen."""
+    if not addresses_compatible(base, other):
+        return base
+    return (
+        base[0] or other[0],
+        base[1] or other[1],
+        base[2] or other[2],
+    )
+
+
+def reconcile_addresses(
+    work: tuple[str, str, str], contact: tuple[str, str, str]
+) -> tuple[tuple[str, str, str], tuple[str, str, str]]:
+    """Arbeits- und Kontaktadresse sauber auseinanderhalten.
+
+    Ist nur eine der beiden Adressen bekannt, gilt sie fuer beide. Sind beide
+    bekannt, werden nur widerspruchsfreie Luecken ergaenzt; verschiedene
+    Adressen bleiben getrennt.
+    """
+    def clean(parts: tuple[str, str, str]) -> tuple[str, str, str]:
+        return (
+            _clean_street(parts[0]),
+            clean_zip(parts[1]),
+            clean_place(parts[2]),
+        )
+
+    work_clean = clean(work)
+    contact_clean = clean(contact)
+    if not any(contact_clean) and any(work_clean):
+        return work_clean, work_clean
+    if not any(work_clean) and any(contact_clean):
+        return contact_clean, contact_clean
+    if any(work_clean) and any(contact_clean):
+        contact_clean = merge_address_parts(contact_clean, work_clean)
+    return work_clean, contact_clean
+
+
 def distance_limit_km(settings: Settings) -> float:
     """Hoechste Entfernung fuer Stellen ohne Suchradius beim Portal.
 
@@ -340,12 +495,8 @@ def _street(company: dict[str, Any], item: dict[str, Any]) -> str:
         or company.get("street")
         or ""
     ).strip()
-    number = str(
-        company.get("houseNumber") or company.get("house_number") or ""
-    ).strip()
-    if street and number and number not in street.split():
-        return f"{street} {number}"
-    return street
+    number = company.get("houseNumber") or company.get("house_number")
+    return _street_with_number(street, number)
 
 
 def parse_vacancy(
@@ -376,6 +527,7 @@ def parse_vacancy(
     cantons = _pick(item, "cantons", "canton") or []
     canton = ", ".join(str(part) for part in cantons if part) if isinstance(cantons, list) else str(cantons)
     contact_parts: list[str] = []
+    application_parts: list[str] = []
     for key in (
         "contact",
         "applicationContact",
@@ -385,8 +537,16 @@ def parse_vacancy(
     ):
         value = _pick(item, key)
         if value:
-            contact_parts.append(strip_html(value))
+            plain = strip_html(value)
+            contact_parts.append(plain)
+            if key in {
+                "contact",
+                "applicationContact",
+                "application_contact",
+            }:
+                application_parts.append(plain)
     contact_block = "\n".join(contact_parts)
+    application_block = "\n".join(application_parts)
     contact_email = ""
     for candidate in emails(contact_block):
         contact_email = candidate
@@ -416,11 +576,10 @@ def parse_vacancy(
                 if isinstance(entry, dict) and entry.get("title")
             ]
 
-    place_raw = str(
-        _pick(item, "workplaceCity", "workplace_city")
-        or company.get("city")
-        or ""
-    )
+    workplace_city_raw = str(
+        _pick(item, "workplaceCity", "workplace_city") or ""
+    ).strip()
+    place_raw = workplace_city_raw or str(company.get("city") or "")
     city = clean_place(place_raw)
     company_city = clean_place(str(company.get("city") or ""))
     # Arbeitsort und Firmensitz: Strasse und PLZ der Firma gehören nur zur
@@ -430,9 +589,7 @@ def parse_vacancy(
     same_place = (
         not city or not company_city or normalize(city) == normalize(company_city)
     )
-    street = str(
-        _pick(item, "workplaceStreet", "workplace_street") or ""
-    ).strip()
+    street = _clean_street(_pick(item, "workplaceStreet", "workplace_street"))
     zip_code = clean_zip(_pick(item, "workplaceZip", "workplace_zip") or "")
     if not street and same_place:
         street = _street(company, item)
@@ -440,6 +597,17 @@ def parse_vacancy(
         zip_code = clean_zip(company.get("zip") or "")
     # «St. Gallen (Neumarkt 4)»: der Ort nennt die Strasse in der Klammer.
     street = street or bracket_street(place_raw)
+
+    work_parts = (street, zip_code, city)
+    block_parts = contact_address_from_text(application_block)
+    company_parts = _company_address(company)
+    if any(block_parts):
+        contact_parts = merge_address_parts(block_parts, company_parts)
+    else:
+        contact_parts = company_parts
+    work_parts, contact_parts = reconcile_addresses(work_parts, contact_parts)
+    street, zip_code, city = work_parts
+    contact_street, contact_zip, contact_city = contact_parts
     company_name = str(
         _pick(item, "companyName", "company_name") or company.get("name") or ""
     ).strip()
@@ -475,6 +643,9 @@ def parse_vacancy(
             or contact_name(contact_block)
             or _contact_block_person(contact_block, company_name)
         ),
+        contact_street=contact_street,
+        contact_zip=contact_zip,
+        contact_city=contact_city,
         published=parsed.isoformat(),
         description=description,
         keywords=keywords,

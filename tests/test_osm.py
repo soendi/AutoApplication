@@ -7,10 +7,12 @@ import urllib.error
 import urllib.parse
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from autoapplication.core import addresses, osm
+from autoapplication.core import pipeline as pipeline_module
 from autoapplication.core.addresses import (
     ADDRESS_UNSURE,
     ADDRESS_VERIFIED,
@@ -18,6 +20,7 @@ from autoapplication.core.addresses import (
     AddressLookup,
     address_key,
     address_verdict,
+    contact_address_verdict,
 )
 from autoapplication.core.config import Settings
 from autoapplication.core.models import Job
@@ -709,3 +712,175 @@ def test_conflicting_phonebook_address_stays_orange(tmp_path) -> None:
     check = json.loads(row["raw"])["address_check"]
     assert check["status"] == ADDRESS_UNSURE
     assert any("widersprechen" in note or "Telefonbuch" in note for note in check["notes"])
+
+
+def test_contact_address_verdict_uses_its_own_saved_check() -> None:
+    work_key = address_key("Schwalbenweg 2", "9436", "Balgach")
+    contact_key = address_key("Bahnhofstrasse 1", "9000", "St. Gallen")
+    row = {
+        "street": "Schwalbenweg 2",
+        "zip": "9436",
+        "city": "Balgach",
+        "contact_street": "Bahnhofstrasse 1",
+        "contact_zip": "9000",
+        "contact_city": "St. Gallen",
+        "raw": json.dumps(
+            {
+                "address_check": {
+                    "key": work_key,
+                    "status": ADDRESS_VERIFIED,
+                    "reason": "Arbeit bestätigt",
+                },
+                "contact_address_check": {
+                    "key": contact_key,
+                    "status": ADDRESS_WRONG,
+                    "reason": "Kontakt falsch",
+                },
+            }
+        ),
+    }
+    assert address_verdict(row)[0] == ADDRESS_VERIFIED
+    status, tip = contact_address_verdict(row)
+    assert status == ADDRESS_WRONG
+    assert "Kontakt falsch" in tip
+    # Ohne eigene Kontaktfelder gilt dieselbe Adresse und derselbe Befund.
+    work_only = {
+        "street": "Schwalbenweg 2",
+        "zip": "9436",
+        "city": "Balgach",
+        "raw": row["raw"],
+    }
+    old = json.loads(work_only["raw"])
+    old.pop("contact_address_check")
+    work_only["raw"] = json.dumps(old)
+    assert contact_address_verdict(work_only)[0] == ADDRESS_VERIFIED
+
+
+def test_pipeline_osm_check_queries_differing_addresses_five_seconds_apart(
+    tmp_path,
+) -> None:
+    pipeline, store = _pipeline(tmp_path)
+    store.upsert_job(
+        _job(
+            contact_street="Bahnhofstrasse 1",
+            contact_zip="9000",
+            contact_city="St. Gallen",
+        )
+    )
+    now = [0.0]
+    sleeps: list[float] = []
+    fetch_times: list[float] = []
+
+    def clock() -> float:
+        return now[0]
+
+    def sleep(seconds: float) -> None:
+        sleeps.append(seconds)
+        now[0] += seconds
+
+    def fetch(url: str, timeout: float) -> bytes:
+        fetch_times.append(now[0])
+        return b"[]"
+
+    pipeline._osm_client = OSMClient(fetch=fetch, monotonic=clock, sleep=sleep)
+    message = pipeline.osm_check("ostjob:osm")
+
+    assert len(fetch_times) == 2
+    assert fetch_times[1] - fetch_times[0] >= 5.0
+    assert sleeps == [5.0]
+    assert "Arbeitsadresse" in message and "Kontaktadresse" in message
+    row = store.get_job("ostjob:osm")
+    raw = json.loads(row["raw"])
+    assert raw["osm_check"]["key"] == osm.query_key(
+        "Halter Personal Consulting GmbH",
+        "Schwalbenweg 2",
+        "9436",
+        "Balgach",
+    )
+    assert raw["contact_osm_check"]["key"] == osm.query_key(
+        "Halter Personal Consulting GmbH",
+        "Bahnhofstrasse 1",
+        "9000",
+        "St. Gallen",
+    )
+
+
+def test_pipeline_osm_check_same_address_queries_once(tmp_path) -> None:
+    pipeline, store = _pipeline(tmp_path)
+    store.upsert_job(
+        _job(
+            contact_street="Schwalbenweg 2",
+            contact_zip="9436",
+            contact_city="Balgach",
+        )
+    )
+    fake = FakeOSM({"status": "not_found"})
+    pipeline._osm_client = fake
+
+    pipeline.osm_check("ostjob:osm")
+
+    assert len(fake.calls) == 1
+    raw = json.loads(store.get_job("ostjob:osm")["raw"])
+    assert "osm_check" in raw
+    assert "contact_osm_check" not in raw
+
+
+def test_complete_address_verifies_work_and_contact_separately(tmp_path) -> None:
+    pipeline, store = _pipeline(tmp_path)
+    pipeline._page_fetcher = lambda url: ""
+    pipeline._addresses = _VerifyLookup("confirmed", None)
+    store.upsert_job(
+        _job(
+            contact_street="Bahnhofstrasse 1",
+            contact_zip="9000",
+            contact_city="St. Gallen",
+        )
+    )
+
+    pipeline._complete_address(Job.from_row(store.get_job("ostjob:osm")))
+
+    row = store.get_job("ostjob:osm")
+    raw = json.loads(row["raw"])
+    assert raw["address_check"]["key"] == address_key(
+        "Schwalbenweg 2", "9436", "Balgach"
+    )
+    assert raw["contact_address_check"]["key"] == address_key(
+        "Bahnhofstrasse 1", "9000", "St. Gallen"
+    )
+    assert raw["address_check"]["key"] != raw["contact_address_check"]["key"]
+
+
+def test_postal_address_and_pdf_use_contact_address(tmp_path, monkeypatch) -> None:
+    pipeline, store = _pipeline(tmp_path)
+    job = _job(
+        contact_street="Bahnhofstrasse 1",
+        contact_zip="9000",
+        contact_city="St. Gallen",
+    )
+    assert pipeline._postal_address(job) == (
+        "Halter Personal Consulting GmbH\n"
+        "Bahnhofstrasse 1\n"
+        "9000 St. Gallen"
+    )
+    # Ohne eigene Kontaktadresse gilt die Arbeitsadresse.
+    only_work = _job()
+    assert pipeline._postal_address(only_work).endswith(
+        "Schwalbenweg 2\n9436 Balgach"
+    )
+
+    captured: dict[str, object] = {}
+
+    def fake_letter(profile, title, company, text, **kwargs):
+        captured.update(kwargs)
+        return tmp_path / "brief.pdf"
+
+    monkeypatch.setattr(pipeline_module, "write_cover_letter", fake_letter)
+    pipeline._attachments(
+        job,
+        SimpleNamespace(contact_name=""),
+        "Anschreiben",
+        files=[],
+    )
+    assert captured["street"] == "Bahnhofstrasse 1"
+    assert captured["zip_code"] == "9000"
+    assert captured["city"] == "St. Gallen"

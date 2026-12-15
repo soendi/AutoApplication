@@ -3,5 +3,5 @@
 __all__ = ["APP_NAME", "APP_TAGLINE", "APP_VERSION"]
 
 APP_NAME = "AutoApplication"
-APP_VERSION = "1.2.57"
+APP_VERSION = "1.2.58"
 APP_TAGLINE = "Stellen suchen, Bewerbungen vorbereiten, Antworten verfolgen"

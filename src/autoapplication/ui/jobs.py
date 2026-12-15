@@ -247,6 +247,9 @@ COLUMNS = (
     "Lohn",  # errechneter Jahreslohn inkl. 13. Monatslohn
     "Ansprechperson",
     "E-Mail",
+    "Adresse Kontakt",
+    "PLZ Kontakt",
+    "Ort Kontakt",
     "Interessen",
     "Fähigkeiten",
     "Treffer",
@@ -264,6 +267,7 @@ CENTERED = {
     "Datum",
     "Pensum",
     "PLZ",
+    "PLZ Kontakt",
     "Kanton",
     "Weg",
     "Lohn",
@@ -288,6 +292,9 @@ FILTER_COLUMNS = (
     "Weg",
     "Ansprechperson",
     "E-Mail",
+    "Adresse Kontakt",
+    "PLZ Kontakt",
+    "Ort Kontakt",
     "Interessen",
     "Fähigkeiten",
     "Treffer",
@@ -316,6 +323,12 @@ FLAG_FILTER_LABELS = {
     "Kanton": ("Nur mit Kanton", "Nur ohne Kanton"),
     "Ansprechperson": ("Nur mit Person", "Nur ohne Person"),
     "E-Mail": ("Nur mit E-Mail", "Nur ohne E-Mail"),
+    "Adresse Kontakt": (
+        "Nur mit Adresse Kontakt",
+        "Nur ohne Adresse Kontakt",
+    ),
+    "PLZ Kontakt": ("Nur mit PLZ Kontakt", "Nur ohne PLZ Kontakt"),
+    "Ort Kontakt": ("Nur mit Ort Kontakt", "Nur ohne Ort Kontakt"),
     "Reife": ("Nur mit Reife", "Nur ohne Reife"),
     "Register": ("Nur mit Register", "Nur ohne Register"),
 }
@@ -327,6 +340,9 @@ FLAG_FILTER_FIELDS = {
     "Ort": "city",
     "Ansprechperson": "contact_name",
     "E-Mail": "contact_email",
+    "Adresse Kontakt": "contact_street",
+    "PLZ Kontakt": "contact_zip",
+    "Ort Kontakt": "contact_city",
 }
 
 
@@ -369,12 +385,27 @@ ADDRESS_COLORS = {
     addresses.ADDRESS_UNSURE: "#b9770e",
 }
 
+# Ganz feine Hintergrundfarben: Arbeitsstelle hellgelb, Kontakt hellblau.
+WORK_ADDRESS_COLUMNS = {"Adresse", "PLZ", "Ort"}
+CONTACT_ADDRESS_COLUMNS = {"Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"}
+WORK_ADDRESS_BACKGROUND = "#fffbea"
+CONTACT_ADDRESS_BACKGROUND = "#eef7ff"
+
 
 def address_color(status: str) -> QColor:
     """Ampelfarbe der Adresse: gruen verifiziert, rot falsch, sonst orange."""
     return QColor(
         ADDRESS_COLORS.get(status, ADDRESS_COLORS[addresses.ADDRESS_UNSURE])
     )
+
+
+def address_background(header: str) -> QColor | None:
+    """Hintergrundfarbe der Adressspalten; andere Spalten bleiben normal."""
+    if header in WORK_ADDRESS_COLUMNS:
+        return QColor(WORK_ADDRESS_BACKGROUND)
+    if header in CONTACT_ADDRESS_COLUMNS:
+        return QColor(CONTACT_ADDRESS_BACKGROUND)
+    return None
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
 DEFAULT_WIDTHS = {
@@ -393,6 +424,9 @@ DEFAULT_WIDTHS = {
     "Lohn": 104,
     "Ansprechperson": 120,
     "E-Mail": 175,
+    "Adresse Kontakt": 160,
+    "PLZ Kontakt": 55,
+    "Ort Kontakt": 100,
     "Interessen": 80,
     "Fähigkeiten": 90,
     "Treffer": 70,
@@ -634,6 +668,16 @@ def _sort_value(
         return int(zone) if zone.isdigit() else 0
     if header == "Ort":
         return str(job.get("city") or "").casefold()
+    if header == "Adresse Kontakt":
+        street, _, _ = addresses.address_parts(job, contact=True)
+        return street.casefold()
+    if header == "PLZ Kontakt":
+        _, zip_code, _ = addresses.address_parts(job, contact=True)
+        digits = "".join(ch for ch in str(zip_code or "") if ch.isdigit())
+        return int(digits) if digits else 0
+    if header == "Ort Kontakt":
+        _, _, city = addresses.address_parts(job, contact=True)
+        return city.casefold()
     if header == "Kanton":
         return _canton_of(job).casefold()
     if header == "Weg":
@@ -1224,6 +1268,15 @@ class JobsPage(QWidget):
             return span[0] <= int(value or 0) <= span[1]
         if header == "Kanton":
             present = bool(_canton_of(job))
+            return present if mode == "with" else not present
+        if header in {"Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"}:
+            index = {
+                "Adresse Kontakt": 0,
+                "PLZ Kontakt": 1,
+                "Ort Kontakt": 2,
+            }[header]
+            parts = addresses.address_parts(job, contact=True)
+            present = bool(str(parts[index] or "").strip())
             return present if mode == "with" else not present
         if header in FLAG_FILTER_FIELDS:
             present = bool(
@@ -2008,6 +2061,10 @@ class JobsPage(QWidget):
             badge, badge_tip = readiness_badge(readiness_state)
             register_label, register_tip = register_detail(job)
             address_status, address_tip = addresses.address_verdict(job)
+            contact_status, contact_tip = addresses.contact_address_verdict(job)
+            contact_street, contact_zip, contact_city = addresses.address_parts(
+                job, contact=True
+            )
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
             metrics = self._metrics_for(job, ctx)
             salary_tip = metrics["salary_tip"]
@@ -2037,6 +2094,9 @@ class JobsPage(QWidget):
                 ),
                 "Ansprechperson": job.get("contact_name") or "–",
                 "E-Mail": job.get("contact_email") or "–",
+                "Adresse Kontakt": contact_street or "–",
+                "PLZ Kontakt": contact_zip or "–",
+                "Ort Kontakt": contact_city or "",
                 "Interessen": str(len(found_interests)) if found_interests else "–",
                 "Fähigkeiten": str(len(found_skills)) if found_skills else "–",
                 "Treffer": "–" if percent is None else f"{percent} %",
@@ -2048,6 +2108,9 @@ class JobsPage(QWidget):
                 header = COLUMNS[column]
                 value = values.get(header, "")
                 item = QTableWidgetItem(str(value))
+                background = address_background(header)
+                if background is not None:
+                    item.setBackground(QBrush(background))
                 if header == "F":
                     if value:
                         item.setToolTip("Bewerbungsformular")
@@ -2085,24 +2148,49 @@ class JobsPage(QWidget):
                 elif header in {"Adresse", "PLZ", "Ort"}:
                     if header == "Ort":
                         base_tip = (
-                            "Ort der Firma" if value else "Ort noch nicht gefunden"
+                            "Ort der Arbeitsstelle"
+                            if value
+                            else "Ort noch nicht gefunden"
                         )
                     elif header == "PLZ":
                         base_tip = (
-                            "PLZ der Firma – aus dem Portal oder von der "
+                            "PLZ der Arbeitsstelle – aus dem Portal oder von der "
                             "Firmenwebsite"
                             if value != "–"
                             else "PLZ noch nicht gefunden"
                         )
                     else:
                         base_tip = (
-                            "Adresse der Firma – aus dem Portal oder von der "
-                            "Firmenwebsite"
+                            "Adresse der Arbeitsstelle – aus dem Portal oder von "
+                            "der Firmenwebsite"
                             if value != "–"
                             else "Adresse noch nicht gefunden"
                         )
                     item.setToolTip(f"{base_tip}\n{address_tip}".strip())
                     item.setForeground(QBrush(address_color(address_status)))
+                elif header in {"Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"}:
+                    if header == "Ort Kontakt":
+                        base_tip = (
+                            "Ort der Kontaktadresse für das Anschreiben"
+                            if value
+                            else "Ort der Kontaktadresse noch nicht gefunden"
+                        )
+                    elif header == "PLZ Kontakt":
+                        base_tip = (
+                            "PLZ der Kontaktadresse – aus der Anzeige oder vom "
+                            "Firmensitz"
+                            if value != "–"
+                            else "PLZ der Kontaktadresse noch nicht gefunden"
+                        )
+                    else:
+                        base_tip = (
+                            "Adresse für das Anschreiben – aus der Anzeige oder "
+                            "vom Firmensitz"
+                            if value != "–"
+                            else "Kontaktadresse noch nicht gefunden"
+                        )
+                    item.setToolTip(f"{base_tip}\n{contact_tip}".strip())
+                    item.setForeground(QBrush(address_color(contact_status)))
                 elif header == "Interessen":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
@@ -2369,7 +2457,8 @@ class JobsPage(QWidget):
             "Fragt OpenStreetMap (Nominatim) sofort, ob Firma und Adresse "
             "dort stehen. Im Leerlauf prüft die Software zusätzlich jede "
             "Minute eine fällige Adresse. Antworten werden zwischengespeichert; "
-            "zwischen Abfragen liegen mindestens 1 Sekunde. Ein fehlender "
+            "zwischen Abfragen liegen mindestens 1 Sekunde; sind Arbeits- "
+            "und Kontaktadresse verschieden, 5 Sekunden. Ein fehlender "
             "Eintrag ist kein Fehler, sondern ein Hinweis."
         )
         actions["osm"] = osm

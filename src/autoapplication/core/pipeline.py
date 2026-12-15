@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 import hashlib
+import inspect
 import json
 import logging
 import re
@@ -1770,12 +1771,56 @@ class Pipeline:
         return street, zip_code, found_city
 
     @staticmethod
+    def _contact_follows_address(job: Job) -> bool:
+        """Ist die Kontaktadresse nur eine unvollstaendige Kopie der Arbeitsadresse?\n\n        Fehlt eine eigene Kontaktadresse oder fehlt ihr die Strasse, gilt die\n        eine genannte Adresse fuer beide. Zwei verschiedene Strassen bleiben\n        getrennt.\n        """
+        contact = (
+            str(job.contact_street or ""),
+            str(job.contact_zip or ""),
+            str(job.contact_city or ""),
+        )
+        work = (str(job.street or ""), str(job.zip or ""), str(job.city or ""))
+        if not any(part.strip() for part in contact):
+            return True
+        if addresses.same_address(contact, work):
+            return True
+        c_street = " ".join(contact[0].split()).casefold()
+        w_street = " ".join(work[0].split()).casefold()
+        c_zip = clean_zip(contact[1])
+        w_zip = clean_zip(work[1])
+        c_city = clean_place(contact[2])
+        w_city = clean_place(work[2])
+        if c_street and w_street:
+            return c_street == w_street
+        if c_zip and w_zip and c_zip != w_zip:
+            return False
+        if c_city and w_city and not addresses.same_place(c_city, w_city):
+            return False
+        if c_street and not w_street:
+            return bool(
+                (c_zip and c_zip == w_zip)
+                or (c_city and w_city and addresses.same_place(c_city, w_city))
+            )
+        if w_street and not c_street:
+            return bool(
+                (c_zip and c_zip == w_zip)
+                or (c_city and w_city and addresses.same_place(c_city, w_city))
+            )
+        if c_zip and w_zip and c_zip == w_zip:
+            return True
+        if c_city and w_city and addresses.same_place(c_city, w_city):
+            return True
+        return False
+
+    @staticmethod
     def _postal_address(job: Job) -> str:
-        """Anschrift der Firma für Vorschau und Anschreiben."""
+        """Anschrift für Vorschau und Anschreiben (Kontaktadresse)."""
+        street, zip_code, city = job.contact_address_parts()
         lines = [
             job.company.strip(),
-            job.street.strip(),
-            " ".join(part for part in (job.zip.strip(), job.city.strip()) if part),
+            street.strip(),
+            " ".join(
+                part for part in (zip_code.strip(), city.strip()) if part
+            ),
         ]
         return "\n".join(line for line in lines if line)
 
@@ -2186,6 +2231,7 @@ class Pipeline:
         Stellentabelle alle Angaben zeigt - fehlt eines, wird bei der
         naechsten Suche erneut nachgesehen.
         """
+        contact_follows = self._contact_follows_address(job)
         missing = self._missing_contact_fields(job)
         if not missing:
             return False
@@ -2234,6 +2280,12 @@ class Pipeline:
                 updates["zip"] = zip_code
             if found_city and not job.city:
                 updates["city"] = found_city
+            if contact_follows and any(
+                key in updates for key in ("street", "zip", "city")
+            ):
+                updates["contact_street"] = updates.get("street", job.street)
+                updates["contact_zip"] = updates.get("zip", job.zip)
+                updates["contact_city"] = updates.get("city", job.city)
         values = {
             "contact_email": job.contact_email,
             "contact_name": job.contact_name,
@@ -2356,6 +2408,8 @@ class Pipeline:
         zip_code: str,
         city: str,
         lookup: Any,
+        *,
+        osm_key: str = "osm_check",
     ) -> dict[str, Any] | None:
         """Adresse streng pruefen und die Belege fuer die Ampelfarbe liefern.
 
@@ -2465,7 +2519,7 @@ class Pipeline:
                 else "LINDAS"
             )
             sources.append(f"Handelsregister ({label}): Adresse bestätigt")
-        osm_check = raw.get("osm_check")
+        osm_check = raw.get(osm_key)
         if isinstance(osm_check, dict) and str(osm_check.get("key") or "") == key:
             osm_status = str(osm_check.get("status") or "")
             if osm_status == "found":
@@ -2553,19 +2607,51 @@ class Pipeline:
             return True
         return age < OSM_RECHECK_AFTER
 
-    def _address_check_usable(self, row: dict[str, Any]) -> bool:
-        """Hat die Zeile fuer die aktuelle Adresse schon einen Ampelbefund?"""
-        job = Job.from_row(row)
-        street = " ".join(str(job.street or "").split())
-        zip_code = clean_zip(job.zip)
-        city = clean_place(job.city)
-        if not (street and zip_code and city):
+    @staticmethod
+    def _job_address_variants(job: Job) -> list[dict[str, Any]]:
+        """Arbeitsadresse und - falls verschieden - Kontaktadresse."""
+        def make(
+            kind: str,
+            parts: tuple[str, str, str],
+            raw_key: str,
+            check_key: str,
+        ) -> dict[str, Any]:
+            return {
+                "kind": kind,
+                "label": "Arbeitsadresse" if kind == "work" else "Kontaktadresse",
+                "street": " ".join(str(parts[0] or "").split()),
+                "zip": clean_zip(parts[1]),
+                "city": clean_place(parts[2]),
+                "raw_key": raw_key,
+                "check_key": check_key,
+            }
+
+        work = make("work", job.work_address_parts(), "osm_check", "address_check")
+        contact = make(
+            "contact",
+            job.contact_address_parts(),
+            "contact_osm_check",
+            "contact_address_check",
+        )
+        variants = [work]
+        if not addresses.same_address(
+            (work["street"], work["zip"], work["city"]),
+            (contact["street"], contact["zip"], contact["city"]),
+        ):
+            variants.append(contact)
+        return variants
+
+    @staticmethod
+    def _variant_check_usable(job: Job, variant: dict[str, Any]) -> bool:
+        if not (variant["street"] and variant["zip"] and variant["city"]):
             return False
         raw = job.raw if isinstance(job.raw, dict) else {}
-        check = raw.get("address_check")
+        check = raw.get(variant["check_key"])
         if not isinstance(check, dict):
             return False
-        key = addresses.address_key(street, zip_code, city)
+        key = addresses.address_key(
+            variant["street"], variant["zip"], variant["city"]
+        )
         if str(check.get("key") or "") != key:
             return False
         return str(check.get("status") or "") in {
@@ -2574,12 +2660,26 @@ class Pipeline:
             addresses.ADDRESS_UNSURE,
         }
 
+    def _address_check_usable(self, row: dict[str, Any]) -> bool:
+        """Hat die Zeile fuer die Arbeitsadresse schon einen Ampelbefund?"""
+        job = Job.from_row(row)
+        return self._variant_check_usable(job, self._job_address_variants(job)[0])
+
+    def _all_address_checks_usable(self, row: dict[str, Any]) -> bool:
+        """Haben alle vorhandenen Adressen einen passenden Ampelbefund?"""
+        job = Job.from_row(row)
+        return all(
+            self._variant_check_usable(job, variant)
+            for variant in self._job_address_variants(job)
+        )
+
     def _next_osm_job_id(self) -> str:
         """Eine faellige Adresse fuer die OSM-Gegenprobe im Leerlauf waehlen.
 
         Faellig sind Adressen ohne OSM-Ergebnis, mit altem Ergebnis, nach
         einem Netzfehler oder ohne Ampelbefund. Die aelteste Pruefung kommt
-        zuerst. Ohne Hausnummer wird nicht gefragt.
+        zuerst. Ohne Hausnummer wird nicht gefragt. Sind Arbeits- und
+        Kontaktadresse verschieden, zaehlt jede fuer sich.
         """
         cache = self._load_osm_cache()
         best_id = ""
@@ -2588,46 +2688,54 @@ class Pipeline:
             if str(row.get("status") or "") in {"archiviert"}:
                 continue
             job = Job.from_row(row)
-            street = " ".join(str(job.street or "").split())
-            zip_code = clean_zip(job.zip)
-            city = clean_place(job.city)
-            if not (street and zip_code and city):
-                continue
-            if not addresses.looks_like_street(street):
-                continue
-            key = osm.query_key(job.company, street, zip_code, city)
             raw = job.raw if isinstance(job.raw, dict) else {}
-            existing_raw = raw.get("osm_check")
-            existing = (
-                existing_raw
-                if isinstance(existing_raw, dict)
-                and str(existing_raw.get("key") or "") == key
-                else None
-            )
-            cached = cache.get(key)
-            cached = cached if isinstance(cached, dict) else None
-            result = existing if existing is not None else cached
-            if result is not None:
-                status = str(result.get("status") or "")
-                age = self._osm_age(result.get("checked_at"))
-                if status == "unavailable":
-                    if age is None or age < OSM_RETRY_AFTER:
-                        continue
-                    rank = str(result.get("checked_at") or "")
-                elif self._osm_fresh(result):
-                    # Frisches Ergebnis: nur faellig, wenn es noch nicht an
-                    # der Stelle steht oder die Ampel noch keinen Befund hat.
-                    if existing is not None and self._address_check_usable(row):
-                        continue
-                    rank = str(result.get("checked_at") or "")
-                    if existing is None and not result.get("key"):
-                        rank = ""
+            job_rank: str | None = None
+            for variant in self._job_address_variants(job):
+                street = variant["street"]
+                zip_code = variant["zip"]
+                city = variant["city"]
+                if not (street and zip_code and city):
+                    continue
+                if not addresses.looks_like_street(street):
+                    continue
+                key = osm.query_key(job.company, street, zip_code, city)
+                existing_raw = raw.get(variant["raw_key"])
+                existing = (
+                    existing_raw
+                    if isinstance(existing_raw, dict)
+                    and str(existing_raw.get("key") or "") == key
+                    else None
+                )
+                cached = cache.get(key)
+                cached = cached if isinstance(cached, dict) else None
+                result = existing if existing is not None else cached
+                if result is not None:
+                    status = str(result.get("status") or "")
+                    age = self._osm_age(result.get("checked_at"))
+                    if status == "unavailable":
+                        if age is None or age < OSM_RETRY_AFTER:
+                            continue
+                        rank = str(result.get("checked_at") or "")
+                    elif self._osm_fresh(result):
+                        # Frisches Ergebnis: nur faellig, wenn es noch nicht an
+                        # der Stelle steht oder die Ampel noch keinen Befund hat.
+                        if existing is not None and self._variant_check_usable(
+                            job, variant
+                        ):
+                            continue
+                        rank = str(result.get("checked_at") or "")
+                        if existing is None and not result.get("key"):
+                            rank = ""
+                    else:
+                        rank = str(result.get("checked_at") or "")
                 else:
-                    rank = str(result.get("checked_at") or "")
-            else:
-                rank = ""
-            if best_rank is None or rank < best_rank:
-                best_rank = rank
+                    rank = ""
+                if job_rank is None or rank < job_rank:
+                    job_rank = rank
+            if job_rank is None:
+                continue
+            if best_rank is None or job_rank < best_rank:
+                best_rank = job_rank
                 best_id = str(job.id or "")
         return best_id
 
@@ -2635,7 +2743,7 @@ class Pipeline:
         """Im Leerlauf eine faellige Adresse per OSM pruefen und markieren.
 
         Gibt die Kennung der geprueften Stelle zurueck oder "", wenn nichts
-        faellig ist. Fehlt der Ampelbefund, wird die Adresse im selben Lauf
+        faellig ist. Fehlt ein Ampelbefund, wird die Adresse im selben Lauf
         nach den strengen Regeln geprueft, damit die Tabelle sie einfaerben
         kann. Fehlende OSM-Eintraege bleiben Hinweise, keine Fehler.
         """
@@ -2644,70 +2752,146 @@ class Pipeline:
             return ""
         self.osm_check(job_id)
         row = self.store.get_job(job_id)
-        if row is not None and not self._address_check_usable(row):
+        if row is not None and not self._all_address_checks_usable(row):
             try:
                 self._complete_address(Job.from_row(row))
             except Exception as exc:  # noqa: BLE001 - Hintergrundlauf bleibt still
                 log.info("Adresspruefung im Leerlauf nicht moeglich (%s): %s", job_id, exc)
         return job_id
 
+    def _osm_check_call(
+        self,
+        company: str,
+        street: str,
+        zip_code: str,
+        city: str,
+        *,
+        min_interval: float | None = None,
+    ) -> dict[str, Any]:
+        """OSM-Abfrage mit optionalem Mindestabstand.
+
+        Eigene OSM-Clients und Attrappen mit vier Parametern funktionieren
+        weiter; ein Client mit ``min_interval`` bekommt den Abstand mit.
+        """
+        client = self._osm_client
+        if client is None:
+            self._osm_client = osm.OSMClient()
+            client = self._osm_client
+        if min_interval is None:
+            return client.check(company, street, zip_code, city)
+        try:
+            return client.check(
+                company, street, zip_code, city, min_interval=min_interval
+            )
+        except TypeError:
+            try:
+                parameters = inspect.signature(client.check).parameters
+            except (TypeError, ValueError):
+                raise
+            accepts = "min_interval" in parameters or any(
+                parameter.kind is inspect.Parameter.VAR_KEYWORD
+                for parameter in parameters.values()
+            )
+            if accepts:
+                raise
+            return client.check(company, street, zip_code, city)
+
     def osm_check(self, job_id: str) -> str:
         """OSM-Gegenprobe fuer eine Stelle - auf Klick oder im Leerlauf.
 
         Die Antwort wird je Firma und Adresse in der Ablage zwischengespeichert.
-        Fehlende OSM-Eintraege sind ein Hinweis, kein Fehler. Ein Netzfehler
-        wird nicht gespeichert, damit es spaeter erneut versucht werden kann.
+        Unterscheiden sich Arbeits- und Kontaktadresse, werden beide getrennt
+        und mit fuenf Sekunden Abstand abgefragt. Fehlende OSM-Eintraege sind
+        ein Hinweis, kein Fehler. Ein Netzfehler wird nicht gespeichert, damit
+        es spaeter erneut versucht werden kann.
         """
         row = self.store.get_job(job_id)
         if row is None:
             return "Diese Stelle steht nicht mehr in der Ablage."
         job = Job.from_row(row)
-        street = " ".join(str(job.street or "").split())
-        zip_code = clean_zip(job.zip)
-        city = clean_place(job.city)
-        if not street or not zip_code or not city:
-            return "OSM-Gegenprobe nicht möglich: Adresse unvollständig."
-        key = osm.query_key(job.company, street, zip_code, city)
-        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
-        cached = raw.get("osm_check")
-        from_cache = False
-        if (
-            isinstance(cached, dict)
-            and str(cached.get("key") or "") == key
-            and self._osm_fresh(cached)
+        variants = self._job_address_variants(job)
+        if not any(
+            variant["street"] and variant["zip"] and variant["city"]
+            for variant in variants
         ):
-            result = dict(cached)
-            from_cache = True
-        else:
-            cache = self._load_osm_cache()
-            stored = cache.get(key)
-            if isinstance(stored, dict) and self._osm_fresh(stored):
-                result = dict(stored)
+            return "OSM-Gegenprobe nicht möglich: Adresse unvollständig."
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+        cache = self._load_osm_cache()
+        cache_changed = False
+        raw_changed = False
+        multi = len(variants) > 1
+        lines: list[str] = []
+        log_lines: list[str] = []
+        for variant in variants:
+            street = variant["street"]
+            zip_code = variant["zip"]
+            city = variant["city"]
+            if not (street and zip_code and city):
+                hint = osm.hint_text({"status": "incomplete"})
+                lines.append(
+                    f"{variant['label']}: {hint}" if multi else hint
+                )
+                continue
+            key = osm.query_key(job.company, street, zip_code, city)
+            from_cache = False
+            cached = raw.get(variant["raw_key"])
+            if (
+                isinstance(cached, dict)
+                and str(cached.get("key") or "") == key
+                and self._osm_fresh(cached)
+            ):
+                result = dict(cached)
                 from_cache = True
             else:
-                if self._osm_client is None:
-                    self._osm_client = osm.OSMClient()
-                try:
-                    result = self._osm_client.check(
-                        job.company, street, zip_code, city
-                    )
-                except osm.OSMError as exc:
-                    result = {"status": "unavailable", "detail": str(exc)}
-                result = dict(result)
-                result["key"] = key
-                result.setdefault("checked_at", now_iso())
-                if str(result.get("status") or "") != "unavailable":
-                    cache[key] = dict(result)
-                    self._save_osm_cache(cache)
-        result = dict(result)
-        result["key"] = key
-        result.setdefault("checked_at", now_iso())
-        raw["osm_check"] = result
-        self.store.update_job(job.id, raw=json.dumps(raw, ensure_ascii=False))
-        hint = osm.hint_text(result)
-        if str(result.get("status") or "") not in {"unavailable", "incomplete"}:
-            self.store.log("hinweis", f"OSM-Gegenprobe ({job.company}): {hint}")
-        return hint + (" (aus Cache)" if from_cache else "")
+                stored = cache.get(key)
+                if isinstance(stored, dict) and self._osm_fresh(stored):
+                    result = dict(stored)
+                    from_cache = True
+                else:
+                    try:
+                        result = self._osm_check_call(
+                            job.company,
+                            street,
+                            zip_code,
+                            city,
+                            min_interval=(
+                                osm.DIFFERENT_ADDRESS_INTERVAL if multi else None
+                            ),
+                        )
+                    except osm.OSMError as exc:
+                        result = {"status": "unavailable", "detail": str(exc)}
+                    result = dict(result)
+                    result["key"] = key
+                    result.setdefault("checked_at", now_iso())
+                    if str(result.get("status") or "") != "unavailable":
+                        cache[key] = dict(result)
+                        cache_changed = True
+            result = dict(result)
+            result["key"] = key
+            result.setdefault("checked_at", now_iso())
+            if raw.get(variant["raw_key"]) != result:
+                raw[variant["raw_key"]] = result
+                raw_changed = True
+            hint = osm.hint_text(result)
+            line = hint + (" (aus Cache)" if from_cache else "")
+            lines.append(
+                f"{variant['label']}: {line}" if multi else line
+            )
+            if str(result.get("status") or "") not in {"unavailable", "incomplete"}:
+                label = (
+                    f"OSM-Gegenprobe ({job.company}, {variant['label']}): {hint}"
+                    if multi
+                    else f"OSM-Gegenprobe ({job.company}): {hint}"
+                )
+                log_lines.append(label)
+        if cache_changed:
+            self._save_osm_cache(cache)
+        if raw_changed:
+            self.store.update_job(job.id, raw=json.dumps(raw, ensure_ascii=False))
+        for entry in log_lines:
+            self.store.log("hinweis", entry)
+        return "\n".join(lines)
+
     def _complete_address(self, job: Job) -> bool:
         """Strasse, PLZ, Ort und Arbeitsweg einer Stelle nachziehen.
 
@@ -2717,23 +2901,50 @@ class Pipeline:
         aber nur, solange noch keiner gespeichert ist. Erfunden wird nichts:
         was keine Quelle hergibt, bleibt leer.
         """
+        contact_follows = self._contact_follows_address(job)
         # Zuerst die Strasse aus der Klammer des Ortes setzen. Sonst sucht
         # das Telefonbuch eine Strasse, obwohl die Anzeige sie schon nennt.
         self._place_hints(job)
+        contact_hints: dict[str, Any] = {}
+        if not job.contact_street and job.contact_city:
+            hint = bracket_street(job.contact_city)
+            if hint:
+                contact_hints["contact_street"] = hint
+        contact_place = clean_place(job.contact_city)
+        if (
+            contact_place
+            and job.contact_city
+            and contact_place != str(job.contact_city).strip()
+        ):
+            contact_hints["contact_city"] = contact_place
+        if contact_hints:
+            self.store.update_job(job.id, **contact_hints)
+            for key, value in contact_hints.items():
+                setattr(job, key, value)
         if job.city and not looks_like_place(job.city):
             # «2026 PD Dr.» ist kein Ort. Mit ihm ist die ganze Adresse
             # unbrauchbar: Strasse, PLZ, Ort, Kanton und Weg fallen weg.
             # Die nächste Prüfung sucht alles neu.
-            self.store.update_job(
-                job.id,
-                street="",
-                zip="",
-                city="",
-                canton="",
-                distance_km=None,
-            )
+            clear: dict[str, Any] = {
+                "street": "",
+                "zip": "",
+                "city": "",
+                "canton": "",
+                "distance_km": None,
+            }
+            if contact_follows:
+                clear.update(
+                    {
+                        "contact_street": "",
+                        "contact_zip": "",
+                        "contact_city": "",
+                    }
+                )
+            self.store.update_job(job.id, **clear)
             job.street = job.zip = job.city = job.canton = ""
             job.distance_km = None
+            if contact_follows:
+                job.contact_street = job.contact_zip = job.contact_city = ""
         lookup = self._address_lookup()
         try:
             done = lookup.complete(
@@ -2745,7 +2956,14 @@ class Pipeline:
         except (geocode.GeocodeError, phonebook.PhonebookError) as exc:
             log.info("Adressabgleich nicht moeglich (%s): %s", job.id, exc)
             return False
-        labels = {"street": "Strasse", "zip": "PLZ", "city": "Ort"}
+        labels = {
+            "street": "Strasse",
+            "zip": "PLZ",
+            "city": "Ort",
+            "contact_street": "Strasse Kontakt",
+            "contact_zip": "PLZ Kontakt",
+            "contact_city": "Ort Kontakt",
+        }
         updates: dict[str, Any] = {}
         for key, value in (
             ("street", done.street),
@@ -2773,16 +2991,84 @@ class Pipeline:
             updates["zip"] = ""
             updates["street"] = ""
             updates["distance_km"] = None
+
+        def final_value(key: str, attr: str) -> str:
+            if key in updates:
+                return str(updates[key] or "")
+            return str(getattr(job, attr) or "")
+
+        work_final = (
+            final_value("street", "street"),
+            final_value("zip", "zip"),
+            final_value("city", "city"),
+        )
+
+        # Kontaktadresse getrennt nachziehen. Ist nur eine Adresse bekannt,
+        # bleibt sie mit der Arbeitsadresse gleich; das wird auch in der
+        # Ablage nachgetragen.
+        if contact_follows:
+            for attr, value in zip(
+                ("contact_street", "contact_zip", "contact_city"), work_final
+            ):
+                if value != str(getattr(job, attr) or ""):
+                    updates[attr] = value
+            contact_final = work_final
+        else:
+            try:
+                contact_done = lookup.complete(
+                    company=job.company,
+                    street=job.contact_street,
+                    zip_code=job.contact_zip,
+                    city=job.contact_city,
+                )
+            except (geocode.GeocodeError, phonebook.PhonebookError):
+                contact_done = None
+            if contact_done is not None:
+                for attr, value in (
+                    ("contact_street", contact_done.street),
+                    ("contact_zip", contact_done.zip),
+                    ("contact_city", contact_done.city),
+                ):
+                    if value and value != getattr(job, attr):
+                        updates[attr] = value
+                if (
+                    job.contact_street
+                    and not contact_done.street
+                    and not addresses.looks_like_street(job.contact_street)
+                ):
+                    updates["contact_street"] = ""
+                if not contact_done.zip and job.contact_zip and contact_done.city:
+                    updates["contact_zip"] = ""
+                if (
+                    not contact_done.street
+                    and job.contact_street
+                    and contact_done.zip != job.contact_zip
+                ):
+                    updates["contact_street"] = ""
+                if (
+                    not contact_done.city
+                    and job.contact_city
+                    and re.search(r"[/|]", job.contact_city)
+                ):
+                    updates["contact_city"] = ""
+                    updates["contact_zip"] = ""
+                    updates["contact_street"] = ""
+            contact_final = (
+                final_value("contact_street", "contact_street"),
+                final_value("contact_zip", "contact_zip"),
+                final_value("contact_city", "contact_city"),
+            )
+
         # Kanton aus der PLZ: «9000» ergibt «SG», auch wenn das Inserat keinen
         # Kanton nannte. Das gilt bei jeder Ergänzung, auch wenn nur die
         # Strasse nachgetragen wird und die PLZ schon stimmt. Es ist kein
         # Adress-Fortschritt und zählt nicht als Ergänzung, sonst belegt es
         # den knappen Platz je Lauf.
-        code = canton_code(job.canton, done.zip)
+        code = canton_code(job.canton, work_final[1])
         if code and code != str(job.canton or "").strip().upper():
             self.store.update_job(job.id, canton=code)
         centre = False
-        # Der Arbeitsweg folgt der Adresse. Hat sie sich gerade geaendert,
+        # Der Arbeitsweg folgt der Arbeitsadresse. Hat sie sich gerade geaendert,
         # wird er neu gerechnet - sonst bliebe der alte Wert aus einer
         # falschen Ortschaft stehen.
         address_changed = any(
@@ -2820,21 +3106,40 @@ class Pipeline:
                 if distance is not None:
                     updates["distance_km"] = distance
         address_updated = bool(updates)
-        # Ampel der Adresse: nur mit Belegen aus Geoportal und Firmenquelle
-        # gruen, bei unbekannter Hausadresse rot, sonst orange. Der Befund
-        # wird auch ohne Aenderung gespeichert, damit die Tabelle ihn zeigt.
-        record = self._verify_address(
+        # Ampeln der Adressen: Arbeitsstelle und Kontaktadresse werden getrennt
+        # geprueft. Sind sie gleich, gilt derselbe Befund fuer beide.
+        work_record = self._verify_address(
             job,
-            str(updates.get("street", job.street) or ""),
-            str(updates.get("zip", job.zip) or ""),
-            str(updates.get("city", job.city) or ""),
+            work_final[0],
+            work_final[1],
+            work_final[2],
             lookup,
+            osm_key="osm_check",
         )
-        if record is not None:
-            raw = dict(job.raw) if isinstance(job.raw, dict) else {}
-            if raw.get("address_check") != record:
-                raw["address_check"] = record
-                updates["raw"] = json.dumps(raw, ensure_ascii=False)
+        if addresses.same_address(work_final, contact_final):
+            contact_record = dict(work_record) if work_record is not None else None
+        else:
+            contact_record = self._verify_address(
+                job,
+                contact_final[0],
+                contact_final[1],
+                contact_final[2],
+                lookup,
+                osm_key="contact_osm_check",
+            )
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+        raw_changed = False
+        if work_record is not None and raw.get("address_check") != work_record:
+            raw["address_check"] = work_record
+            raw_changed = True
+        if (
+            contact_record is not None
+            and raw.get("contact_address_check") != contact_record
+        ):
+            raw["contact_address_check"] = contact_record
+            raw_changed = True
+        if raw_changed:
+            updates["raw"] = json.dumps(raw, ensure_ascii=False)
         if not updates:
             return False
         self.store.update_job(job.id, **updates)
@@ -3752,15 +4057,16 @@ class Pipeline:
         if not self.settings.flag("documents.cover_letter", True):
             return attachments
         text = self._cover_letter(job, digest, letter)
+        street, zip_code, city = job.contact_address_parts()
         try:
             path = write_cover_letter(
                 self.settings.profile(),
                 job.title,
                 job.company,
                 text,
-                city=job.city,
-                street=job.street,
-                zip_code=job.zip,
+                city=city,
+                street=street,
+                zip_code=zip_code,
                 day=day,
                 template=self.settings.text("documents.letter_template"),
             )
@@ -4284,6 +4590,9 @@ class Pipeline:
             "city": fresh.city,
             "zip": fresh.zip,
             "street": fresh.street,
+            "contact_street": fresh.contact_street,
+            "contact_zip": fresh.contact_zip,
+            "contact_city": fresh.contact_city,
             "canton": fresh.canton,
             "workload": fresh.workload,
             "url": fresh.url,
@@ -4438,8 +4747,18 @@ class Pipeline:
             contact_name=job.contact_name,
         )
         # Adresse für den Empfängerblock nachschauen, damit Vorschau und PDF
-        # dasselbe zeigen.
+        # dasselbe zeigen. Ist die Kontaktadresse gleich der Arbeitsadresse,
+        # folgt sie der Ergänzung.
         if not (job.street and job.zip and job.city):
+            contact_before = (
+                job.contact_street,
+                job.contact_zip,
+                job.contact_city,
+            )
+            contact_follows = (
+                not any(contact_before)
+                or contact_before == (job.street, job.zip, job.city)
+            )
             street, zip_code, found_city = self._lookup_address(job)
             if (
                 street or zip_code or found_city
@@ -4454,8 +4773,21 @@ class Pipeline:
                     zip=zip_code or job.zip,
                     city=found_city or job.city,
                 )
+                if contact_follows:
+                    job = replace(
+                        job,
+                        contact_street=job.street,
+                        contact_zip=job.zip,
+                        contact_city=job.city,
+                    )
                 self.store.update_job(
-                    job.id, street=job.street, zip=job.zip, city=job.city
+                    job.id,
+                    street=job.street,
+                    zip=job.zip,
+                    city=job.city,
+                    contact_street=job.contact_street,
+                    contact_zip=job.contact_zip,
+                    contact_city=job.contact_city,
                 )
         templates = self.templates()
         keywords = self._ai.keywords(
@@ -4530,7 +4862,10 @@ class Pipeline:
         missing = missing_address_placeholders(
             self.settings.text("documents.letter_template")
         )
-        if missing and (job.street or job.zip):
+        letter_street, letter_zip, _ = addresses.address_parts(
+            job.to_row(), contact=True
+        )
+        if missing and (letter_street or letter_zip):
             warnings.append(
                 "Die gewählte Anschreiben-Vorlage enthält keinen Platzhalter "
                 f"für {' und '.join(missing)} der Firma. Im PDF fehlen diese "

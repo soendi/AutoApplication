@@ -32,6 +32,8 @@ HEADERS = {
     ),
 }
 MIN_INTERVAL = 1.0
+# Zwei verschiedene Adressen derselben Stelle nicht im selben Takt abfragen.
+DIFFERENT_ADDRESS_INTERVAL = 5.0
 TIMEOUT = 10.0
 _LEGAL_FORMS = {
     "ag",
@@ -261,11 +263,15 @@ class OSMClient:
         # Auch zwei gleichzeitige Klicks halten den Abstand ein.
         self._lock = threading.Lock()
 
-    def _request(self, url: str) -> bytes:
+    def _request(self, url: str, min_interval: float | None = None) -> bytes:
+        interval = max(
+            self.min_interval,
+            float(min_interval) if min_interval is not None else 0.0,
+        )
         with self._lock:
             now = self._monotonic()
             if self._last_request is not None:
-                wait = self.min_interval - (now - self._last_request)
+                wait = interval - (now - self._last_request)
                 if wait > 0:
                     self._sleep(wait)
             try:
@@ -275,7 +281,12 @@ class OSMClient:
                 self._last_request = self._monotonic()
 
     def check(
-        self, company: str, street: str, zip_code: str, city: str
+        self,
+        company: str,
+        street: str,
+        zip_code: str,
+        city: str,
+        min_interval: float | None = None,
     ) -> dict[str, Any]:
         """Eine Adresse samt Firma in OSM suchen; ohne Netz bei Luecken."""
         street = " ".join(str(street or "").split())
@@ -295,7 +306,7 @@ class OSMClient:
         )
         url = f"{NOMINATIM_URL}?{params}"
         try:
-            raw = self._request(url)
+            raw = self._request(url, min_interval=min_interval)
         except urllib.error.HTTPError as exc:
             raise OSMError(f"OSM antwortet mit Fehler {exc.code}.") from exc
         except (urllib.error.URLError, OSError, ValueError) as exc:
@@ -312,6 +323,7 @@ class OSMClient:
 
 
 __all__ = [
+    "DIFFERENT_ADDRESS_INTERVAL",
     "HEADERS",
     "MIN_INTERVAL",
     "NOMINATIM_URL",

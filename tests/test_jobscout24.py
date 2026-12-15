@@ -243,6 +243,38 @@ def test_detail_has_the_full_ad() -> None:
     assert "Staplerausweis" in job.keywords
 
 
+def test_detail_without_company_address_sets_contact_equal_to_work() -> None:
+    job = parse_detail(DETAIL, FIRST)
+    assert job is not None
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        job.street,
+        job.zip,
+        job.city,
+    )
+
+
+def test_detail_keeps_a_different_hiring_organization_address_as_contact() -> None:
+    html = DETAIL.replace(
+        '"hiringOrganization": {"@type": "Organization", "name": "Muster AG"}',
+        '"hiringOrganization": {"@type": "Organization", "name": "Muster AG", '
+        '"address": {"@type": "PostalAddress", '
+        '"streetAddress": "Personalweg 5", "postalCode": "9000", '
+        '"addressLocality": "St. Gallen"}}',
+    )
+    job = parse_detail(html, FIRST)
+    assert job is not None
+    assert (job.street, job.zip, job.city) == (
+        "Bahnhofstrasse 1",
+        "9500",
+        "Wil",
+    )
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9000",
+        "St. Gallen",
+    )
+
+
 def test_detail_sets_the_commute() -> None:
     job = detail_job(DETAIL, FIRST, home=(47.5, 9.0))
     assert job is not None

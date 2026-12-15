@@ -25,7 +25,13 @@ from dataclasses import dataclass
 from typing import Any, Callable
 
 from . import geocode, osm, phonebook
-from .ostjob import bracket_canton, bracket_street, clean_place, clean_zip
+from .ostjob import (
+    bracket_canton,
+    bracket_street,
+    clean_place,
+    clean_zip,
+    looks_like_street,
+)
 from .salary import canton_for_zip
 
 
@@ -64,18 +70,49 @@ def address_key(street: str, zip_code: str, city: str) -> str:
     )
 
 
-def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
-    """Farbstufe und Begruendung einer gespeicherten Adresse.
+def address_parts(
+    job: dict[str, Any], *, contact: bool = False
+) -> tuple[str, str, str]:
+    """Strasse, PLZ (roh) und Ort einer gespeicherten Adresse.
 
-    Gruen nur mit gespeicherter, passender Pruefung (amtliche Hausadresse
-    plus Firma an dieser Adresse). Rot nur bei offensichtlich falscher
-    Adresse. Sonst orange. Ein fehlender OSM-Eintrag bleibt ein Hinweis.
+    Ist keine eigene Kontaktadresse gespeichert, gilt die Arbeitsadresse.
     """
-    raw_street = " ".join(str(job.get("street") or "").split())
+    street = " ".join(str(job.get("street") or "").split())
     raw_zip = str(job.get("zip") or "").strip()
-    zip_code = clean_zip(raw_zip)
-    street = raw_street
     city = clean_place(job.get("city") or "")
+    if contact:
+        contact_street = " ".join(
+            str(job.get("contact_street") or "").split()
+        )
+        contact_zip = str(job.get("contact_zip") or "").strip()
+        contact_city = clean_place(job.get("contact_city") or "")
+        if contact_street or contact_zip or contact_city:
+            return contact_street, contact_zip, contact_city
+    return street, raw_zip, city
+
+
+def same_address(
+    one: tuple[str, str, str], two: tuple[str, str, str]
+) -> bool:
+    """Sind Strasse, PLZ und Ort dieselbe Adresse?"""
+    street_a = " ".join(str(one[0] or "").split()).casefold()
+    street_b = " ".join(str(two[0] or "").split()).casefold()
+    if street_a != street_b:
+        return False
+    if clean_zip(one[1]) != clean_zip(two[1]):
+        return False
+    city_a = clean_place(one[2])
+    city_b = clean_place(two[2])
+    if city_a == city_b:
+        return True
+    return bool(city_a and city_b and same_place(city_a, city_b))
+
+
+def _address_verdict(
+    job: dict[str, Any], *, contact: bool = False
+) -> tuple[str, str]:
+    street, raw_zip, city = address_parts(job, contact=contact)
+    zip_code = clean_zip(raw_zip)
     raw = job.get("raw")
     if isinstance(raw, str):
         try:
@@ -85,12 +122,26 @@ def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
     if not isinstance(raw, dict):
         raw = {}
     key = address_key(street, zip_code, city)
-    check = raw.get("address_check")
+    check_key = "contact_address_check" if contact else "address_check"
+    osm_key = "contact_osm_check" if contact else "osm_check"
+    check = raw.get(check_key)
     if not isinstance(check, dict):
         check = None
-    osm_check = raw.get("osm_check")
+    osm_check = raw.get(osm_key)
     if not isinstance(osm_check, dict):
         osm_check = None
+    if contact:
+        work = address_parts(job, contact=False)
+        work_key = address_key(work[0], clean_zip(work[1]), work[2])
+        if work_key == key:
+            if check is None or str(check.get("key") or "") != key:
+                fallback = raw.get("address_check")
+                if isinstance(fallback, dict):
+                    check = fallback
+            if osm_check is None or str(osm_check.get("key") or "") != key:
+                fallback_osm = raw.get("osm_check")
+                if isinstance(fallback_osm, dict):
+                    osm_check = fallback_osm
     status = ""
     lines: list[str] = []
     if check is not None and str(check.get("key") or "") == key:
@@ -128,7 +179,12 @@ def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
     if not status:
         if not street and not zip_code and not city:
             status = ADDRESS_UNSURE
-            lines = [ADDRESS_STATUS_LABELS[status], "Keine Adresse gespeichert."]
+            label = (
+                "Keine Kontaktadresse gespeichert."
+                if contact
+                else "Keine Adresse gespeichert."
+            )
+            lines = [ADDRESS_STATUS_LABELS[status], label]
         elif raw_zip and not re.fullmatch(r"\d{4}", raw_zip):
             status = ADDRESS_WRONG
             lines = [ADDRESS_STATUS_LABELS[status], "PLZ hat nicht vier Ziffern."]
@@ -161,6 +217,16 @@ def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
     return status, "\n".join(line for line in lines if line)
 
 
+def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
+    """Farbstufe und Begruendung der Arbeitsadresse."""
+    return _address_verdict(job, contact=False)
+
+
+def contact_address_verdict(job: dict[str, Any]) -> tuple[str, str]:
+    """Farbstufe und Begruendung der Kontaktadresse fuer das Anschreiben."""
+    return _address_verdict(job, contact=True)
+
+
 def _label_confirms(
     label: str, street: str, zip_code: str, city: str
 ) -> bool:
@@ -176,19 +242,6 @@ def _label_confirms(
         geocode.places_match(city, found_place)
         or geocode._fold_text(city) in geocode._fold_text(found_place)
     )
-
-
-def looks_like_street(value: str | None) -> bool:
-    """Sieht die Angabe wie eine Strasse mit Hausnummer aus?
-
-    «Breitestrasse 4» und «Spühlstrasse 4» sind Strassen; «Pizolcenter
-    Restaurant» ist ein Ortsteil und keine Strasse. Solche Angaben werden
-    verworfen und ueber das Telefonbuch gesucht.
-    """
-    text = " ".join(str(value or "").split())
-    if len(text) < 3:
-        return False
-    return bool(re.search(r"[A-Za-zÄÖÜäöüß]", text) and re.search(r"\d", text))
 
 
 def parse_place(value: str | None) -> tuple[str, str, str]:

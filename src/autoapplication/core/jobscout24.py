@@ -41,6 +41,7 @@ from .ostjob import (
     distance_limit_km,
     home_coordinates,
     job_matches,
+    reconcile_addresses,
 )
 from .text import (
     canton_name,
@@ -220,6 +221,9 @@ def _card_job(block: str, reference: date) -> Job | None:
         company=company,
         city=city,
         street=street,
+        contact_street=street,
+        contact_zip="",
+        contact_city=city,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
@@ -302,6 +306,28 @@ def parse_detail(
     raw_city = _locality_without_street(raw_city, street)
     street = _real_street(street)
     city, canton = split_city(raw_city)
+    work_parts = (street, clean_zip(address.get("postalCode")), city)
+
+    org_address = organization.get("address")
+    org_address = org_address if isinstance(org_address, dict) else {}
+    org_locality_raw = str(org_address.get("addressLocality") or "")
+    org_street = str(org_address.get("streetAddress") or "").strip()
+    if not org_street:
+        org_street = bracket_street(org_locality_raw)
+    org_street = _real_street(org_street)
+    org_locality = _locality_without_street(org_locality_raw, org_street)
+    org_city, _ = split_city(org_locality)
+    org_parts = (
+        org_street,
+        clean_zip(org_address.get("postalCode")),
+        org_city,
+    )
+    if any(org_parts):
+        work_parts, contact_parts = reconcile_addresses(work_parts, org_parts)
+    else:
+        contact_parts = work_parts
+    street, work_zip, city = work_parts
+    contact_street, contact_zip, contact_city = contact_parts
     region = str(address.get("addressRegion") or "").strip()
     if region:
         canton = canton_name(region)
@@ -330,8 +356,11 @@ def parse_detail(
         title=title,
         company=_clean(str(organization.get("name") or "")),
         city=city,
-        zip=clean_zip(address.get("postalCode")),
+        zip=work_zip,
         street=street,
+        contact_street=contact_street,
+        contact_zip=contact_zip,
+        contact_city=contact_city,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
@@ -527,6 +556,9 @@ def parse_detail_text(
         city=city,
         zip=zip_code,
         street=street,
+        contact_street=street,
+        contact_zip=zip_code,
+        contact_city=city,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
@@ -868,6 +900,9 @@ def search_jobs(
     def ready(job: Job) -> Job:
         """PLZ und Ort glätten und die Entfernung ergänzen."""
         if lookup is not None:
+            old_work = (job.street, job.zip, job.city)
+            old_contact = (job.contact_street, job.contact_zip, job.contact_city)
+            contact_follows = not any(old_contact) or old_contact == old_work
             zip_code, city = lookup.align(
                 job.zip,
                 job.city,
@@ -876,6 +911,13 @@ def search_jobs(
             )
             if (zip_code, city) != (job.zip, job.city):
                 job = replace(job, zip=zip_code, city=city)
+                if contact_follows:
+                    job = replace(
+                        job,
+                        contact_street=job.street,
+                        contact_zip=zip_code,
+                        contact_city=city,
+                    )
         distance = distance_of(job)
         if distance is not None and distance != job.distance_km:
             job = replace(job, distance_km=distance)
@@ -931,7 +973,18 @@ def search_jobs(
                     # wird er zur PLZ gesucht und nicht von der Karte
                     # danebengesetzt.
                     if not fresh.city and not fresh.zip:
+                        old_contact = (
+                            job.contact_street,
+                            job.contact_zip,
+                            job.contact_city,
+                        )
+                        contact_follows = (
+                            not any(old_contact)
+                            or old_contact == (job.street, job.zip, job.city)
+                        )
                         job = replace(job, city=card.city)
+                        if contact_follows:
+                            job = replace(job, contact_city=card.city)
         else:
             # Ohne Detailseite bleibt nur der Auszug der Karte - die Stelle
             # geht nicht verloren und laesst sich spaeter neu abrufen.

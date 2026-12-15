@@ -1,4 +1,4 @@
-# AutoApplication 1.2.57
+# AutoApplication 1.2.58
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -124,8 +124,11 @@ als ihre Beschriftung.
 ## Stellenliste
 
 Der Tab **Stellen** zeigt je Anzeige: ein **F** für ein Bewerbungsformular,
-Datum, Titel, Ansprechperson, E-Mail, Firma, Ort, Adresse und PLZ sowie
-Pensum, Weg, Interessen, Fähigkeiten, Treffer, Reife und Briefvorlage. Die Spalten
+**G** für eine Gehaltsfrage, Datum, Titel, Pensum, Firma, Adresse, PLZ, Ort,
+Kanton, Weg, Lohn, Ansprechperson, E-Mail, Adresse Kontakt, PLZ Kontakt,
+Ort Kontakt, Interessen, Fähigkeiten, Treffer, Reife, Register, Briefvorlage
+und Quelle. Die Spalten der Arbeitsstelle sind fein hellgelb hinterlegt, die
+Kontaktspalten fein hellblau. Die Spalten
 **Interessen** und **Fähigkeiten** zeigen, wie viele Stichworte aus der
 jeweiligen Profil-Liste in der Anzeige vorkommen; der Mauszeiger über der
 Zahl nennt die passenden Wörter. Die Spalte **Treffer** zeigt eine einzige Quote in Prozent.
@@ -431,7 +434,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.57-Setup.exe` von der
+`AutoApplication-1.2.58-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

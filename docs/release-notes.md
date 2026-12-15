@@ -1,3 +1,21 @@
+## AutoApplication 1.2.58
+
+### Neu
+
+- **Arbeitsadresse und Kontaktadresse getrennt.** Die Stellenliste zeigt nach
+  der E-Mail drei neue Spalten: **Adresse Kontakt**, **PLZ Kontakt** und
+  **Ort Kontakt**. Die bisherigen Spalten **Adresse**, **PLZ** und **Ort**
+  bleiben die Adresse der Arbeitsstelle.
+- **Anschreiben an die Kontaktadresse.** Weicht die Kontaktadresse von der
+  Arbeitsadresse ab, nutzen Anschreiben, PDF und Vorschau die Kontaktadresse.
+  Nennt die Anzeige nur eine Adresse, werden beide Adressen gleich gesetzt.
+- **Getrennte Adressprüfung.** Arbeits- und Kontaktadresse haben je eine
+  eigene Ampel und werden getrennt geprüft. Die OSM-Gegenprobe fragt beide
+  Adressen ab; bei unterschiedlichen Adressen liegen fünf Sekunden zwischen
+  den Abfragen.
+- **Feine Farbflächen in der Stellenliste.** Die Spalten der Arbeitsstelle
+  sind fein hellgelb hinterlegt, die Kontaktspalten fein hellblau.
+
 ## AutoApplication 1.2.57
 
 ### Neu

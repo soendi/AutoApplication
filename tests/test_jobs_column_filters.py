@@ -238,6 +238,9 @@ def test_every_requested_column_has_a_filter_symbol(app, tmp_path) -> None:
         "Weg",
         "Ansprechperson",
         "E-Mail",
+        "Adresse Kontakt",
+        "PLZ Kontakt",
+        "Ort Kontakt",
         "Interessen",
         "Fähigkeiten",
         "Treffer",
@@ -703,6 +706,119 @@ def test_salary_column_filters_with_and_without(app, tmp_path) -> None:
 
     page.apply_column_filter("G", None)
     assert page.table.rowCount() == 2
+
+
+def test_contact_columns_follow_email_and_use_contact_address(app, tmp_path) -> None:
+    assert COLUMNS.index("Adresse Kontakt") == COLUMNS.index("E-Mail") + 1
+    assert COLUMNS.index("PLZ Kontakt") == COLUMNS.index("Adresse Kontakt") + 1
+    assert COLUMNS.index("Ort Kontakt") == COLUMNS.index("PLZ Kontakt") + 1
+    jobs = [
+        _job(
+            "anders",
+            street="Schwalbenweg 2",
+            zip="9436",
+            city="Balgach",
+            contact_street="Bahnhofstrasse 1",
+            contact_zip="9000",
+            contact_city="St. Gallen",
+        ),
+        _job(
+            "gleich",
+            street="Schwalbenweg 2",
+            zip="9436",
+            city="Balgach",
+        ),
+    ]
+    page = _page(tmp_path, jobs)
+    row = next(i for i, item in enumerate(page._rows) if item["id"] == "anders")
+    assert page.table.item(row, COLUMNS.index("Adresse Kontakt")).text() == "Bahnhofstrasse 1"
+    assert page.table.item(row, COLUMNS.index("PLZ Kontakt")).text() == "9000"
+    assert page.table.item(row, COLUMNS.index("Ort Kontakt")).text() == "St. Gallen"
+    # Ohne eigene Kontaktadresse gilt die Arbeitsadresse.
+    row = next(i for i, item in enumerate(page._rows) if item["id"] == "gleich")
+    assert page.table.item(row, COLUMNS.index("Adresse Kontakt")).text() == "Schwalbenweg 2"
+    assert page.table.item(row, COLUMNS.index("PLZ Kontakt")).text() == "9436"
+    assert page.table.item(row, COLUMNS.index("Ort Kontakt")).text() == "Balgach"
+
+    page.apply_column_filter("Ort Kontakt", {"mode": "with"})
+    assert _ids(page) == {"anders", "gleich"}
+    page.apply_column_filter("Ort Kontakt", {"mode": "without"})
+    assert _ids(page) == set()
+    page.apply_column_filter("Ort Kontakt", None)
+
+
+def test_contact_address_columns_use_own_verdict_color(app, tmp_path) -> None:
+    from autoapplication.core.addresses import address_key
+
+    work_key = address_key("Schwalbenweg 2", "9436", "Balgach")
+    contact_key = address_key("Bahnhofstrasse 1", "9000", "St. Gallen")
+    job = _job(
+        "kontakt",
+        street="Schwalbenweg 2",
+        zip="9436",
+        city="Balgach",
+        contact_street="Bahnhofstrasse 1",
+        contact_zip="9000",
+        contact_city="St. Gallen",
+        raw=json.dumps(
+            {
+                "address_check": {
+                    "key": work_key,
+                    "status": "verified",
+                    "reason": "Arbeit grün",
+                },
+                "contact_address_check": {
+                    "key": contact_key,
+                    "status": "wrong",
+                    "reason": "Kontakt rot",
+                },
+            }
+        ),
+    )
+    page = _page(tmp_path, [job])
+    assert page.table.item(0, COLUMNS.index("Adresse")).foreground().color().name() == "#1e8449"
+    cell = page.table.item(0, COLUMNS.index("Adresse Kontakt"))
+    assert cell is not None
+    assert cell.foreground().color().name() == "#c0392b"
+    assert "Kontakt rot" in cell.toolTip()
+    assert (
+        page.table.item(0, COLUMNS.index("Ort Kontakt")).foreground().color().name()
+        == "#c0392b"
+    )
+
+
+def test_address_columns_have_soft_backgrounds(app, tmp_path) -> None:
+    from autoapplication.ui.jobs import (
+        CONTACT_ADDRESS_BACKGROUND,
+        WORK_ADDRESS_BACKGROUND,
+    )
+
+    page = _page(
+        tmp_path,
+        [
+            _job(
+                "a",
+                street="Schwalbenweg 2",
+                zip="9436",
+                city="Balgach",
+                contact_street="Bahnhofstrasse 1",
+                contact_zip="9000",
+                contact_city="St. Gallen",
+            )
+        ],
+    )
+    for header in ("Adresse", "PLZ", "Ort"):
+        cell = page.table.item(0, COLUMNS.index(header))
+        assert cell is not None
+        assert cell.background().color().name() == WORK_ADDRESS_BACKGROUND
+    for header in ("Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"):
+        cell = page.table.item(0, COLUMNS.index(header))
+        assert cell is not None
+        assert cell.background().color().name() == CONTACT_ADDRESS_BACKGROUND
+    # Andere Spalten behalten den normalen Hintergrund.
+    cell = page.table.item(0, COLUMNS.index("Titel"))
+    assert cell is not None
+    assert cell.background().style() == Qt.BrushStyle.NoBrush
 
 
 def test_zip_place_and_canton_have_their_own_columns(app, tmp_path) -> None:

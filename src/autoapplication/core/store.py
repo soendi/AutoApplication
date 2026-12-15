@@ -41,6 +41,9 @@ JOB_FIELDS = {
     "template_id",
     "contact_email",
     "contact_name",
+    "contact_street",
+    "contact_zip",
+    "contact_city",
     "contact_tried_at",
     "contact_tried_for",
     "has_form",
@@ -118,6 +121,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     template_id TEXT NOT NULL DEFAULT '',
     contact_email TEXT NOT NULL DEFAULT '',
     contact_name TEXT NOT NULL DEFAULT '',
+    contact_street TEXT NOT NULL DEFAULT '',
+    contact_zip TEXT NOT NULL DEFAULT '',
+    contact_city TEXT NOT NULL DEFAULT '',
     contact_tried_at TEXT NOT NULL DEFAULT '',
     contact_tried_for TEXT NOT NULL DEFAULT '',
     has_form INTEGER NOT NULL DEFAULT 0,
@@ -257,6 +263,25 @@ class Store:
             db.execute(
                 "ALTER TABLE jobs ADD COLUMN contact_name TEXT NOT NULL DEFAULT ''"
             )
+        if "contact_street" not in columns:
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN contact_street TEXT NOT NULL DEFAULT ''"
+            )
+        if "contact_zip" not in columns:
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN contact_zip TEXT NOT NULL DEFAULT ''"
+            )
+        if "contact_city" not in columns:
+            db.execute(
+                "ALTER TABLE jobs ADD COLUMN contact_city TEXT NOT NULL DEFAULT ''"
+            )
+        # Nur eine Adresse bekannt: Kontaktadresse ist dieselbe Adresse.
+        db.execute(
+            "UPDATE jobs SET contact_street = street, contact_zip = zip, "
+            "contact_city = city WHERE contact_street = '' "
+            "AND contact_zip = '' AND contact_city = '' "
+            "AND (street <> '' OR zip <> '' OR city <> '')"
+        )
         if "street" not in columns:
             db.execute("ALTER TABLE jobs ADD COLUMN street TEXT NOT NULL DEFAULT ''")
         if "contact_tried_at" not in columns:
@@ -376,6 +401,15 @@ class Store:
         row = job.to_row()
         # «mailto: name@firma.ch» und Leerzeichen gehoeren nicht in die Ablage.
         row["contact_email"] = clean_email(row.get("contact_email"))
+        # Nur eine Adresse bekannt: Arbeits- und Kontaktadresse sind gleich.
+        if not (
+            str(row.get("contact_street") or "").strip()
+            or str(row.get("contact_zip") or "").strip()
+            or str(row.get("contact_city") or "").strip()
+        ):
+            row["contact_street"] = row.get("street") or ""
+            row["contact_zip"] = row.get("zip") or ""
+            row["contact_city"] = row.get("city") or ""
         # Der Kanton steht immer als Kuerzel zur PLZ: «9000» ergibt «SG».
         row["canton"] = canton_code(row.get("canton"), row.get("zip"))
         stamp = now or ""
@@ -414,7 +448,9 @@ class Store:
                     "contact_name = CASE WHEN contact_name = '' THEN ? "
                     "ELSE contact_name END, "
                     "contact_email = CASE WHEN contact_email = '' THEN ? "
-                    "ELSE contact_email END WHERE id = ?",
+                    "ELSE contact_email END, "
+                    "contact_street = ?, contact_zip = ?, "
+                    "contact_city = ? WHERE id = ?",
                     (
                         stamp,
                         row["published"],
@@ -435,6 +471,9 @@ class Store:
                         row["city"],
                         row.get("contact_name") or "",
                         row.get("contact_email") or "",
+                        row.get("contact_street") or "",
+                        row.get("contact_zip") or "",
+                        row.get("contact_city") or "",
                         row["id"],
                     ),
                 )
@@ -445,8 +484,9 @@ class Store:
                     id, source, source_id, title, company, city, zip, street,
                     canton, workload, url, published, description, keywords,
                     distance_km, first_seen, last_seen, contact_email,
-                    contact_name, raw
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    contact_name, contact_street, contact_zip, contact_city,
+                    raw
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     row["id"],
@@ -469,6 +509,9 @@ class Store:
                     row.get("contact_email")
                     or application_email(job.description),
                     row.get("contact_name") or "",
+                    row.get("contact_street") or "",
+                    row.get("contact_zip") or "",
+                    row.get("contact_city") or "",
                     row["raw"],
                 ),
             )

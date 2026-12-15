@@ -29,6 +29,10 @@ class Job:
     apply_url: str = ""
     contact_email: str = ""
     contact_name: str = ""
+    # Anschrift fuer die Bewerbung, wenn sie von der Arbeitsstelle abweicht.
+    contact_street: str = ""
+    contact_zip: str = ""
+    contact_city: str = ""
     published: str = ""
     description: str = ""
     keywords: list[str] = field(default_factory=list)
@@ -71,6 +75,20 @@ class Job:
             return candidate
         return ""
 
+    def work_address_parts(self) -> tuple[str, str, str]:
+        """Strasse, PLZ und Ort der Arbeitsstelle."""
+        return self.street, self.zip, self.city
+
+    def contact_address_parts(self) -> tuple[str, str, str]:
+        """Strasse, PLZ und Ort fuer das Anschreiben.
+
+        Fehlt eine eigene Kontaktadresse, gilt die Adresse der Arbeitsstelle:
+        So sind beide Adressen gleich, wenn die Anzeige nur eine nennt.
+        """
+        if self.contact_street or self.contact_zip or self.contact_city:
+            return self.contact_street, self.contact_zip, self.contact_city
+        return self.work_address_parts()
+
     def domained(self) -> list[str]:
         """Domains, ueber die dieser Betrieb schreibt."""
         from .text import domain_of
@@ -108,6 +126,9 @@ class Job:
             "description": self.description,
             "contact_name": self.contact_name,
             "contact_email": self.contact_email,
+            "contact_street": self.contact_street,
+            "contact_zip": self.contact_zip,
+            "contact_city": self.contact_city,
             "keywords": json.dumps(self.keywords, ensure_ascii=False),
             "distance_km": self.distance_km,
             "has_form": int(self.has_form),
@@ -126,21 +147,32 @@ class Job:
             raw = json.loads(row.get("raw") or "{}")
         except ValueError:
             raw = {}
+        street = str(row.get("street") or "")
+        zip_code = str(row.get("zip") or "")
+        city = str(row.get("city") or "")
+        contact_street = str(row.get("contact_street") or "")
+        contact_zip = str(row.get("contact_zip") or "")
+        contact_city = str(row.get("contact_city") or "")
+        if not (contact_street or contact_zip or contact_city):
+            contact_street, contact_zip, contact_city = street, zip_code, city
         return cls(
             id=str(row.get("id") or ""),
             source=str(row.get("source") or ""),
             source_id=str(row.get("source_id") or ""),
             title=str(row.get("title") or ""),
             company=str(row.get("company") or ""),
-            city=str(row.get("city") or ""),
-            zip=str(row.get("zip") or ""),
-            street=str(row.get("street") or ""),
+            city=city,
+            zip=zip_code,
+            street=street,
             canton=str(row.get("canton") or ""),
             workload=str(row.get("workload") or ""),
             url=str(row.get("url") or ""),
             apply_url=str((raw or {}).get("urlApplication") or ""),
             contact_email=str(row.get("contact_email") or ""),
             contact_name=str(row.get("contact_name") or ""),
+            contact_street=contact_street,
+            contact_zip=contact_zip,
+            contact_city=contact_city,
             published=str(row.get("published") or ""),
             description=str(row.get("description") or ""),
             keywords=[str(item) for item in keywords],

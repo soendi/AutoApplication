@@ -476,3 +476,80 @@ def test_canton_in_brackets_is_not_part_of_the_place() -> None:
     assert bracket_canton("Buchs (Sankt Gallen)") == "SG"
     assert bracket_canton("Buchs (SG)") == "SG"
     assert bracket_canton("Buchs") == ""
+
+
+def test_contact_block_address_is_kept_separate_from_work_address() -> None:
+    item = {
+        "id": 1,
+        "title": "Lagermitarbeiter",
+        "workplace_street": "Schwalbenweg 2",
+        "workplace_zip": "9436",
+        "workplace_city": "Balgach",
+        "company": {
+            "name": "Muster AG",
+            "street": "Zürcherstrasse",
+            "house_number": "205",
+            "zip": "9014",
+            "city": "St. Gallen",
+        },
+        "contact": (
+            "Muster AG\nFrau Meier\nWidnauerstrasse 1\n"
+            "CH-9435 Heerbrugg\npersonal@muster.ch"
+        ),
+    }
+    job = parse_vacancy(item)
+    assert (job.street, job.zip, job.city) == (
+        "Schwalbenweg 2",
+        "9436",
+        "Balgach",
+    )
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Widnauerstrasse 1",
+        "9435",
+        "Heerbrugg",
+    )
+
+
+def test_company_address_is_the_contact_address_when_it_differs() -> None:
+    item = {
+        "id": 1,
+        "title": "Lagermitarbeiter",
+        "workplace_zip": "9422",
+        "workplace_city": "Staad SG",
+        "company": {
+            "name": "Muster AG",
+            "street": "Zürcherstrasse",
+            "house_number": "205",
+            "zip": "9014",
+            "city": "St. Gallen",
+        },
+    }
+    job = parse_vacancy(item)
+    assert (job.street, job.zip, job.city) == ("", "9422", "Staad SG")
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Zürcherstrasse 205",
+        "9014",
+        "St. Gallen",
+    )
+
+
+def test_only_one_address_sets_work_and_contact_equal() -> None:
+    item = {
+        "id": 1,
+        "title": "Lagermitarbeiter",
+        "workplace_street": "Schwalbenweg 2",
+        "workplace_zip": "9436",
+        "workplace_city": "Balgach",
+        "company": {"name": "Muster AG"},
+    }
+    job = parse_vacancy(item)
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        job.street,
+        job.zip,
+        job.city,
+    )
+    assert (job.street, job.zip, job.city) == (
+        "Schwalbenweg 2",
+        "9436",
+        "Balgach",
+    )
