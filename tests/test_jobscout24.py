@@ -358,6 +358,41 @@ def test_address_in_the_body_without_contact_heading_is_not_contact() -> None:
     )
 
 
+def test_application_request_in_prose_sets_the_contact_address() -> None:
+    page = _detail_from_posting(
+        "Für unser Lager in Wil.\n\nBitte schicken Sie Ihre Bewerbung an "
+        "Frau Meier, Muster AG, Personalweg 5, CH-9442 Berneck. "
+        "Wir freuen uns auf Sie."
+    )
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.street, job.zip, job.city) == (
+        "Bahnhofstrasse 1",
+        "9500",
+        "Wil",
+    )
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9442",
+        "Berneck",
+    )
+
+
+def test_multiline_application_request_sets_the_contact_address() -> None:
+    page = _detail_from_posting(
+        "Für unser Lager in Wil.\n\nSenden Sie Ihre vollständigen "
+        "Bewerbungsunterlagen an:\nFrau Meier\nMuster AG\nPersonalweg 5\n"
+        "9442 Berneck"
+    )
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9442",
+        "Berneck",
+    )
+
+
 def test_detail_sets_the_commute() -> None:
     job = detail_job(DETAIL, FIRST, home=(47.5, 9.0))
     assert job is not None

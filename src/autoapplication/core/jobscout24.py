@@ -105,6 +105,14 @@ _CONTACT_HEADING = re.compile(
     r"\s*:?\s*$",
     re.IGNORECASE,
 )
+# Bewerbungs- oder Kontaktaufruf im Fliesstext, etwa «Schicken Sie Ihre
+# Bewerbung an Frau Meier, Firma AG, Weg 1, 9000 St. Gallen.»
+_PROSE_CONTACT_CUE = re.compile(
+    r"\b(?:bewerb\w*|anschreiben|unterlagen|kontakt\w*|ansprech\w*|"
+    r"auskunft|auskünfte|fragen|senden|schicken|zusenden|einreichen|"
+    r"richten|zustellen|adressieren)\b",
+    re.IGNORECASE,
+)
 
 
 class Jobscout24Error(RuntimeError):
@@ -455,11 +463,13 @@ def _real_street(value: str) -> str:
 
 
 def _contact_address_from_description(description: str) -> tuple[str, str, str]:
-    """Anschrift aus dem Kontaktblock am Ende der Anzeige lesen.
+    """Kontaktanschrift aus Kontaktblock oder Bewerbungssatz lesen.
 
-    Der Block beginnt mit einer eigenen Zeile «Kontakt» oder
-    «Ansprechperson». Nur dieser Block zaehlt: Eine Adresse im Fliesstext ist
-    oft der Arbeitsort oder eine Zweigstelle und keine Kontaktadresse.
+    Zuerst gilt der Block unter «Kontakt» oder «Ansprechperson». Fehlt er,
+    zaehlt ein Bewerbungs- oder Kontaktaufruf im Fliesstext, etwa «Schicken
+    Sie Ihre Bewerbung an Frau Meier, Firma AG, Weg 1, 9000 St. Gallen.».
+    Eine Adresse ohne solchen Hinweis, etwa ein Standort im Text, bleibt
+    aussen vor.
     """
     plain = strip_html(description)
     if not plain:
@@ -467,7 +477,15 @@ def _contact_address_from_description(description: str) -> tuple[str, str, str]:
     lines = plain.splitlines()
     for index in range(len(lines) - 1, -1, -1):
         if _CONTACT_HEADING.match(lines[index]):
-            return contact_address_from_text("\n".join(lines[index:]))
+            found = contact_address_from_text("\n".join(lines[index:]))
+            if all(found):
+                return found
+    for paragraph in re.split(r"\n\s*\n", plain):
+        for cue in _PROSE_CONTACT_CUE.finditer(paragraph):
+            window = paragraph[cue.start() : cue.start() + 400]
+            found = contact_address_from_text(window)
+            if all(found):
+                return found
     return "", "", ""
 
 

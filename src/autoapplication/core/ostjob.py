@@ -225,11 +225,55 @@ def _contact_street_line(value: str) -> str:
     return text
 
 
+_CONTACT_ZIP_LINE = re.compile(
+    r"(?<![\d])(?:CH-)?([1-9]\d{3})\s+([A-Za-zÄÖÜäöüß].*)$"
+)
+_CONTACT_PLACE_ABBREVIATION = re.compile(
+    r"\b(St|str|Str|Nr|b|c|v|z|Dr|Prof|Dipl|Ing|AG|SA|GmbH|Co)\.(?=\s|$)"
+)
+_CONTACT_AFTER_PLACE = re.compile(
+    r"\s+(?:Tel|Telefon|Phone|Fax|Mobil|E-?Mail|Web|Internet|www)\b\.?\s*:?",
+    re.IGNORECASE,
+)
+
+
+def _last_contact_street(value: str) -> str:
+    """Strasse mit Hausnummer aus dem Text vor der PLZ holen.
+
+    Im Fliesstext steht vor der Strasse oft «Frau Meier, Firma AG,».
+    Dann gilt das letzte Stueck, das wie eine Strasse aussieht.
+    """
+    text = _clean_street(value).strip(" ,;:-–—")
+    for part in reversed(re.split(r"[,;]", text)):
+        candidate = _contact_street_line(part.strip(" ,;:-–—"))
+        if candidate:
+            return candidate
+    return ""
+
+
+def _contact_place(value: str) -> str:
+    """Ort aus dem Rest der Zeile lesen, ohne Satz oder Telefon danach."""
+    text = " ".join(str(value or "").replace("\u00a0", " ").split())
+    if not text:
+        return ""
+    protected = _CONTACT_PLACE_ABBREVIATION.sub(
+        lambda match: match.group(0)[:-1] + "\u0000", text
+    )
+    protected = re.split(r"[,;]", protected, maxsplit=1)[0]
+    protected = _CONTACT_AFTER_PLACE.split(protected, maxsplit=1)[0]
+    protected = re.split(r"(?<=[.!?])\s+", protected, maxsplit=1)[0]
+    return clean_place(
+        protected.replace("\u0000", ".").strip(" .,;:-–—!?")
+    )
+
+
 def contact_address_from_text(value: str | None) -> tuple[str, str, str]:
-    """Anschrift fuer die Bewerbung aus dem Kontaktblock lesen.
+    """Anschrift fuer die Bewerbung aus einem Text lesen.
 
     Gesucht wird eine PLZ mit Ort und - direkt davor - eine Strasse mit
-    Hausnummer. Fehlt die Strasse, bleibt sie leer; es wird nichts geraten.
+    Hausnummer. Das funktioniert in einem Kontaktblock und in einem Satz wie
+    «Bitte senden Sie Ihre Bewerbung an Frau Meier, Firma AG, Weg 1, 9000
+    St. Gallen.» Fehlt die Strasse, bleibt sie leer; geraten wird nichts.
     """
     plain = strip_html(value)
     if not plain:
@@ -240,26 +284,24 @@ def contact_address_from_text(value: str | None) -> tuple[str, str, str]:
     ]
     lines = [line for line in lines if line]
     for index, line in enumerate(lines):
-        inline = re.match(r"^(.+?),\s*(?:CH-)?(\d{4})\s+(.+)$", line)
-        if inline is not None:
-            street = _contact_street_line(inline.group(1))
-            place = clean_place(inline.group(3))
-            if street and place:
-                return street, inline.group(2), place
-        match = re.match(r"^(?:CH-)?(\d{4})\s+(.+)$", line)
+        match = _CONTACT_ZIP_LINE.search(line)
         if match is None:
             continue
         zip_code = match.group(1)
-        place = clean_place(match.group(2))
+        place = _contact_place(match.group(2))
         if not place:
             continue
-        street = ""
-        for back in range(index - 1, max(-1, index - 4), -1):
-            candidate = _contact_street_line(lines[back])
-            if candidate:
-                street = candidate
-                break
-        return street, zip_code, place
+        prefix = line[: match.start()].strip()
+        street = _last_contact_street(prefix)
+        if not street:
+            for back in range(index - 1, max(-1, index - 4), -1):
+                street = _last_contact_street(lines[back])
+                if street:
+                    break
+        if street:
+            return street, zip_code, place
+        if re.match(r"^\s*(?:CH-)?\d{4}\b", line):
+            return "", zip_code, place
     return "", "", ""
 
 

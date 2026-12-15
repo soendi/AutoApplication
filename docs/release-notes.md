@@ -1,3 +1,13 @@
+## AutoApplication 1.2.60
+
+### Behoben
+
+- **Kontaktadresse aus dem Bewerbungssatz.** Steht die Anschrift im Fliesstext,
+  etwa «Schicken Sie Ihre Bewerbung an Frau Meier, Firma AG, Weg 1, 9000
+  St. Gallen», wird sie als Kontaktadresse übernommen. Das gilt auch für
+  mehrzeilige Angaben. Eine Adresse ohne Bewerbungs- oder Kontakthinweis,
+  etwa ein Standort im Text, bleibt aussen vor.
+
 ## AutoApplication 1.2.59
 
 ### Behoben
