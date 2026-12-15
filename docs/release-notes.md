@@ -1,3 +1,27 @@
+## AutoApplication 1.2.57
+
+### Neu
+
+- **OSM-Gegenprobe.** Ein Rechtsklick auf eine Stelle bietet «OSM-Gegenprobe».
+  Die App fragt OpenStreetMap (Nominatim), ob Firma und Adresse dort stehen.
+  Antworten werden zwischengespeichert; zwischen Abfragen liegen mindestens
+  eine Sekunde. Ein fehlender Eintrag ist ein Hinweis, kein Fehler.
+- **Automatische Prüfung im Leerlauf.** Solange die App läuft und nichts anderes
+  tut, prüft sie jede Minute eine fällige Adresse per OSM. Läuft eine Suche
+  oder ist ein Fenster offen, wird der Takt ausgelassen. Alte Ergebnisse
+  werden nach 30 Tagen neu geprüft; nach einem Netzfehler wird nach 10 Minuten
+  erneut versucht. Adressen ohne Hausnummer werden übersprungen.
+- **Adressampel.** Die Spalten Adresse, PLZ und Ort sind grün, rot oder orange.
+  Grün nur, wenn das amtliche Geoportal die Hausadresse und eine Firmenquelle
+  die Firma an dieser Adresse bestätigt. Rot, wenn das Geoportal die
+  Hausadresse nicht kennt oder die PLZ ungültig ist. Sonst orange. Ein
+  fehlender OSM-Eintrag ändert Grün nicht; nennt OSM die Firma an einer
+  anderen Adresse, wird die Adresse orange. Der Mauszeiger nennt die Belege.
+
+### Geändert
+
+- **«Alle Adressen prüfen»** färbt die Tabelle nach dem Lauf sofort neu.
+
 ## AutoApplication 1.2.56
 
 ### Behoben

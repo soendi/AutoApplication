@@ -21,7 +21,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addresses, embed, geocode, jobscout24, ocr, pdf, phonebook, register
+from . import addresses, embed, geocode, jobscout24, ocr, osm, pdf, phonebook, register
 from .brokers import looks_like_broker
 from .appointments import extract_next_steps
 from .ai import (
@@ -180,6 +180,12 @@ EXPIRED_TEXT = "das gesuchte inserat ist abgelaufen oder wurde deaktiviert"
 # Antwortet die Anzeige gar nicht mehr (HTTP 404/410), gilt sie ebenfalls als
 # abgelaufen; dieser Text laeuft durch dieselbe Pruefung.
 EXPIRED_PAGE_HTML = f"<html><body><p>{EXPIRED_TEXT.capitalize()}.</p></body></html>"
+
+# OSM-Gegenprobe im Leerlauf: jede Minute eine faellige Adresse. Ein
+# Ergebnis gilt 30 Tage; nach einem Netzfehler wird nach 10 Minuten erneut
+# versucht. So bleibt der Datenverkehr klein.
+OSM_RECHECK_AFTER = timedelta(days=30)
+OSM_RETRY_AFTER = timedelta(minutes=10)
 
 
 def is_expired_page(page: str) -> bool:
@@ -1020,6 +1026,8 @@ class Pipeline:
         self.draft_removals = 0
         # PLZ, Ort und Strasse je Stelle pruefen; einmal je Lauf.
         self._addresses: addresses.AddressLookup | None = None
+        # Optionale OSM-Gegenprobe: nur auf Klick, mit Abstand und Cache.
+        self._osm_client: osm.OSMClient | None = None
         # Geoportal und Telefonbuch; im Test durch eine Attrappe ersetzbar.
         self._address_fetcher = address_fetcher
         # Text der PDF-Beilaen je Anzeige (viele Portale haengen eine an).
@@ -2284,6 +2292,422 @@ class Pipeline:
             )
         return self._addresses
 
+    @staticmethod
+    def _same_address_parts(
+        one_street: Any,
+        one_zip: Any,
+        one_city: Any,
+        street: str,
+        zip_code: str,
+        city: str,
+    ) -> bool:
+        """Sind Strasse, PLZ und Ort dieselbe Adresse?"""
+        return bool(
+            one_street
+            and one_zip
+            and one_city
+            and normalize(str(one_street)) == normalize(street)
+            and clean_zip(str(one_zip)) == clean_zip(zip_code)
+            and addresses.same_place(str(one_city), city)
+        )
+
+    def _website_address_match(
+        self, job: Job, street: str, zip_code: str, city: str
+    ) -> tuple[bool, str]:
+        """Nennt die Firmenwebsite dieselbe Adresse? Liefert (Treffer, andere)."""
+        raw = job.raw if isinstance(job.raw, dict) else {}
+        company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
+        homepage = str(company.get("homepage") or "").strip()
+        if not homepage:
+            mail_domain = domain_of(job.contact_email)
+            portal = domain_of(job.url or job.apply_url)
+            if (
+                mail_domain
+                and mail_domain not in _PRIVATE_MAIL_DOMAINS
+                and mail_domain != portal
+            ):
+                homepage = f"https://{mail_domain}"
+        if not homepage:
+            return False, ""
+        base = homepage.rstrip("/")
+        other = ""
+        for url in (homepage, f"{base}/impressum", f"{base}/kontakt"):
+            try:
+                page = self._page_text_for(url)
+            except Exception:  # noqa: BLE001 - eine kaputte Seite ist kein Fehler
+                page = ""
+            if not page:
+                continue
+            found_street, found_zip, found_city = self._address_from_text(page, city)
+            if not (found_street and found_zip and found_city):
+                continue
+            if self._same_address_parts(
+                found_street, found_zip, found_city, street, zip_code, city
+            ):
+                return True, ""
+            if not other:
+                other = f"{found_street}, {found_zip} {found_city}"
+        return False, other
+
+    def _verify_address(
+        self,
+        job: Job,
+        street: str,
+        zip_code: str,
+        city: str,
+        lookup: Any,
+    ) -> dict[str, Any] | None:
+        """Adresse streng pruefen und die Belege fuer die Ampelfarbe liefern.
+
+        Gruen nur, wenn das amtliche Geoportal genau diese Hausadresse
+        bestaetigt und eine Firmenquelle (Telefonbuch, Handelsregister,
+        Firmenwebsite) die Firma an dieser Adresse nennt. Rot, wenn das
+        Geoportal die Hausadresse nicht kennt. Sonst orange.
+        """
+        check = getattr(lookup, "address_check", None)
+        if not callable(check):
+            return None
+        street = " ".join(str(street or "").split())
+        zip_code = clean_zip(zip_code)
+        city = clean_place(city)
+        key = addresses.address_key(street, zip_code, city)
+        base = {"key": key, "checked_at": now_iso()}
+        if not (street and zip_code and city):
+            return {
+                **base,
+                "status": addresses.ADDRESS_UNSURE,
+                "reason": "Adresse unvollständig.",
+                "sources": [],
+                "notes": [],
+            }
+        if not re.fullmatch(r"\d{4}", zip_code):
+            return {
+                **base,
+                "status": addresses.ADDRESS_WRONG,
+                "reason": "PLZ hat nicht vier Ziffern.",
+                "sources": [],
+                "notes": [],
+            }
+        if re.search(r"[/|]", city):
+            return {
+                **base,
+                "status": addresses.ADDRESS_WRONG,
+                "reason": "Ort nennt mehrere Orte.",
+                "sources": [],
+                "notes": [],
+            }
+        if not addresses.looks_like_street(street):
+            return {
+                **base,
+                "status": addresses.ADDRESS_UNSURE,
+                "reason": "Keine Hausnummer.",
+                "sources": [],
+                "notes": [],
+            }
+        official = check(street, zip_code, city)
+        official_status = str(official.get("status") or "")
+        if official_status == "unavailable":
+            return {
+                **base,
+                "status": addresses.ADDRESS_UNSURE,
+                "reason": "Geoportal nicht erreichbar – Adresse nicht geprüft.",
+                "sources": [],
+                "notes": [],
+            }
+        if official_status != "confirmed":
+            return {
+                **base,
+                "status": addresses.ADDRESS_WRONG,
+                "reason": "Amtliche Hausadresse im Geoportal nicht gefunden.",
+                "sources": [],
+                "notes": [],
+            }
+        sources = ["Geoportal: Hausadresse bestätigt"]
+        notes: list[str] = []
+        confirmed = False
+        entry = None
+        try:
+            entry = lookup.phone_entry(job.company, city)
+        except Exception:  # noqa: BLE001 - Telefonbuch ist nur ein Beleg
+            entry = None
+        if entry is not None:
+            if self._same_address_parts(
+                getattr(entry, "street", ""),
+                getattr(entry, "zip", ""),
+                getattr(entry, "city", ""),
+                street,
+                zip_code,
+                city,
+            ):
+                confirmed = True
+                sources.append("Telefonbuch: Firma an dieser Adresse bestätigt")
+            elif getattr(entry, "street", "") and getattr(entry, "zip", ""):
+                notes.append(
+                    f"Telefonbuch nennt: {entry.street}, {entry.zip} {entry.city}"
+                )
+        raw = job.raw if isinstance(job.raw, dict) else {}
+        reg = raw.get("register") if isinstance(raw.get("register"), dict) else {}
+        reg_addr = (
+            reg.get("address") if isinstance(reg.get("address"), dict) else {}
+        )
+        if reg_addr and self._same_address_parts(
+            reg_addr.get("street"),
+            reg_addr.get("zip"),
+            reg_addr.get("city"),
+            street,
+            zip_code,
+            city,
+        ):
+            confirmed = True
+            label = (
+                "Zefix"
+                if str(reg.get("source") or "").lower() == "zefix"
+                else "LINDAS"
+            )
+            sources.append(f"Handelsregister ({label}): Adresse bestätigt")
+        osm_check = raw.get("osm_check")
+        if isinstance(osm_check, dict) and str(osm_check.get("key") or "") == key:
+            osm_status = str(osm_check.get("status") or "")
+            if osm_status == "found":
+                sources.append("OSM: Firma und Adresse gefunden (Hinweis)")
+            elif osm_status == "other_address":
+                label = str(
+                    osm_check.get("name") or osm_check.get("display_name") or ""
+                ).strip()
+                notes.append(
+                    "OSM nennt die Firma an anderer Adresse"
+                    + (f": {label}" if label else "")
+                )
+        if not confirmed:
+            try:
+                site_ok, site_note = self._website_address_match(
+                    job, street, zip_code, city
+                )
+            except Exception:  # noqa: BLE001 - Website ist nur ein Beleg
+                site_ok, site_note = False, ""
+            if site_ok:
+                confirmed = True
+                sources.append("Firmenwebsite: Firma an dieser Adresse bestätigt")
+            elif site_note:
+                notes.append(f"Firmenwebsite nennt: {site_note}")
+        if not confirmed:
+            status = addresses.ADDRESS_UNSURE
+            reason = (
+                "Geoportal bestätigt die Adresse; Firma an dieser Adresse "
+                "nicht bestätigt."
+            )
+        elif notes:
+            status = addresses.ADDRESS_UNSURE
+            reason = "Quellen widersprechen sich; Adresse nicht sicher verifiziert."
+        else:
+            status = addresses.ADDRESS_VERIFIED
+            reason = "Adresse durch Geoportal und Firmenquelle bestätigt."
+        return {
+            **base,
+            "status": status,
+            "reason": reason,
+            "sources": sources,
+            "notes": notes,
+        }
+
+    def _load_osm_cache(self) -> dict[str, Any]:
+        raw = self.store.meta_get("osm_cache", "")
+        if not raw:
+            return {}
+        try:
+            payload = json.loads(raw)
+        except ValueError:
+            return {}
+        return payload if isinstance(payload, dict) else {}
+
+    def _save_osm_cache(self, cache: dict[str, Any]) -> None:
+        # Der Zwischenspeicher waechst nur mit verschiedenen Adressen.
+        if len(cache) > 2000:
+            cache = dict(list(cache.items())[-2000:])
+        self.store.meta_set(
+            "osm_cache", json.dumps(cache, ensure_ascii=False, sort_keys=True)
+        )
+
+    @staticmethod
+    def _osm_age(value: Any) -> timedelta | None:
+        """Wie alt ist ein gespeicherter Zeitstempel? None ohne gueltigen Wert."""
+        text = str(value or "").strip()
+        if not text:
+            return None
+        try:
+            moment = datetime.fromisoformat(text.replace("Z", "+00:00"))
+        except ValueError:
+            return None
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=timezone.utc)
+        return datetime.now(timezone.utc) - moment
+
+    def _osm_fresh(self, result: dict[str, Any]) -> bool:
+        """Gilt ein OSM-Ergebnis noch, oder ist es zur Neuprufung faellig?"""
+        status = str(result.get("status") or "")
+        if status in {"", "unavailable", "incomplete"}:
+            return False
+        age = self._osm_age(result.get("checked_at"))
+        if age is None:
+            # Aeltere Eintraege ohne Zeitstempel bleiben gueltig.
+            return True
+        return age < OSM_RECHECK_AFTER
+
+    def _address_check_usable(self, row: dict[str, Any]) -> bool:
+        """Hat die Zeile fuer die aktuelle Adresse schon einen Ampelbefund?"""
+        job = Job.from_row(row)
+        street = " ".join(str(job.street or "").split())
+        zip_code = clean_zip(job.zip)
+        city = clean_place(job.city)
+        if not (street and zip_code and city):
+            return False
+        raw = job.raw if isinstance(job.raw, dict) else {}
+        check = raw.get("address_check")
+        if not isinstance(check, dict):
+            return False
+        key = addresses.address_key(street, zip_code, city)
+        if str(check.get("key") or "") != key:
+            return False
+        return str(check.get("status") or "") in {
+            addresses.ADDRESS_VERIFIED,
+            addresses.ADDRESS_WRONG,
+            addresses.ADDRESS_UNSURE,
+        }
+
+    def _next_osm_job_id(self) -> str:
+        """Eine faellige Adresse fuer die OSM-Gegenprobe im Leerlauf waehlen.
+
+        Faellig sind Adressen ohne OSM-Ergebnis, mit altem Ergebnis, nach
+        einem Netzfehler oder ohne Ampelbefund. Die aelteste Pruefung kommt
+        zuerst. Ohne Hausnummer wird nicht gefragt.
+        """
+        cache = self._load_osm_cache()
+        best_id = ""
+        best_rank: str | None = None
+        for row in self.store.list_jobs(limit=100_000):
+            if str(row.get("status") or "") in {"archiviert"}:
+                continue
+            job = Job.from_row(row)
+            street = " ".join(str(job.street or "").split())
+            zip_code = clean_zip(job.zip)
+            city = clean_place(job.city)
+            if not (street and zip_code and city):
+                continue
+            if not addresses.looks_like_street(street):
+                continue
+            key = osm.query_key(job.company, street, zip_code, city)
+            raw = job.raw if isinstance(job.raw, dict) else {}
+            existing_raw = raw.get("osm_check")
+            existing = (
+                existing_raw
+                if isinstance(existing_raw, dict)
+                and str(existing_raw.get("key") or "") == key
+                else None
+            )
+            cached = cache.get(key)
+            cached = cached if isinstance(cached, dict) else None
+            result = existing if existing is not None else cached
+            if result is not None:
+                status = str(result.get("status") or "")
+                age = self._osm_age(result.get("checked_at"))
+                if status == "unavailable":
+                    if age is None or age < OSM_RETRY_AFTER:
+                        continue
+                    rank = str(result.get("checked_at") or "")
+                elif self._osm_fresh(result):
+                    # Frisches Ergebnis: nur faellig, wenn es noch nicht an
+                    # der Stelle steht oder die Ampel noch keinen Befund hat.
+                    if existing is not None and self._address_check_usable(row):
+                        continue
+                    rank = str(result.get("checked_at") or "")
+                    if existing is None and not result.get("key"):
+                        rank = ""
+                else:
+                    rank = str(result.get("checked_at") or "")
+            else:
+                rank = ""
+            if best_rank is None or rank < best_rank:
+                best_rank = rank
+                best_id = str(job.id or "")
+        return best_id
+
+    def osm_check_next(self) -> str:
+        """Im Leerlauf eine faellige Adresse per OSM pruefen und markieren.
+
+        Gibt die Kennung der geprueften Stelle zurueck oder "", wenn nichts
+        faellig ist. Fehlt der Ampelbefund, wird die Adresse im selben Lauf
+        nach den strengen Regeln geprueft, damit die Tabelle sie einfaerben
+        kann. Fehlende OSM-Eintraege bleiben Hinweise, keine Fehler.
+        """
+        job_id = self._next_osm_job_id()
+        if not job_id:
+            return ""
+        self.osm_check(job_id)
+        row = self.store.get_job(job_id)
+        if row is not None and not self._address_check_usable(row):
+            try:
+                self._complete_address(Job.from_row(row))
+            except Exception as exc:  # noqa: BLE001 - Hintergrundlauf bleibt still
+                log.info("Adresspruefung im Leerlauf nicht moeglich (%s): %s", job_id, exc)
+        return job_id
+
+    def osm_check(self, job_id: str) -> str:
+        """OSM-Gegenprobe fuer eine Stelle - auf Klick oder im Leerlauf.
+
+        Die Antwort wird je Firma und Adresse in der Ablage zwischengespeichert.
+        Fehlende OSM-Eintraege sind ein Hinweis, kein Fehler. Ein Netzfehler
+        wird nicht gespeichert, damit es spaeter erneut versucht werden kann.
+        """
+        row = self.store.get_job(job_id)
+        if row is None:
+            return "Diese Stelle steht nicht mehr in der Ablage."
+        job = Job.from_row(row)
+        street = " ".join(str(job.street or "").split())
+        zip_code = clean_zip(job.zip)
+        city = clean_place(job.city)
+        if not street or not zip_code or not city:
+            return "OSM-Gegenprobe nicht möglich: Adresse unvollständig."
+        key = osm.query_key(job.company, street, zip_code, city)
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+        cached = raw.get("osm_check")
+        from_cache = False
+        if (
+            isinstance(cached, dict)
+            and str(cached.get("key") or "") == key
+            and self._osm_fresh(cached)
+        ):
+            result = dict(cached)
+            from_cache = True
+        else:
+            cache = self._load_osm_cache()
+            stored = cache.get(key)
+            if isinstance(stored, dict) and self._osm_fresh(stored):
+                result = dict(stored)
+                from_cache = True
+            else:
+                if self._osm_client is None:
+                    self._osm_client = osm.OSMClient()
+                try:
+                    result = self._osm_client.check(
+                        job.company, street, zip_code, city
+                    )
+                except osm.OSMError as exc:
+                    result = {"status": "unavailable", "detail": str(exc)}
+                result = dict(result)
+                result["key"] = key
+                result.setdefault("checked_at", now_iso())
+                if str(result.get("status") or "") != "unavailable":
+                    cache[key] = dict(result)
+                    self._save_osm_cache(cache)
+        result = dict(result)
+        result["key"] = key
+        result.setdefault("checked_at", now_iso())
+        raw["osm_check"] = result
+        self.store.update_job(job.id, raw=json.dumps(raw, ensure_ascii=False))
+        hint = osm.hint_text(result)
+        if str(result.get("status") or "") not in {"unavailable", "incomplete"}:
+            self.store.log("hinweis", f"OSM-Gegenprobe ({job.company}): {hint}")
+        return hint + (" (aus Cache)" if from_cache else "")
     def _complete_address(self, job: Job) -> bool:
         """Strasse, PLZ, Ort und Arbeitsweg einer Stelle nachziehen.
 
@@ -2310,8 +2734,9 @@ class Pipeline:
             )
             job.street = job.zip = job.city = job.canton = ""
             job.distance_km = None
+        lookup = self._address_lookup()
         try:
-            done = self._address_lookup().complete(
+            done = lookup.complete(
                 company=job.company,
                 street=job.street,
                 zip_code=job.zip,
@@ -2365,7 +2790,6 @@ class Pipeline:
         )
         if (job.distance_km is None or address_changed) and (done.zip or done.city):
             home = self._home_point()
-            lookup = self._address_lookup()
             if home is not None and done.ready:
                 coordinates = lookup.address_coordinates(
                     done.street, done.zip, done.city
@@ -2395,6 +2819,22 @@ class Pipeline:
                     distance = None
                 if distance is not None:
                     updates["distance_km"] = distance
+        address_updated = bool(updates)
+        # Ampel der Adresse: nur mit Belegen aus Geoportal und Firmenquelle
+        # gruen, bei unbekannter Hausadresse rot, sonst orange. Der Befund
+        # wird auch ohne Aenderung gespeichert, damit die Tabelle ihn zeigt.
+        record = self._verify_address(
+            job,
+            str(updates.get("street", job.street) or ""),
+            str(updates.get("zip", job.zip) or ""),
+            str(updates.get("city", job.city) or ""),
+            lookup,
+        )
+        if record is not None:
+            raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+            if raw.get("address_check") != record:
+                raw["address_check"] = record
+                updates["raw"] = json.dumps(raw, ensure_ascii=False)
         if not updates:
             return False
         self.store.update_job(job.id, **updates)
@@ -2414,7 +2854,7 @@ class Pipeline:
                 f"Arbeitsweg berechnet ({job.company}): "
                 f"{updates['distance_km']:.0f} km{note}",
             )
-        return True
+        return address_updated
 
     @staticmethod
     def _settled(row: dict[str, Any]) -> bool:

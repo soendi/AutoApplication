@@ -19,13 +19,24 @@ Ohne Netz oder ohne Treffer bleibt der bisherige Wert stehen.
 
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
-from . import geocode, phonebook
+from . import geocode, osm, phonebook
 from .ostjob import bracket_canton, bracket_street, clean_place, clean_zip
 from .salary import canton_for_zip
+
+
+ADDRESS_VERIFIED = "verified"
+ADDRESS_WRONG = "wrong"
+ADDRESS_UNSURE = "unsure"
+ADDRESS_STATUS_LABELS = {
+    ADDRESS_VERIFIED: "Adresse verifiziert",
+    ADDRESS_WRONG: "Adresse offensichtlich falsch",
+    ADDRESS_UNSURE: "Adresse nicht sicher verifiziert",
+}
 
 
 @dataclass(frozen=True)
@@ -40,6 +51,131 @@ class Address:
     def ready(self) -> bool:
         """Sind alle drei Angaben vorhanden?"""
         return bool(self.street and self.zip and self.city)
+
+
+def address_key(street: str, zip_code: str, city: str) -> str:
+    """Schluessel einer Adresse: aendert sie sich, gilt ein alter Befund nicht."""
+    return "|".join(
+        (
+            " ".join(str(street or "").split()).casefold(),
+            clean_zip(zip_code),
+            clean_place(city).casefold(),
+        )
+    )
+
+
+def address_verdict(job: dict[str, Any]) -> tuple[str, str]:
+    """Farbstufe und Begruendung einer gespeicherten Adresse.
+
+    Gruen nur mit gespeicherter, passender Pruefung (amtliche Hausadresse
+    plus Firma an dieser Adresse). Rot nur bei offensichtlich falscher
+    Adresse. Sonst orange. Ein fehlender OSM-Eintrag bleibt ein Hinweis.
+    """
+    raw_street = " ".join(str(job.get("street") or "").split())
+    raw_zip = str(job.get("zip") or "").strip()
+    zip_code = clean_zip(raw_zip)
+    street = raw_street
+    city = clean_place(job.get("city") or "")
+    raw = job.get("raw")
+    if isinstance(raw, str):
+        try:
+            raw = json.loads(raw or "{}")
+        except ValueError:
+            raw = {}
+    if not isinstance(raw, dict):
+        raw = {}
+    key = address_key(street, zip_code, city)
+    check = raw.get("address_check")
+    if not isinstance(check, dict):
+        check = None
+    osm_check = raw.get("osm_check")
+    if not isinstance(osm_check, dict):
+        osm_check = None
+    status = ""
+    lines: list[str] = []
+    if check is not None and str(check.get("key") or "") == key:
+        status = str(check.get("status") or "")
+        if status not in ADDRESS_STATUS_LABELS:
+            status = ""
+        else:
+            lines.append(ADDRESS_STATUS_LABELS[status])
+            reason = str(check.get("reason") or "").strip()
+            if reason:
+                lines.append(reason)
+            for source in check.get("sources") or []:
+                text = str(source).strip()
+                if text:
+                    lines.append(f"• {text}")
+            for note in check.get("notes") or []:
+                text = str(note).strip()
+                if text:
+                    lines.append(f"• {text}")
+            checked = str(check.get("checked_at") or "").strip()
+            if checked:
+                lines.append(f"Geprüft: {checked[:16].replace('T', ' ')}")
+            if (
+                status == ADDRESS_VERIFIED
+                and osm_check is not None
+                and str(osm_check.get("key") or "") == key
+                and str(osm_check.get("status") or "") == "other_address"
+            ):
+                # Zwei Quellen widersprechen sich: nicht mehr gruen.
+                status = ADDRESS_UNSURE
+                lines[0] = ADDRESS_STATUS_LABELS[status]
+                lines.append(
+                    "OSM nennt die Firma an anderer Adresse – Widerspruch."
+                )
+    if not status:
+        if not street and not zip_code and not city:
+            status = ADDRESS_UNSURE
+            lines = [ADDRESS_STATUS_LABELS[status], "Keine Adresse gespeichert."]
+        elif raw_zip and not re.fullmatch(r"\d{4}", raw_zip):
+            status = ADDRESS_WRONG
+            lines = [ADDRESS_STATUS_LABELS[status], "PLZ hat nicht vier Ziffern."]
+        elif re.search(r"[/|]", city):
+            status = ADDRESS_WRONG
+            lines = [ADDRESS_STATUS_LABELS[status], "Ort nennt mehrere Orte."]
+        elif not (street and zip_code and city):
+            status = ADDRESS_UNSURE
+            lines = [
+                ADDRESS_STATUS_LABELS[status],
+                "Adresse unvollständig – noch nicht verifiziert.",
+            ]
+        elif not looks_like_street(street):
+            status = ADDRESS_UNSURE
+            lines = [
+                ADDRESS_STATUS_LABELS[status],
+                "Keine Hausnummer – noch nicht verifiziert.",
+            ]
+        else:
+            status = ADDRESS_UNSURE
+            lines = [
+                ADDRESS_STATUS_LABELS[status],
+                "Noch nicht geprüft. Im Leerlauf wird jede Minute eine "
+                "Adresse geprüft; oder Rechtsklick → «Alle Adressen prüfen».",
+            ]
+    if osm_check is not None and str(osm_check.get("key") or "") == key:
+        hint = osm.hint_text(osm_check)
+        if hint:
+            lines.append(hint)
+    return status, "\n".join(line for line in lines if line)
+
+
+def _label_confirms(
+    label: str, street: str, zip_code: str, city: str
+) -> bool:
+    """Nennt das Geoportal genau diese Hausadresse?"""
+    folded = geocode._fold_text(label)
+    if geocode._fold_text(street) not in folded:
+        return False
+    match = re.search(r"(?<!\d)(\d{4})\s+(.+)$", label)
+    if match is None or match.group(1) != zip_code:
+        return False
+    found_place = match.group(2).strip()
+    return bool(
+        geocode.places_match(city, found_place)
+        or geocode._fold_text(city) in geocode._fold_text(found_place)
+    )
 
 
 def looks_like_street(value: str | None) -> bool:
@@ -97,6 +233,7 @@ class AddressLookup:
         self._address_coordinates: dict[
             tuple[str, str, str], geocode.GeocodeResult | None
         ] = {}
+        self._address_checks: dict[tuple[str, str, str], dict[str, Any]] = {}
         self._centres: dict[
             tuple[str, str], geocode.GeocodeResult | None
         ] = {}
@@ -164,20 +301,58 @@ class AddressLookup:
             ]
         return self._street_codes[key]
 
+    def address_check(
+        self, street: str, code: str, city: str
+    ) -> dict[str, Any]:
+        """Amtliche Hausadresse pruefen: bestaetigt, nicht gefunden, unklar.
+
+        Die genaue Beschriftung muss Strasse, Hausnummer, PLZ und Ort
+        nennen. Ein Netzfehler ist «unavailable» und kein falscher Befund.
+        """
+        key = (
+            " ".join(str(street or "").split()),
+            clean_zip(code),
+            clean_place(city),
+        )
+        cached = self._address_checks.get(key)
+        if cached is not None:
+            return cached
+        try:
+            found = geocode.geocode_address(
+                key[0], key[1], key[2], fetch=self.fetch, timeout=self.timeout
+            )
+        except (geocode.GeocodeError, OSError) as exc:
+            result: dict[str, Any] = {
+                "status": "unavailable",
+                "detail": str(exc),
+            }
+        else:
+            if found is None:
+                result = {"status": "not_found"}
+            elif _label_confirms(found.label, key[0], key[1], key[2]):
+                result = {
+                    "status": "confirmed",
+                    "label": found.label,
+                    "result": found,
+                }
+            else:
+                result = {"status": "not_found", "label": found.label}
+        self._address_checks[key] = result
+        if result.get("result") is not None:
+            self._address_coordinates[key] = result["result"]
+        return result
+
     def address_coordinates(
         self, street: str, code: str, city: str
     ) -> geocode.GeocodeResult | None:
         """Koordinaten einer vollstaendigen Adresse."""
         key = (" ".join(str(street or "").split()), clean_zip(code), clean_place(city))
-        if key not in self._address_coordinates:
-            try:
-                found = geocode.geocode_address(
-                    key[0], key[1], key[2], fetch=self.fetch, timeout=self.timeout
-                )
-            except (geocode.GeocodeError, OSError):
-                found = None
-            self._address_coordinates[key] = found
-        return self._address_coordinates[key]
+        if key not in self._address_checks:
+            self.address_check(key[0], key[1], key[2])
+        found = self._address_checks[key].get("result")
+        if isinstance(found, geocode.GeocodeResult):
+            return found
+        return self._address_coordinates.get(key)
 
     def town_centre(
         self, code: str, city: str

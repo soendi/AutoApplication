@@ -120,9 +120,13 @@ class _Window:
         self.pipeline = _Pipeline(templates)
         self.unignored: list[str] = []
         self.opened: list[str] = []
+        self.osm_checks: list[str] = []
 
     def open_url(self, url: str) -> None:
         self.opened.append(url)
+
+    def check_osm(self, job_id: str) -> None:
+        self.osm_checks.append(job_id)
 
     def statusBar(self):
         return _Bar()
@@ -506,6 +510,43 @@ def test_context_menu_without_a_job_address_has_no_route(app, tmp_path) -> None:
     _menu, actions = page.context_menu(job)
 
     assert not actions["route"].isEnabled()
+
+
+def test_context_menu_offers_the_osm_cross_check_only_on_click(
+    app, tmp_path, monkeypatch
+) -> None:
+    from autoapplication.ui import jobs as jobs_module
+
+    job = _job("osm", "passend")
+    job.update(
+        {
+            "id": "ostjob:osm",
+            "street": "Schwalbenweg 2",
+            "zip": "9436",
+            "city": "Balgach",
+        }
+    )
+    window = _Window([job], tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+
+    menu, actions = page.context_menu(job)
+    texts = [action.text() for action in menu.actions() if action.text()]
+    assert "OSM-Gegenprobe" in texts
+    assert "mindestens 1 Sekunde" in actions["osm"].toolTip()
+    assert "kein Fehler" in actions["osm"].toolTip()
+    # Nur das Anzeigen der Liste fragt OSM nicht ab.
+    assert window.osm_checks == []
+
+    # Klick auf den Menuepunkt startet die Gegenprobe fuer diese Stelle.
+    def choose_osm(menu, *args):
+        return next(action for action in menu.actions() if action.text() == "OSM-Gegenprobe")
+
+    monkeypatch.setattr(jobs_module.QMenu, "exec", choose_osm)
+    rect = page.table.visualItemRect(page.table.item(0, COLUMNS.index("Titel")))
+    page.show_context_menu(rect.center())
+    assert window.osm_checks == ["ostjob:osm"]
 
 
 def test_salary_column_uses_the_education_of_the_profile(app, tmp_path) -> None:

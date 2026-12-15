@@ -620,6 +620,52 @@ def test_right_click_on_the_search_button_requests_its_menu(app) -> None:
     assert (positions[0].x(), positions[0].y()) == (30, 40)
 
 
+def test_address_column_uses_green_red_orange_verdict(app, tmp_path) -> None:
+    from autoapplication.core.addresses import address_key
+
+    jobs = []
+    for name, status in (
+        ("gruen", "verified"),
+        ("rot", "wrong"),
+        ("orange", "unsure"),
+    ):
+        street = f"{name.title()}weg 1"
+        job = _job(
+            name,
+            street=street,
+            zip="9436",
+            city="Balgach",
+            raw=json.dumps(
+                {
+                    "address_check": {
+                        "key": address_key(street, "9436", "Balgach"),
+                        "status": status,
+                        "reason": f"Befund {name}",
+                    }
+                }
+            ),
+        )
+        jobs.append(job)
+    page = _page(tmp_path, jobs)
+
+    expected = {
+        "gruen": "#1e8449",
+        "rot": "#c0392b",
+        "orange": "#b9770e",
+    }
+    for name, colour in expected.items():
+        row = next(i for i, item in enumerate(page._rows) if item["id"] == name)
+        cell = page.table.item(row, COLUMNS.index("Adresse"))
+        assert cell is not None
+        assert cell.foreground().color().name() == colour
+        assert f"Befund {name}" in cell.toolTip()
+        # PLZ und Ort tragen dieselbe Ampel.
+        assert (
+            page.table.item(row, COLUMNS.index("Ort")).foreground().color().name()
+            == colour
+        )
+
+
 def test_salary_column_shows_g_with_the_sentence(app, tmp_path) -> None:
     jobs = [
         _job(

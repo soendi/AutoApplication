@@ -54,6 +54,9 @@ log = logging.getLogger(__name__)
 # Abstand der stillen Postfach-Prüfung im Hintergrund.
 MAIL_CHECK_MINUTES = 5
 
+# Im Leerlauf prueft die Software jede Minute eine faellige Adresse per OSM.
+OSM_IDLE_INTERVAL_MS = 60_000
+
 # Nach einem Klick auf «Nach Updates suchen» bleibt der Knopf zehn Sekunden
 # passiv und pulsiert dabei orange: man sieht, dass etwas läuft, und ein
 # zweiter Klick startet nichts doppelt.
@@ -121,6 +124,7 @@ class MainWindow(QMainWindow):
         self._update_running = False
         self._mail_running = False
         self._expiry_running = False
+        self._osm_idle_running = False
         # Puls und Sperre des Update-Knopfs; der Timer laeuft nur nach einem
         # Klick von Hand.
         self._update_pulse_step = 0
@@ -433,6 +437,67 @@ class MainWindow(QMainWindow):
         self.expiry_timer.start()
         QTimer.singleShot(10_000, self.check_expired_jobs)
 
+        # Im Leerlauf jede Minute eine faellige Adresse per OSM pruefen.
+        # Laeuft eine Aufgabe oder ist ein Fenster offen, wird der Takt
+        # ausgelassen und die naechste Minute versucht es erneut.
+        self.osm_idle_timer = QTimer(self)
+        self.osm_idle_timer.setInterval(OSM_IDLE_INTERVAL_MS)
+        self.osm_idle_timer.timeout.connect(self.check_osm_idle)
+        self.osm_idle_timer.start()
+
+    def _idle_for_osm(self) -> bool:
+        """Ist das Programm gerade im Leerlauf?"""
+        if getattr(self, "_osm_idle_running", False):
+            return False
+        if getattr(self, "_search_running", False):
+            return False
+        if getattr(self, "_tasks", None):
+            return False
+        if QApplication.activeModalWidget() is not None:
+            return False
+        if QApplication.activePopupWidget() is not None:
+            return False
+        return True
+
+    def check_osm_idle(self) -> None:
+        """Im Leerlauf hoechstens eine faellige Adresse je Minute pruefen."""
+        if not self._idle_for_osm():
+            return
+        runner = getattr(self.pipeline, "osm_check_next", None)
+        if not callable(runner):
+            return
+        self._osm_idle_running = True
+        task = Task(runner, self)
+        self._tasks.add(task)
+
+        def done(job_id: Any) -> None:
+            self._osm_idle_running = False
+            self._tasks.discard(task)
+            if not job_id:
+                return
+            # Die Markierung sichtbar machen - ausser ein Menue ist offen
+            # oder die Suche laeuft; dann wird beim naechsten Anzeigen neu
+            # aufgebaut.
+            if self._search_running or QApplication.activePopupWidget() is not None:
+                stale = getattr(self, "_stale_pages", None)
+                if stale is None:
+                    self._stale_pages = {
+                        id(page) for page in getattr(self, "pages", ())
+                    }
+                else:
+                    stale.update(id(page) for page in getattr(self, "pages", ()))
+                return
+            self.refresh_all()
+
+        def failed(message: str) -> None:
+            self._osm_idle_running = False
+            self._tasks.discard(task)
+            log.info("OSM-Gegenprobe im Leerlauf fehlgeschlagen: %s", message)
+
+        task.done.connect(done)
+        task.failed.connect(failed)
+        task.start()
+
     def _build_mail_timer(self) -> None:
         """Countdown mittig in der Statusleiste: naechster Postfach-Abruf."""
         self.mail_timer_label = QLabel(self.statusBar())
@@ -670,11 +735,26 @@ class MainWindow(QMainWindow):
 
         def done(message: Any) -> None:
             self.statusBar().showMessage(str(message), 20_000)
+            # Die Ampelfarben der Adressen sofort neu anzeigen.
+            self.refresh_all()
 
         self.run_task(
             self.pipeline.complete_all_addresses,
             done=done,
             busy="Adressen und Kontakte werden vervollständigt …",
+        )
+
+    def check_osm(self, job_id: str) -> None:
+        """Rechtsklick auf eine Stelle: optionale OSM-Gegenprobe als Hinweis."""
+
+        def done(message: Any) -> None:
+            self.statusBar().showMessage(str(message), 15_000)
+            self.refresh_all()
+
+        self.run_task(
+            lambda: self.pipeline.osm_check(job_id),
+            done=done,
+            busy="OSM-Gegenprobe läuft …",
         )
 
     def _start_search(self, *, full: bool) -> None:

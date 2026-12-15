@@ -46,6 +46,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
+from ..core import addresses
 from ..core.dev_prompts import address_prompt, salary_prompt
 from ..core.matching import (
     fit_status as fit_status_for,
@@ -360,6 +361,20 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
     if active_theme() == "light":
         return QColor.fromHsvF(0.38 * ratio, 0.95, 0.55)
     return QColor.fromHsvF(0.38 * ratio, 0.55, 0.95)
+
+
+ADDRESS_COLORS = {
+    addresses.ADDRESS_VERIFIED: "#1e8449",
+    addresses.ADDRESS_WRONG: "#c0392b",
+    addresses.ADDRESS_UNSURE: "#b9770e",
+}
+
+
+def address_color(status: str) -> QColor:
+    """Ampelfarbe der Adresse: gruen verifiziert, rot falsch, sonst orange."""
+    return QColor(
+        ADDRESS_COLORS.get(status, ADDRESS_COLORS[addresses.ADDRESS_UNSURE])
+    )
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
 DEFAULT_WIDTHS = {
@@ -1992,6 +2007,7 @@ class JobsPage(QWidget):
             language_score, language_total = language_fit_detail(job, languages)
             badge, badge_tip = readiness_badge(readiness_state)
             register_label, register_tip = register_detail(job)
+            address_status, address_tip = addresses.address_verdict(job)
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
             metrics = self._metrics_for(job, ctx)
             salary_tip = metrics["salary_tip"]
@@ -2066,13 +2082,27 @@ class JobsPage(QWidget):
                         if value != "–"
                         else "Die Anzeige nennt keine E-Mail-Adresse"
                     )
-                elif header in {"Adresse", "PLZ"}:
-                    item.setToolTip(
-                        "Adresse der Firma – aus dem Portal oder von der "
-                        "Firmenwebsite"
-                        if value != "–"
-                        else "Adresse noch nicht gefunden"
-                    )
+                elif header in {"Adresse", "PLZ", "Ort"}:
+                    if header == "Ort":
+                        base_tip = (
+                            "Ort der Firma" if value else "Ort noch nicht gefunden"
+                        )
+                    elif header == "PLZ":
+                        base_tip = (
+                            "PLZ der Firma – aus dem Portal oder von der "
+                            "Firmenwebsite"
+                            if value != "–"
+                            else "PLZ noch nicht gefunden"
+                        )
+                    else:
+                        base_tip = (
+                            "Adresse der Firma – aus dem Portal oder von der "
+                            "Firmenwebsite"
+                            if value != "–"
+                            else "Adresse noch nicht gefunden"
+                        )
+                    item.setToolTip(f"{base_tip}\n{address_tip}".strip())
+                    item.setForeground(QBrush(address_color(address_status)))
                 elif header == "Interessen":
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(
@@ -2272,6 +2302,8 @@ class JobsPage(QWidget):
             self.show_salary(job)
         elif chosen is actions["route"]:
             self.show_route(job)
+        elif chosen is actions.get("osm"):
+            self.window.check_osm(str(job.get("id") or ""))
         elif chosen is actions["broker"]:
             self.mark_broker()
         elif chosen is actions["ignore"]:
@@ -2326,6 +2358,15 @@ class JobsPage(QWidget):
             # Ohne Adresse der Stelle gibt es keine Route.
             route.setEnabled(False)
         actions["route"] = route
+        osm = menu.addAction("OSM-Gegenprobe")
+        osm.setToolTip(
+            "Fragt OpenStreetMap (Nominatim) sofort, ob Firma und Adresse "
+            "dort stehen. Im Leerlauf prüft die Software zusätzlich jede "
+            "Minute eine fällige Adresse. Antworten werden zwischengespeichert; "
+            "zwischen Abfragen liegen mindestens 1 Sekunde. Ein fehlender "
+            "Eintrag ist kein Fehler, sondern ein Hinweis."
+        )
+        actions["osm"] = osm
         menu.addSeparator()
         broker = menu.addAction("Als Jobvermittler eintragen")
         broker.setToolTip(
