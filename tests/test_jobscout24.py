@@ -275,6 +275,89 @@ def test_detail_keeps_a_different_hiring_organization_address_as_contact() -> No
     )
 
 
+def _detail_from_posting(description: str, organization: dict | None = None) -> str:
+    posting = {
+        "@context": "https://schema.org",
+        "@type": "JobPosting",
+        "title": "Lagermitarbeiter",
+        "description": description,
+        "datePosted": "2026-12-01",
+        "hiringOrganization": organization
+        or {"@type": "Organization", "name": "Muster AG"},
+        "jobLocation": {
+            "@type": "Place",
+            "address": {
+                "@type": "PostalAddress",
+                "addressCountry": "CH",
+                "streetAddress": "Bahnhofstrasse 1",
+                "postalCode": "9500",
+                "addressLocality": "Wil",
+            },
+        },
+        "identifier": {"@type": "PropertyValue", "value": FIRST},
+    }
+    return (
+        '<script type="application/ld+json">'
+        + json.dumps(posting, ensure_ascii=False)
+        + "</script>"
+    )
+
+
+def test_detail_reads_contact_address_from_the_contact_block() -> None:
+    # Das Inserat nennt als Arbeitsort Wil, die Bewerbung geht aber an die
+    # Personalabteilung in Berneck. Die Organisationsadresse fehlt im JSON-LD.
+    page = _detail_from_posting(
+        "Für unser Lager in Wil.\n\nKontakt\nMuster AG\nFrau Meier\n"
+        "Personalweg 5\nCH-9442 Berneck"
+    )
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.street, job.zip, job.city) == ("Bahnhofstrasse 1", "9500", "Wil")
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9442",
+        "Berneck",
+    )
+
+
+def test_contact_block_wins_over_the_organization_address() -> None:
+    page = _detail_from_posting(
+        "Für unser Lager in Wil.\n\nKontakt\nMuster AG\nFrau Meier\n"
+        "Personalweg 5\n\n9442 Berneck",
+        {
+            "@type": "Organization",
+            "name": "Muster AG",
+            "address": {
+                "@type": "PostalAddress",
+                "streetAddress": "Zentrumsweg 2",
+                "postalCode": "9500",
+                "addressLocality": "Wil",
+            },
+        },
+    )
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9442",
+        "Berneck",
+    )
+
+
+def test_address_in_the_body_without_contact_heading_is_not_contact() -> None:
+    page = _detail_from_posting(
+        "Unsere Filiale: Personalweg 5, CH-9442 Berneck.\n\n"
+        "Kontakt: Frau Meier, personal@muster.ch"
+    )
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Bahnhofstrasse 1",
+        "9500",
+        "Wil",
+    )
+
+
 def test_detail_sets_the_commute() -> None:
     job = detail_job(DETAIL, FIRST, home=(47.5, 9.0))
     assert job is not None
@@ -752,6 +835,30 @@ def test_fallback_reads_street_city_and_zip_from_the_location_block() -> None:
         "Breitestrasse 4",
         "9532",
         "Rickenbach bei Wil",
+    )
+
+
+def test_fallback_reads_the_contact_block_address() -> None:
+    escaped_newline = chr(92) + "n"
+    page = TEXT_ONLY_DETAIL.replace(
+        "Für weitere Auskünfte steht dir Herr Ogün Bozkurt zur Verfügung.",
+        escaped_newline.join(
+            [
+                "Kontakt",
+                "Würth IT Switzerland AG",
+                "Frau Meier",
+                "Personalweg 5",
+                "CH-9442 Berneck",
+            ]
+        ),
+    )
+    job = jobscout24.parse_detail_text(page, FIRST, date(2026, 12, 14))
+    assert job is not None
+    assert (job.street, job.zip, job.city) == ("", "9400", "Rorschach")
+    assert (job.contact_street, job.contact_zip, job.contact_city) == (
+        "Personalweg 5",
+        "9442",
+        "Berneck",
     )
 
 

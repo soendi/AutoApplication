@@ -1,3 +1,13 @@
+## AutoApplication 1.2.59
+
+### Behoben
+
+- **Kontaktadresse bei JobScout24.** Der Kontaktblock am Ende der Anzeige wird
+  jetzt gelesen. Weicht die Kontaktadresse von der Arbeitsadresse ab, stehen
+  die Angaben getrennt in der Liste und im Anschreiben. Das gilt auch für
+  Anzeigen ohne schema.org-JobPosting. Eine Adresse im Fliesstext ohne
+  Überschrift «Kontakt» wird nicht als Kontaktadresse übernommen.
+
 ## AutoApplication 1.2.58
 
 ### Neu

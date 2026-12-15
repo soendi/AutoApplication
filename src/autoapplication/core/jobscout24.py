@@ -38,9 +38,11 @@ from .ostjob import (
     bracket_street,
     clean_place,
     clean_zip,
+    contact_address_from_text,
     distance_limit_km,
     home_coordinates,
     job_matches,
+    merge_address_parts,
     reconcile_addresses,
 )
 from .text import (
@@ -52,6 +54,7 @@ from .text import (
     haversine_km,
     normalize,
     parse_date,
+    strip_html,
 )
 
 log = logging.getLogger(__name__)
@@ -96,6 +99,12 @@ _RELATIVE = re.compile(
     r"(tag|tage|tagen|woche|wochen|monat|monaten|stunde|stunden)"
 )
 _WORKLOAD = re.compile(r"(\d{1,3})\s*(?:[-–]\s*(\d{1,3}))?\s*%")
+_CONTACT_HEADING = re.compile(
+    r"^\s*(?:(?:ihr|ihre)\s+)?"
+    r"(?:kontakt|ansprechperson|ansprechpartner(?:in)?|kontaktperson)"
+    r"\s*:?\s*$",
+    re.IGNORECASE,
+)
 
 
 class Jobscout24Error(RuntimeError):
@@ -322,8 +331,15 @@ def parse_detail(
         clean_zip(org_address.get("postalCode")),
         org_city,
     )
-    if any(org_parts):
-        work_parts, contact_parts = reconcile_addresses(work_parts, org_parts)
+    # Die Anschrift im Kontaktblock steht naeher an der Bewerbung als die
+    # Adresse der Organisation. Fehlt der Block, gilt die Organisationsadresse.
+    contact_parts = _contact_address_from_description(description)
+    if any(contact_parts):
+        contact_parts = merge_address_parts(contact_parts, org_parts)
+    else:
+        contact_parts = org_parts
+    if any(contact_parts):
+        work_parts, contact_parts = reconcile_addresses(work_parts, contact_parts)
     else:
         contact_parts = work_parts
     street, work_zip, city = work_parts
@@ -438,6 +454,23 @@ def _real_street(value: str) -> str:
     return text
 
 
+def _contact_address_from_description(description: str) -> tuple[str, str, str]:
+    """Anschrift aus dem Kontaktblock am Ende der Anzeige lesen.
+
+    Der Block beginnt mit einer eigenen Zeile «Kontakt» oder
+    «Ansprechperson». Nur dieser Block zaehlt: Eine Adresse im Fliesstext ist
+    oft der Arbeitsort oder eine Zweigstelle und keine Kontaktadresse.
+    """
+    plain = strip_html(description)
+    if not plain:
+        return "", "", ""
+    lines = plain.splitlines()
+    for index in range(len(lines) - 1, -1, -1):
+        if _CONTACT_HEADING.match(lines[index]):
+            return contact_address_from_text("\n".join(lines[index:]))
+    return "", "", ""
+
+
 def _locality_without_street(locality: str, street: str) -> str:
     """Ort ohne die Strasse, die das Portal angehaengt hat.
 
@@ -535,6 +568,18 @@ def parse_detail_text(
     if not description:
         # Ohne WebPage-Block bleibt der sichtbare Text der Seite.
         description = _clean(page)
+    contact_street, contact_zip, contact_city = _contact_address_from_description(
+        description
+    )
+    if any((contact_street, contact_zip, contact_city)):
+        work_parts, contact_parts = reconcile_addresses(
+            (street, zip_code, city),
+            (contact_street, contact_zip, contact_city),
+        )
+        street, zip_code, city = work_parts
+        contact_street, contact_zip, contact_city = contact_parts
+    else:
+        contact_street, contact_zip, contact_city = street, zip_code, city
     contact_email = ""
     for match in _MAILTO.finditer(page):
         candidate = html_module.unescape(match.group(1)).strip()
@@ -556,9 +601,9 @@ def parse_detail_text(
         city=city,
         zip=zip_code,
         street=street,
-        contact_street=street,
-        contact_zip=zip_code,
-        contact_city=city,
+        contact_street=contact_street,
+        contact_zip=contact_zip,
+        contact_city=contact_city,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,
