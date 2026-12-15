@@ -775,7 +775,10 @@ def test_large_list_shows_first_part_and_loads_the_rest(app, tmp_path) -> None:
 
     assert len(page._rows) == jobs_module.LOAD_FIRST_BATCH
     assert "von 60" in page.hint.text()
-    QTest.qWait(100)
+    for _ in range(100):
+        QTest.qWait(10)
+        if len(page._rows) == 60:
+            break
     assert len(page._rows) == 60
     assert page.hint.text() == "60 Stellen"
 
