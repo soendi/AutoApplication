@@ -295,11 +295,13 @@ def parse_detail(
     geo = location.get("geo")
     geo = geo if isinstance(geo, dict) else {}
     raw_city = str(address.get("addressLocality") or "")
-    city, canton = split_city(raw_city)
     # Fehlt die Strasse im Datensatz, nennt sie oft die Klammer des Ortes.
     street = str(address.get("streetAddress") or "").strip() or bracket_street(
         raw_city
     )
+    raw_city = _locality_without_street(raw_city, street)
+    street = _real_street(street)
+    city, canton = split_city(raw_city)
     region = str(address.get("addressRegion") or "").strip()
     if region:
         canton = canton_name(region)
@@ -393,6 +395,75 @@ def _summary_value(page: str, label: str) -> str:
     return _clean(match.group(1)) if match else ""
 
 
+def _real_street(value: str) -> str:
+    """Eine Strasse braucht Buchstaben und eine Hausnummer.
+
+    «Pizolcenter Restaurant» ist ein Ortsteil und keine Strasse; solche
+    Angaben werden leer gelassen, damit das Telefonbuch die Adresse sucht.
+    """
+    text = _clean(value)
+    if not text:
+        return ""
+    if not re.search(r"[A-Za-zÄÖÜäöüß]", text) or not re.search(r"\d", text):
+        return ""
+    return text
+
+
+def _locality_without_street(locality: str, street: str) -> str:
+    """Ort ohne die Strasse, die das Portal angehaengt hat.
+
+    JobScout24 schreibt bei manchen Anzeigen «Rickenbach bei Wil -
+    Breitestrasse 4» oder «Mels Pizolcenter Restaurant» als Ort. Die Strasse
+    steht schon im Feld «Strasse» und gehoert nicht in den Ort.
+    """
+    text = _clean(locality)
+    street = _clean(street)
+    if not text or not street:
+        return text
+    low_text = text.casefold()
+    low_street = street.casefold()
+    if " - " in text:
+        left, right = text.split(" - ", 1)
+        if low_street in right.casefold() or right.casefold() in low_street:
+            text = left.strip(" ,-–")
+            low_text = text.casefold()
+    if low_text.endswith(low_street):
+        shortened = text[: len(text) - len(street)].strip(" ,-–")
+        if shortened:
+            text = shortened
+    return text
+
+
+def _summary_location(page: str) -> tuple[str, str, str]:
+    """Strasse, PLZ und Ort aus der Zusammenfassung «Standort(e)» lesen."""
+    start = page.find(">Standort(e)<")
+    if start < 0:
+        return "", "", ""
+    block = page[start : start + 1400]
+    end = block.find("</li>")
+    if end >= 0:
+        block = block[:end]
+    parts = [
+        _clean(part).strip(" ,-–")
+        for part in _SUMMARY_VALUE.findall(block)
+    ]
+    parts = [part for part in parts if part]
+    for index, part in enumerate(parts):
+        match = re.search(r"\b(\d{4})\b", part)
+        if match is None:
+            continue
+        zip_code = match.group(1)
+        before = part[: match.start()].strip(" ,-–")
+        after = part[match.end() :].strip(" ,-–")
+        raw_street = before or (parts[index - 1] if index else "")
+        street = _real_street(raw_street)
+        city = _locality_without_street(after, raw_street)
+        return street, zip_code, city
+    if parts:
+        return "", clean_zip(parts[0]), ""
+    return "", "", ""
+
+
 def _title_place(page: str) -> str:
     """Ort aus dem Seitentitel: «… bei Firma in Rorschach | JobScout24»."""
     match = re.search(r"<title[^>]*>(.*?)</title>", page, re.S)
@@ -419,13 +490,15 @@ def parse_detail_text(
         return None
     company_match = _COMPANY_LINK.search(page)
     company = _clean(company_match.group(1)) if company_match else ""
-    zip_code = clean_zip(_summary_value(page, "Standort(e)"))
+    street, zip_code, summary_city = _summary_location(page)
+    if not zip_code:
+        zip_code = clean_zip(_summary_value(page, "Standort(e)"))
     place = ""
     for place_match in _RSC_PLACE.finditer(page):
         if not zip_code or place_match.group(2) == zip_code:
             place = place_match.group(1)
             break
-    place = place or _title_place(page)
+    place = place or summary_city or _title_place(page)
     city, canton = split_city(place)
     low, high = workload_range(_summary_value(page, "Pensum"))
     block = webpage_data(page)
@@ -453,6 +526,7 @@ def parse_detail_text(
         company=company,
         city=city,
         zip=zip_code,
+        street=street,
         canton=canton,
         workload=format_workload(low, high),
         workload_min=low,

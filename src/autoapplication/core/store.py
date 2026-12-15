@@ -396,7 +396,12 @@ class Store:
                     "ELSE distance_km END,"
                     # Wieder in der Suche gefunden: die Anzeige ist zurueck.
                     "expired_at = '', "
-                    "street = CASE WHEN ? <> '' THEN ? ELSE street END, "
+                    # Die Adresse der Anzeige ist massgeblich. Fehlt die
+                    # Strasse in der neuen Fassung und aendert sich Ort oder
+                    # PLZ, gehoert die alte Strasse nicht mehr dazu.
+                    "street = CASE WHEN ? <> '' THEN ? "
+                    "WHEN ? <> '' AND (? <> city OR ? <> zip) THEN '' "
+                    "ELSE street END, "
                     "zip = CASE WHEN ? <> '' THEN ? ELSE zip END, "
                     # Der Kanton folgt der PLZ, auch wenn die PLZ selbst
                     # unverändert bleibt; ohne neue Angabe bleibt er stehen.
@@ -405,7 +410,7 @@ class Store:
                     # bereits gefuellte Felder bleiben unangetastet.
                     "title = CASE WHEN title = '' THEN ? ELSE title END, "
                     "company = CASE WHEN company = '' THEN ? ELSE company END, "
-                    "city = CASE WHEN city = '' THEN ? ELSE city END, "
+                    "city = CASE WHEN ? <> '' THEN ? ELSE city END, "
                     "contact_name = CASE WHEN contact_name = '' THEN ? "
                     "ELSE contact_name END, "
                     "contact_email = CASE WHEN contact_email = '' THEN ? "
@@ -418,11 +423,15 @@ class Store:
                         row["street"],
                         row["street"],
                         row["zip"],
+                        row["city"],
+                        row["zip"],
+                        row["zip"],
                         row["zip"],
                         row.get("canton") or "",
                         row.get("canton") or "",
                         row["title"],
                         row["company"],
+                        row["city"],
                         row["city"],
                         row.get("contact_name") or "",
                         row.get("contact_email") or "",

@@ -77,6 +77,50 @@ def test_no_change_is_stated_plainly() -> None:
     assert "Keine Ergänzung nötig" in tip
 
 
+def test_lidas_address_is_only_information_when_the_zip_does_not_match() -> None:
+    _label, tip = register_detail(
+        _row(
+            {
+                "uid": "CHE105801551",
+                "legal_seat": "Aarau",
+                "canton": "Aargau",
+                "source": "lindas",
+                "matched": False,
+                "address": {
+                    "street": "Bahnhofstrasse 29",
+                    "zip": "5000",
+                    "city": "Aarau",
+                    "canton": "Aargau",
+                },
+                "added": [],
+            }
+        )
+    )
+    assert "Adresse (LINDAS): Bahnhofstrasse 29, 5000 Aarau" in tip
+    assert "Nicht übernommen" in tip
+
+
+def test_a_matching_lidas_address_is_shown_without_a_warning() -> None:
+    _label, tip = register_detail(
+        _row(
+            {
+                "uid": "CHE105801551",
+                "source": "lindas",
+                "matched": True,
+                "address": {
+                    "street": "Spühlstrasse 4",
+                    "zip": "9016",
+                    "city": "St. Gallen",
+                    "canton": "St. Gallen",
+                },
+                "added": ["street"],
+            }
+        )
+    )
+    assert "Adresse (LINDAS): Spühlstrasse 4, 9016 St. Gallen" in tip
+    assert "Nicht übernommen" not in tip
+
+
 def test_uid_is_formatted_for_reading() -> None:
     assert format_uid("CHE105801551") == "CHE-105.801.551"
     assert format_uid("CHE-105.801.551") == "CHE-105.801.551"

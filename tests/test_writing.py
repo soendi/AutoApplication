@@ -93,7 +93,7 @@ def test_job_digest_cleans_ai_answer(tmp_path) -> None:
         ),
     )
     digest = client.job_digest(_job())
-    assert digest.title == "Speditionskaufmann"
+    assert digest.title == "Speditionskaufmann (m/w/d)"
     assert "gn*" not in digest.description
     assert "123456" not in digest.description
     assert digest.contact_email == "jobs@muster.ch"
@@ -102,8 +102,8 @@ def test_job_digest_cleans_ai_answer(tmp_path) -> None:
 def test_job_digest_falls_back_locally(tmp_path) -> None:
     settings = _settings(tmp_path, enabled=False)
     digest = AiClient(settings).job_digest(_job())
-    assert digest.title == "Speditionskaufmann"
-    assert "m/w/d" not in digest.title
+    assert digest.title == "Speditionskaufmann (m/w/d)"
+    assert digest.contact_email == "bewerbung@muster-logistik.ch"
     assert digest.contact_email == "bewerbung@muster-logistik.ch"
 
 

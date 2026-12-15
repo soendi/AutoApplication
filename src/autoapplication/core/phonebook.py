@@ -98,11 +98,17 @@ def _tokens(value: str | None) -> set[str]:
 
 
 def _same_company(entry_name: str, query: str) -> bool:
-    """Steht die gesuchte Firma im Treffer? Sonst waere die Adresse falsch."""
+    """Gehoert der Treffer zur gesuchten Firma?
+
+    Der Eintrag darf kuerzer sein («Coop» fuer «Coop Restaurant») oder das
+    gesuchte Wort enthalten («Flexsis St. Gallen» fuer «Flexsis»). In beiden
+    Faellen meinen sie dieselbe Firma; der Ort muss ohnehin passen.
+    """
     wanted = _tokens(query)
-    if not wanted:
+    entry = _tokens(entry_name)
+    if not wanted or not entry:
         return False
-    return wanted <= _tokens(entry_name)
+    return wanted <= entry or entry <= wanted
 
 
 def _fetch_bytes(url: str, timeout: float) -> bytes:
@@ -238,17 +244,46 @@ def lookup_company(
     Ohne passenden Namen bleibt es beim leeren Ergebnis: eine fremde Adresse
     waere schlimmer als keine.
     """
-    query = clean_query(name)
-    entries = search_company(
-        name, place, fetch=fetch, timeout=timeout, key=key, limit=limit
-    )
     wanted_place = clean_query(place)
-    for entry in entries:
-        if not entry.zip or not entry.city:
+    seen: set[str] = set()
+    for query in _search_variants(name):
+        if query in seen:
             continue
-        if not _same_company(entry.name, query):
+        seen.add(query)
+        try:
+            entries = search_company(
+                query, place, fetch=fetch, timeout=timeout, key=key, limit=limit
+            )
+        except PhonebookError:
             continue
-        if wanted_place and not same_place(entry.city, wanted_place):
-            continue
-        return entry
+        for entry in entries:
+            if not entry.zip or not entry.city:
+                continue
+            if not _same_company(entry.name, query):
+                continue
+            if wanted_place and not same_place(entry.city, wanted_place):
+                continue
+            return entry
     return None
+
+
+def _search_variants(name: str) -> list[str]:
+    """Suchwoerter fuers Telefonbuch, das genaueste zuerst.
+
+    «Flexsis AG, St. Gallen» findet mit «AG» und Ortszusatz nichts; «Flexsis»
+    schon. «Coop Restaurant» findet den Eintrag «Coop» ueber das erste Wort.
+    """
+    cleaned = clean_query(name)
+    if not cleaned:
+        return []
+    words = cleaned.split()
+    without_legal = [word for word in words if word.lower() not in _LEGAL_FORMS]
+    variants = [cleaned]
+    if without_legal:
+        joined = " ".join(without_legal)
+        if joined and joined not in variants:
+            variants.append(joined)
+        first = without_legal[0]
+        if len(first) >= 3 and first not in variants:
+            variants.append(first)
+    return variants

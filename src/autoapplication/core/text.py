@@ -1741,22 +1741,13 @@ def short_job_title(value: str | None) -> str:
 
 
 def clean_job_title(value: str | None) -> str:
-    """Stellentitel ohne Gendermarken und Anbieter-IDs, in maennlicher Form."""
-    text = str(value or "")
-    if not text.strip():
-        return ""
-    text = _GENDER_MARKER.sub("", text)
-    text = _GENDER_BARE.sub("", text)
-    text = _GENDER_SUFFIX.sub("", text)
-    text = _ID_REFERENCE.sub("", text)
-    text = _PAREN_NUMBER.sub("", text)
-    text = _PAREN_CODE.sub("", text)
-    text = _HASH_NUMBER.sub("", text)
-    text = re.sub(r"[\(\[]\s*[\)\]]", "", text)
-    text = masculine_form(text)
-    text = re.sub(r"\s*[–\-|/]\s*$", "", text)
-    text = re.sub(r"\s{2,}", " ", text).strip(" ,;–-")
-    return text or str(value).strip()
+    """Der Stellenitel bleibt original - nur Leerraum wird geglaettet.
+
+    Gegendert wird erst in E-Mail und Anschreiben (``salutation_title``).
+    Die Stellenuebersicht zeigt den Titel so, wie die Anzeige ihn nennt:
+    «Köchin / Koch (w/m/d)» bleibt «Köchin / Koch (w/m/d)».
+    """
+    return " ".join(str(value or "").split())
 
 
 def clean_job_text(value: str | None) -> str:

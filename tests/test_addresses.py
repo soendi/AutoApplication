@@ -14,6 +14,8 @@ ZIP_PLACES = {
     "8645": "Jona",
     "9000": "St. Gallen",
     "9016": "St. Gallen",
+    "8887": "Mels",
+    "9532": "Rickenbach b. Wil",
     "9469": "Haag (Rheintal)",
 }
 
@@ -178,6 +180,56 @@ def test_missing_street_comes_from_the_phonebook():
     assert calls[0]["was"] == ["Muster AG"]
 
 
+def test_a_place_name_in_the_street_field_is_replaced_from_the_phonebook():
+    geo_fetch, _ = make_geo()
+    phone_fetch, _ = make_phone(
+        {
+            "Coop": [
+                {
+                    "name": "Coop",
+                    "content": "Grossfeldstrasse 63, 8887 Mels",
+                }
+            ]
+        }
+    )
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Coop Restaurant",
+        street="Pizolcenter Restaurant",
+        zip_code="8887",
+        city="Mels",
+    )
+    assert (done.street, done.zip, done.city) == (
+        "Grossfeldstrasse 63",
+        "8887",
+        "Mels",
+    )
+
+
+def test_phonebook_finds_the_branch_when_the_name_has_a_legal_form():
+    geo_fetch, _ = make_geo()
+    phone_fetch, calls = make_phone(
+        {
+            "Flexsis": [
+                {
+                    "name": "Flexsis St. Gallen",
+                    "content": "Spühlstrasse 4, 9016 St. Gallen",
+                }
+            ]
+        }
+    )
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Flexsis AG, St. Gallen",
+        zip_code="9000",
+        city="St. Gallen",
+    )
+    assert (done.street, done.zip, done.city) == (
+        "Spühlstrasse 4",
+        "9016",
+        "St. Gallen",
+    )
+    assert any(call["was"] == ["Flexsis"] for call in calls)
+
+
 def test_without_a_hit_no_street_is_invented():
     geo_fetch, _ = make_geo()
     phone_fetch, _ = make_phone({})
@@ -195,14 +247,16 @@ def test_a_wrong_postal_code_gives_way_to_the_place():
 
 def test_special_characters_are_dropped_in_the_phonebook_query():
     geo_fetch, _ = make_geo()
+    urls: list[str] = []
 
     def phone_fetch(url: str, timeout: float) -> bytes:
-        assert "was=M%C3%BCller+S%C3%B6hne+AG" in url
+        urls.append(url)
         return atom([])
 
     AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
         company="Müller & Söhne AG, Zürich", zip_code="8001", city="Zürich"
     )
+    assert urls and "was=M%C3%BCller+S%C3%B6hne+AG" in urls[0]
 
 
 def test_phonebook_is_asked_only_once_per_company():

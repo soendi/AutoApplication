@@ -46,7 +46,7 @@ class _Store:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
 
-    def list_jobs(self, status=None, search="", first_seen_day=None):
+    def list_jobs(self, status=None, search="", first_seen_day=None, limit=500):
         rows = [dict(job) for job in self.jobs]
         if status:
             rows = [row for row in rows if row.get("status") == status]

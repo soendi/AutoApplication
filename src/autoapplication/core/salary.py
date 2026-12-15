@@ -1173,6 +1173,13 @@ def _group_from_text(
         return "52"
     if any(word in haystack for word in _GASTRONOMY_ADVISOR_WORDS):
         return "24"
+    # «Product Manager» und «Produktmanager» sind Berufsbezeichnungen, keine
+    # Führungskräfte der Gruppe 1. Die Berufsliste des SGB führt «Product
+    # Manager / Managerin» (33105200) und «Produktmanager / Produktmanagerin»
+    # (51103690) in Gruppe 24. «manager» allein machte daraus 132 000 statt
+    # 123 000 Franken; mit Zusatz wie «Senior» traf die Liste nicht mehr.
+    if re.search(r"\b(?:product|produkt)\s*manager", haystack):
+        return "24"
     service_field = any(word in haystack for word in _SERVICE_FIELD_WORDS)
     if service_field and any(
         word in haystack for word in _SERVICE_HELPER_WORDS

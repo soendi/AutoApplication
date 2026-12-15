@@ -226,6 +226,10 @@ def passende_jobs(
 # Treffer und die Liste wuerde bei jedem Tastendruck neu aufgebaut.
 MIN_FILTER_CHARS = 3
 FILTER_DELAY_MS = 500
+# Grosse Listen kommen in Stuecken in die Tabelle: erst ein kleiner Teil,
+# dann der Rest waehrend der Anzeige. So wartet der Benutzer nicht auf alles.
+LOAD_FIRST_BATCH = 30
+LOAD_BATCH_SIZE = 25
 
 COLUMNS = (
     "F",  # Bewerbungsformular
@@ -477,6 +481,25 @@ def register_detail(job: dict[str, Any]) -> tuple[str, str]:
         lines.append(f"Sitz: {info['legal_seat']}")
     if info.get("canton"):
         lines.append(f"Kanton: {info['canton']}")
+    address = info.get("address")
+    if isinstance(address, dict):
+        street = str(address.get("street") or "").strip()
+        place = " ".join(
+            part
+            for part in (
+                str(address.get("zip") or "").strip(),
+                str(address.get("city") or "").strip(),
+            )
+            if part
+        )
+        line = ", ".join(part for part in (street, place) if part)
+        if line:
+            lines.append(f"Adresse (LINDAS): {line}")
+            if info.get("matched") is False:
+                lines.append(
+                    "Nicht übernommen: Firma und PLZ stimmen nicht mit dem "
+                    "Inserat überein."
+                )
     added = info.get("added")
     if isinstance(added, list) and added:
         names = [REGISTER_FIELDS.get(str(field), str(field)) for field in added]
@@ -802,15 +825,7 @@ class JobsPage(QWidget):
                     "(jüngster Suchlauf).",
                     Qt.ItemDataRole.ToolTipRole,
                 )
-        # Prüfliste: offene Stellen mit offenen Pflichtanforderungen.
-        self.status.addItem("Prüfliste", "pruefliste")
-        self.status.setItemData(
-            self.status.count() - 1,
-            "Stellen, deren Pflichtanforderungen noch unklar oder nicht "
-            "erfüllt sind (Spalte «Reife»).",
-            Qt.ItemDataRole.ToolTipRole,
-        )
-        self.status.currentIndexChanged.connect(self.refresh)
+        self.status.currentIndexChanged.connect(self._status_changed)
         # Zuerst die passenden Stellen zeigen; fremde Branchen stehen unter
         # "Nicht passend" und lassen sich bewusst einblenden.
         # Noch keine Aktualisierung ausloesen: die Tabelle entsteht erst unten.
@@ -867,7 +882,11 @@ class JobsPage(QWidget):
         self._search_timer.setSingleShot(True)
         self._search_timer.setInterval(QApplication.doubleClickInterval())
         self._search_timer.timeout.connect(self.window.run_search)
-        self.search_button.clicked.connect(self._search_timer.start)
+        # Kein direkter Anschluss an start: clicked liefert ein bool, das
+        # QTimer.start sonst als 0 Millisekunden lesen wuerde. Dann oeffnet
+        # schon der erste Klick das Fenster und der Doppelklick kommt zu spaet.
+        self._suppress_search_click = False
+        self.search_button.clicked.connect(self._search_clicked)
         self.search_button.double_clicked.connect(self._full_search)
         self.search_button.context_menu_requested.connect(self._search_menu)
         filters.addWidget(self.search_button)
@@ -919,22 +938,32 @@ class JobsPage(QWidget):
         self._rows: list[dict[str, Any]] = []
         # Jahreslohn je Stelle, einmal je Neuaufbau gerechnet.
         self._salary_amounts: dict[str, int] = {}
+        # Rechenspeicher je Stelle: Lohn, Reife, Treffer und Texte bleiben
+        # gueltig, solange sich Stelle und Einstellungen nicht aendern.
+        self._metric_cache: dict[str, tuple[Any, dict[str, Any]]] = {}
+        self._row_percents: list[int | None] = []
+        self._load_ctx: dict[str, Any] | None = None
+        self._load_generation = 0
+        self._load_timer = QTimer(self)
+        self._load_timer.setSingleShot(True)
+        self._load_timer.timeout.connect(self._load_next_batch)
         self._sort_column = -1
         self._sort_ascending = True
         # Breiten von Hand ziehbar. Sortiert wird in refresh(): die eingebaute
         # Tabellensortierung wuerde die Zeilen unter self._rows verdrehen.
         header = self.table.horizontalHeader()
-        header.setSectionResizeMode(QHeaderView.ResizeMode.Interactive)
+        # Spaltenbreite automatisch: so eng wie moeglich, aber der ganze
+        # Feldinhalt bleibt sichtbar.
+        header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
         # Ohne die eingebaute Tabellensortierung waeren die Koepfe sonst
         # passiv; der Klick meldet sich bei _sort_by_column.
         header.setSectionsClickable(True)
         header.setSortIndicatorShown(True)
         header.setToolTip(
-            "Spaltenbreite ziehen · Trichter im Kopf filtert · Klick auf den "
-            "Kopf sortiert"
+            "Spaltenbreite automatisch · Trichter im Kopf filtert · Klick auf "
+            "den Kopf sortiert"
         )
         header.sectionClicked.connect(self._sort_by_column)
-        header.sectionResized.connect(self._queue_view_save)
         self._view_timer = QTimer(self)
         self._view_timer.setSingleShot(True)
         self._view_timer.setInterval(400)
@@ -1008,15 +1037,8 @@ class JobsPage(QWidget):
     # Spaltenbreiten und Sortierung: beim naechsten Start wieder so.
     # ------------------------------------------------------------------
     def _restore_view_state(self) -> None:
-        # Die Breiten haengen am Spaltennamen, nicht an der Position: eine
-        # geänderte Reihenfolge verschiebt sie nicht.
-        widths = self.window.settings.get("ansicht.stellen_breiten", {})
-        saved = widths if isinstance(widths, dict) else {}
-        for column, header in enumerate(COLUMNS):
-            width = saved.get(header)
-            if not isinstance(width, int) or width < 30:
-                width = DEFAULT_WIDTHS.get(header, 80)
-            self.table.setColumnWidth(column, width)
+        # Die Breiten sind automatisch (ResizeToContents); gespeichert wird
+        # nur noch die Sortierung.
         state = self.window.settings.get("ansicht.stellen_sortierung", {})
         if not isinstance(state, dict):
             return
@@ -1043,11 +1065,6 @@ class JobsPage(QWidget):
         self._view_timer.start()
 
     def _save_view_state(self) -> None:
-        widths = {
-            header: self.table.columnWidth(column)
-            for column, header in enumerate(COLUMNS)
-        }
-        self.window.settings.set("ansicht.stellen_breiten", widths)
         header = (
             COLUMNS[self._sort_column]
             if 0 <= self._sort_column < len(COLUMNS)
@@ -1579,6 +1596,34 @@ class JobsPage(QWidget):
         self._filter_text = text
         self.refresh()
 
+    def _status_changed(self, _index: int = 0) -> None:
+        """Statuswechsel; «Alle» zeigt wirklich alle Stellen.
+
+        Bei «Alle» fallen Suchtext, Jobvermittler-Ausblendung, Mindestlohn
+        und Spaltenfilter weg. So sind alle gespeicherten Stellen sichtbar.
+        """
+        if not (self.status.currentData() or ""):
+            self._filter_text = ""
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+            self._clear_all_column_filters()
+            if self.hide_brokers.isChecked():
+                self.hide_brokers.blockSignals(True)
+                self.hide_brokers.setChecked(False)
+                self.hide_brokers.blockSignals(False)
+                self.window.settings.set("search.hide_job_brokers", False)
+            if int(self.salary_filter.currentData() or 0):
+                self.salary_filter.blockSignals(True)
+                self.salary_filter.setCurrentIndex(0)
+                self.salary_filter.blockSignals(False)
+                self.window.settings.set("search.min_salary", 0)
+            try:
+                self.window.settings.save()
+            except OSError:
+                pass
+        self.refresh()
+
     def refresh(self) -> None:
         # Ein ausdrücklicher Neuaufbau (Statuswechsel, Knopf) übernimmt den
         # stehenden Suchtext sofort; das Tippen allein wartet auf die Pause.
@@ -1595,15 +1640,17 @@ class JobsPage(QWidget):
             status=(
                 status
                 if status
-                and status not in {"passend", "nicht_passend", "neu", "pruefliste"}
+                and status not in {"passend", "nicht_passend", "neu"}
                 else None
             ),
             search=self._filter_text,
             first_seen_day=newest or None,
+            # «Alle» nimmt jede gespeicherte Stelle, nicht nur die ersten 500.
+            limit=100_000 if not status else 500,
         )
         if status == "neu" and not newest:
             jobs = []
-        if status in {"neu", "passend", "nicht_passend", "pruefliste"}:
+        if status in {"neu", "passend", "nicht_passend"}:
             # Eine beworbene Stelle erscheint nur noch unter «Beworben», «Zusage»
             # und «Alle» - so laesst sie sich nicht ein zweites Mal vorbereiten.
             # Eine ignorierte oder archivierte Stelle steht nur noch unter
@@ -1629,37 +1676,8 @@ class JobsPage(QWidget):
         # Bewerbungsreife je Zeile: Pflichtanforderungen aus der Anzeige gegen
         # Profil, Werdegang und Sprachtabelle.
         profile = self.window.settings.profile()
-        # Jahreslohn je Zeile: mit dem eigenen Profil (Ausbildung, Alter,
-        # Geschlecht) und der Berufsgruppe der Stelle, wie im Lohnfenster.
-        self._salary_amounts = {
-            str(job.get("id") or ""): job_salary_amount(profile, job)
-            for job in jobs
-        }
-        minimum_salary = int(self.salary_filter.currentData() or 0)
-        if minimum_salary:
-            jobs = [
-                job
-                for job in jobs
-                if self._salary_amounts.get(str(job.get("id") or ""), 0)
-                >= minimum_salary
-            ]
         max_commute = self.window.settings.number("search.max_commute_km", 0)
         capabilities = self.window.settings.capabilities()
-        readiness = {
-            str(job.get("id") or ""): check_readiness(
-                job,
-                profile,
-                max_commute_km=max_commute,
-                capabilities=capabilities,
-            )
-            for job in jobs
-        }
-        if status == "pruefliste":
-            jobs = [
-                job
-                for job in jobs
-                if readiness[str(job.get("id") or "")].open_findings
-            ]
         interests = self.window.settings.interests()
         skills = self.window.settings.skills()
         languages = self.window.settings.languages()
@@ -1667,54 +1685,197 @@ class JobsPage(QWidget):
         templates = load_templates(self.window.pipeline.templates_file)
         names = {template.id: template.name for template in templates}
         min_score = int(self.window.settings.number("matching.min_score", 2) or 2)
-        decorated = []
+        min_percent = int(self.window.settings.number("matching.min_percent", 50))
+        minimum_salary = int(self.salary_filter.currentData() or 0)
+        settings_sig = repr(
+            (
+                profile,
+                max_commute,
+                capabilities,
+                interests,
+                skills,
+                languages,
+                min_percent,
+                min_score,
+            )
+        )
+        ctx = {
+            "status": status,
+            "profile": profile,
+            "max_commute": max_commute,
+            "capabilities": capabilities,
+            "interests": interests,
+            "skills": skills,
+            "languages": languages,
+            "templates": templates,
+            "names": names,
+            "min_score": min_score,
+            "min_percent": min_percent,
+            "minimum_salary": minimum_salary,
+            "settings_sig": settings_sig,
+            "generation": self._load_generation + 1,
+            "stream": False,
+            "total": len(jobs),
+        }
+        # Ein neuer Aufbau bricht einen laufenden Nachladevorgang ab.
+        self._load_generation += 1
+        self._load_timer.stop()
+        self._load_ctx = None
+        self._rows = []
+        self._salary_amounts = {}
+        self._filter_source = []
+        self._row_percents = []
+        self.table.setRowCount(0)
+        # Grosse Listen werden in Stuecken gefuellt; kleine und eine bewusst
+        # gewaehlte Sortierung bleiben vollstaendig und sofort.
+        stream = len(jobs) > LOAD_FIRST_BATCH and self._sort_column < 0
+        if stream:
+            jobs = sorted(
+                jobs,
+                key=lambda item: priority_key(
+                    0,
+                    0,
+                    int(item.get("score") or 0),
+                    str(item.get("published") or ""),
+                ),
+                reverse=True,
+            )
+        if not stream:
+            decorated = self._decorate_jobs(jobs, ctx)
+            self._sort_decorated(decorated, ctx)
+            low, high = self._percent_range(decorated)
+            self._render_rows(decorated, ctx, low, high)
+            self._finish_load(ctx, recolor=False)
+            return
+        ctx["stream"] = True
+        self._load_ctx = ctx
+        first = jobs[:LOAD_FIRST_BATCH]
+        ctx["pending"] = jobs[LOAD_FIRST_BATCH:]
+        decorated = self._decorate_jobs(first, ctx)
+        low, high = self._percent_range(decorated)
+        ctx["lowest"] = low
+        ctx["highest"] = high
+        self._render_rows(decorated, ctx, low, high, loading=True)
+        if ctx["pending"]:
+            self._load_timer.start(0)
+        else:
+            self._finish_load(ctx)
+
+    def _job_signature(self, job: dict[str, Any]) -> tuple[str, ...]:
+        """Alle Angaben einer Stelle, von denen die Rechnung abhaengt."""
+        fields = (
+            "title",
+            "description",
+            "keywords",
+            "raw",
+            "company",
+            "city",
+            "zip",
+            "street",
+            "canton",
+            "workload",
+            "status",
+            "distance_km",
+            "contact_name",
+            "contact_email",
+            "has_form",
+            "salary_ask",
+            "published",
+            "first_seen",
+            "source",
+        )
+        return tuple(
+            "" if job.get(field) is None else str(job.get(field))
+            for field in fields
+        )
+
+    def _metrics_for(self, job: dict[str, Any], ctx: dict[str, Any]) -> dict[str, Any]:
+        """Lohn, Reife, Treffer und Texte einer Stelle - mit Cache."""
+        job_id = str(job.get("id") or "")
+        signature = (ctx["settings_sig"], self._job_signature(job))
+        cached = self._metric_cache.get(job_id) if job_id else None
+        if cached is not None and cached[0] == signature:
+            return cached[1]
+        profile = ctx["profile"]
+        state = check_readiness(
+            job,
+            profile,
+            max_commute_km=ctx["max_commute"],
+            capabilities=ctx["capabilities"],
+        )
+        hits = personal_match(job, ctx["interests"], ctx["skills"])
+        detail = personal_fit_detail(
+            job, ctx["interests"], ctx["skills"], ctx["languages"], state
+        )
+        data = {
+            "salary": job_salary_amount(profile, job),
+            "readiness": state,
+            "hits": hits,
+            "detail": detail,
+            "salary_tip": _salary_of(job),
+            "salary_asked": _salary_asked(job),
+        }
+        if job_id:
+            self._metric_cache[job_id] = (signature, data)
+        return data
+
+    def _decorate_jobs(
+        self, jobs: list[dict[str, Any]], ctx: dict[str, Any]
+    ) -> list[tuple[Any, ...]]:
+        """Stellen filtern und mit ihren Zahlen fuer die Tabelle versehen."""
+        decorated: list[tuple[Any, ...]] = []
         for job in jobs:
-            hits = personal_match(job, interests, skills)
-            readiness_state = readiness[str(job.get("id") or "")]
-            detail = personal_fit_detail(
-                job, interests, skills, languages, readiness_state
-            )
-            decorated.append(
-                (
-                    job,
-                    hits[0],
-                    hits[1],
-                    detail[0],
-                    detail[1],
-                    detail[2],
-                    detail[3],
-                    detail[4],
-                    readiness_state,
-                )
-            )
+            item = self._decorate_job(job, ctx)
+            if item is not None:
+                decorated.append(item)
+        return decorated
+
+    def _decorate_job(
+        self, job: dict[str, Any], ctx: dict[str, Any]
+    ) -> tuple[Any, ...] | None:
+        """Eine Stelle pruefen und ihre Zeilenwerte liefern; None = ausgeblendet."""
+        job_id = str(job.get("id") or "")
+        metrics = self._metrics_for(job, ctx)
+        salary = int(metrics["salary"] or 0)
+        self._salary_amounts[job_id] = salary
+        if ctx["minimum_salary"] and salary < ctx["minimum_salary"]:
+            return None
+        hits = metrics["hits"]
+        detail = metrics["detail"]
+        state = metrics["readiness"]
+        item = (
+            job,
+            hits[0],
+            hits[1],
+            detail[0],
+            detail[1],
+            detail[2],
+            detail[3],
+            detail[4],
+            state,
+        )
+        status = ctx["status"]
         if status in {"passend", "nicht_passend"}:
             # Beide Punkte folgen der Trefferquote; ohne Trefferquote gibt es
             # keinen Wert, der die Schwelle erreicht oder darunter liegt.
-            min_percent = int(
-                self.window.settings.number("matching.min_percent", 50)
-            )
-            # Neu gefundene Stellen stehen in «Neu» und zusätzlich in ihrer
-            # Einteilung; eine als passend abgelegte Stelle bleibt also auch
-            # dann in «Passend», wenn die Trefferquote allein sie nicht dorthin
-            # brächte.
-            decorated = [
-                item
-                for item in decorated
-                if fit_matches(item[3], status, min_percent)
-                or job_status_fits(item[0].get("status"), status)
-            ]
+            if not (
+                fit_matches(item[3], status, ctx["min_percent"])
+                or job_status_fits(job.get("status"), status)
+            ):
+                return None
         # Auswahlwerte der Spaltenfilter (Pensum, Quelle) richten sich nach der
         # Tabelle, die ohne den Filter der eigenen Spalte entsteht.
-        self._filter_source = list(decorated)
-        if self._column_filters:
-            decorated = [
-                item
-                for item in decorated
-                if self._matches_column_filters(
-                    item, templates, names, min_score
-                )
-            ]
-        # Interessen zuerst, dann Faehigkeiten, dann die Passung der Vorlage.
+        self._filter_source.append(item)
+        if self._column_filters and not self._matches_column_filters(
+            item, ctx["templates"], ctx["names"], ctx["min_score"]
+        ):
+            return None
+        return item
+
+    def _sort_decorated(
+        self, decorated: list[tuple[Any, ...]], ctx: dict[str, Any]
+    ) -> None:
+        """Sortierung wie bisher: erst Interessen/Faehigkeiten, dann Spalte."""
         decorated.sort(
             key=lambda item: priority_key(
                 item[1],
@@ -1725,8 +1886,7 @@ class JobsPage(QWidget):
             reverse=True,
         )
         if self._sort_column >= 0:
-            # Nach der geklickten Spalte; der Titel bleibt als ruhiger
-            # zweiter Wert, damit gleiche Werte nicht springen.
+            names = ctx["names"]
             decorated.sort(
                 key=lambda item: (
                     _sort_value(
@@ -1736,12 +1896,85 @@ class JobsPage(QWidget):
                 ),
                 reverse=not self._sort_ascending,
             )
-        self._rows = [item[0] for item in decorated]
-        self.table.setRowCount(len(decorated))
+
+    @staticmethod
+    def _percent_range(decorated: list[tuple[Any, ...]]) -> tuple[int, int]:
         percents = [item[3] for item in decorated if item[3] is not None]
-        lowest = min(percents) if percents else 0
-        highest = max(percents) if percents else 0
-        for row, (
+        if not percents:
+            return 0, 0
+        return min(percents), max(percents)
+
+    def _load_next_batch(self) -> None:
+        """Die naechste Portion Stellen in die Tabelle nachladen."""
+        ctx = self._load_ctx
+        if ctx is None or ctx["generation"] != self._load_generation:
+            return
+        pending = ctx["pending"]
+        if not pending:
+            self._finish_load(ctx)
+            return
+        batch = pending[:LOAD_BATCH_SIZE]
+        ctx["pending"] = pending[LOAD_BATCH_SIZE:]
+        decorated = self._decorate_jobs(batch, ctx)
+        if decorated:
+            low, high = self._percent_range(decorated)
+            ctx["lowest"] = min(int(ctx.get("lowest") or 0), low)
+            ctx["highest"] = max(int(ctx.get("highest") or 0), high)
+        self._render_rows(
+            decorated,
+            ctx,
+            int(ctx.get("lowest") or 0),
+            int(ctx.get("highest") or 0),
+            loading=bool(ctx["pending"]),
+        )
+        if ctx["pending"]:
+            self._load_timer.start(0)
+        else:
+            self._finish_load(ctx)
+
+    def _finish_load(self, ctx: dict[str, Any], recolor: bool = True) -> None:
+        """Nachladen abschliessen: Breiten, Farben und Anzahl aktualisieren."""
+        if ctx is self._load_ctx:
+            self._load_ctx = None
+        if ctx.get("stream"):
+            header = self.table.horizontalHeader()
+            header.setSectionResizeMode(QHeaderView.ResizeMode.ResizeToContents)
+        if recolor and ctx.get("stream"):
+            percents = [p for p in self._row_percents if p is not None]
+            low = min(percents) if percents else 0
+            high = max(percents) if percents else 0
+            for row, percent in enumerate(self._row_percents):
+                if percent is None:
+                    continue
+                item = self.table.item(row, HIT_COLUMN)
+                if item is not None:
+                    item.setForeground(QBrush(hit_color(percent, low, high)))
+        self.hint.setText(f"{len(self._rows)} Stellen")
+        self._update_buttons()
+    def _render_rows(
+        self,
+        decorated: list[tuple[Any, ...]],
+        ctx: dict[str, Any],
+        lowest: int,
+        highest: int,
+        loading: bool = False,
+    ) -> None:
+        """Zeilen an die Tabelle anhaengen; vorhandene Zeilen bleiben stehen."""
+        templates = ctx["templates"]
+        names = ctx["names"]
+        min_score = ctx["min_score"]
+        languages = ctx["languages"]
+        start = len(self._rows)
+        self.table.setUpdatesEnabled(False)
+        if ctx.get("stream"):
+            # Waehrend des Nachladens keine Breiten je Zelle neu messen.
+            self.table.horizontalHeader().setSectionResizeMode(
+                QHeaderView.ResizeMode.Interactive
+            )
+        self._rows.extend(item[0] for item in decorated)
+        self._row_percents.extend(item[3] for item in decorated)
+        self.table.setRowCount(start + len(decorated))
+        for offset, (
             job,
             found_interests,
             found_skills,
@@ -1752,6 +1985,7 @@ class JobsPage(QWidget):
             skill_total,
             readiness_state,
         ) in enumerate(decorated):
+            row = start + offset
             briefvorlage, vorlage_stichworte = briefvorlage_detail(
                 job, templates, names, min_score
             )
@@ -1759,8 +1993,9 @@ class JobsPage(QWidget):
             badge, badge_tip = readiness_badge(readiness_state)
             register_label, register_tip = register_detail(job)
             # Spalte G: der Satz der Anzeige zum Gehalt, als Mauszeiger.
-            salary_tip = _salary_of(job)
-            salary_asked = _salary_asked(job)
+            metrics = self._metrics_for(job, ctx)
+            salary_tip = metrics["salary_tip"]
+            salary_asked = metrics["salary_asked"]
             salary_amount = int(
                 self._salary_amounts.get(str(job.get("id") or ""), 0)
             )
@@ -1922,7 +2157,11 @@ class JobsPage(QWidget):
                     item.setData(Qt.UserRole, job.get("id"))
                 self.table.setItem(row, column, item)
             self.table.setRowHeight(row, 28)
-        self.hint.setText(f"{len(self._rows)} Stellen")
+        self.table.setUpdatesEnabled(True)
+        if loading:
+            self.hint.setText(f"{len(self._rows)} von {ctx['total']} Stellen …")
+        else:
+            self.hint.setText(f"{len(self._rows)} Stellen")
         self._update_buttons()
 
     def _selected(self) -> dict[str, Any] | None:
@@ -2357,9 +2596,23 @@ class JobsPage(QWidget):
             self.status.setCurrentIndex(index)
         self.refresh()
 
+    def _search_clicked(self) -> None:
+        """Ein Klick startet die Suche erst nach der Doppelklick-Zeit."""
+        if self._suppress_search_click:
+            # Das Loslassen des zweiten Klicks nach dem Doppelklick soll
+            # keine zweite Suche starten.
+            self._suppress_search_click = False
+            return
+        self._search_timer.start()
+
     def _full_search(self) -> None:
         """Doppelklick: alle gespeicherten Stellen ohne Begrenzung pruefen."""
         self._search_timer.stop()
+        self._suppress_search_click = True
+        QTimer.singleShot(
+            QApplication.doubleClickInterval(),
+            lambda: setattr(self, "_suppress_search_click", False),
+        )
         self.window.run_full_search()
 
     def _search_menu(self, position: QPoint) -> None:

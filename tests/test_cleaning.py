@@ -3,20 +3,18 @@ from __future__ import annotations
 from autoapplication.core.text import clean_job_text, clean_job_title, masculine_form
 
 
-def test_gender_markers_are_removed() -> None:
-    assert clean_job_title("Speditionskaufmann (m/w/d)") == "Speditionskaufmann"
-    assert clean_job_title("Lagermitarbeiter (gn*)") == "Lagermitarbeiter"
-    assert clean_job_title("Sachbearbeiterin (w/m/d)") == "Sachbearbeiter"
-    assert clean_job_title("Mitarbeiter*in Logistik") == "Mitarbeiter Logistik"
-    assert clean_job_title("Kauffrau (all genders)") == "Kaufmann"
-    assert clean_job_title("Disponent m/w/d") == "Disponent"
+def test_the_title_stays_original_in_the_job_list() -> None:
+    # Gegendert wird erst in E-Mail und Anschreiben; die Übersicht zeigt den
+    # Titel so, wie die Anzeige ihn nennt.
+    assert clean_job_title("Speditionskaufmann (m/w/d)") == "Speditionskaufmann (m/w/d)"
+    assert clean_job_title("Sachbearbeiterin (w/m/d)") == "Sachbearbeiterin (w/m/d)"
+    assert clean_job_title("Köchin / Koch (w/m/d)") == "Köchin / Koch (w/m/d)"
+    assert clean_job_title("  Gärtner   EFZ ") == "Gärtner EFZ"
 
 
-def test_provider_ids_are_removed() -> None:
-    assert clean_job_title("Disponent (Job-ID: 123456)") == "Disponent"
-    assert clean_job_title("Verkäufer #987654") == "Verkäufer"
-    assert clean_job_title("Buchhalterin (Ref. 445566)") == "Buchhalter"
-    assert clean_job_title("Lagerist (2024-998877)") == "Lagerist"
+def test_provider_ids_stay_in_the_original_title() -> None:
+    assert clean_job_title("Disponent (Job-ID: 123456)") == "Disponent (Job-ID: 123456)"
+    assert clean_job_title("Verkäufer #987654") == "Verkäufer #987654"
 
 
 def test_masculine_forms() -> None:

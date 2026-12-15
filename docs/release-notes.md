@@ -1,3 +1,39 @@
+## AutoApplication 1.2.55
+
+### Behoben
+
+- **Doppelklick auf «Jetzt Stellen neu suchen».** Der erste Klick startete die
+  volle Prüfung sofort. Jetzt wartet die App die Doppelklick-Zeit ab; ein
+  Doppelklick startet die volle Prüfung.
+- **Originaler Stellentitel in der Übersicht.** Die Liste zeigt den Titel aus
+  der Anzeige unverändert, zum Beispiel «Köchin / Koch (w/m/d)». Die Anredeform
+  «Koch» oder «Köchin» entsteht erst in E-Mail und Anschreiben.
+- **Adressprüfung mit LINDAS zuletzt.** Die App prüft zuerst die Adresse aus
+  dem Inserat, dann PLZ/Ort und Strasse, dann Telefonbuch und Firmenwebsite und
+  zuletzt das Handelsregister (LINDAS). Eine LINDAS-Adresse wird nur übernommen,
+  wenn Firma und PLZ zum Inserat passen. Sonst steht sie nur als Hinweis im
+  Mauszeiger der Spalte **Register**. Das gilt auch für **Alle Adressen
+  vervollständigen** und **Daten neu aus dem Internet holen**.
+- **Product Manager richtig eingestuft.** «Product Manager», «Senior Product
+  Manager» und «Product Manager 80–100%» zählen jetzt als Berufsgruppe 24
+  (Betriebswirte) statt als Führungskraft der Gruppe 1.
+- **Drei Adressen korrigiert.** Coop Restaurant Rickenbach: Breitestrasse 4,
+  9532 Rickenbach bei Wil (TG). Coop Restaurant Mels: Grossfeldstrasse 63,
+  8887 Mels (SG). Flexsis St. Gallen: Spühlstrasse 4, 9016 St. Gallen (SG).
+
+### Geändert
+
+- **Filter «Prüfliste» entfernt.** Die Spalte **Reife** zeigt den Zustand weiter.
+- **«Alle» zeigt alle Stellen.** Die Begrenzung auf 500 Einträge ist weg; beim
+  Wechsel auf «Alle» fallen Suchtext, Jobvermittler-Ausblendung, Mindestlohn
+  und Spaltenfilter weg.
+- **Spaltenbreite automatisch.** Die Spalten sind so breit wie ihr voller
+  Inhalt und nicht breiter.
+- **Grosse Stellenliste lädt schneller.** Die ersten 30 Stellen erscheinen
+  sofort, der Rest wird während der Anzeige in Blöcken nachgeladen. Lohn,
+  Reife und Treffer jeder Stelle kommen aus dem Cache, solange Stelle und
+  Einstellungen gleich bleiben.
+
 ## AutoApplication 1.2.54
 
 ### Geändert

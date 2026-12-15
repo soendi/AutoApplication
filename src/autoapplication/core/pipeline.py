@@ -59,6 +59,7 @@ from .ostjob import (
     OstjobError,
     bracket_street,
     clean_place,
+    clean_zip,
     home_coordinates,
     looks_like_place,
     parse_vacancy,
@@ -202,9 +203,13 @@ _STREET_RE = re.compile(
     r"\b([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40}?"
     r"(?:strasse|str\.|weg|platz|gasse|allee|ring|hof|rain)\s*\d+\s*[a-zA-Z]?)\b"
 )
-# Weibliche Form zuerst: «Verkäuferin/Verkäufer».
+# Weibliche Form zuerst: «Verkäuferin/Verkäufer», auch «Köchin / Koch».
 _TITLE_FEMALE_PAIR = re.compile(
-    r"\b([A-ZÄÖÜ][\wäöüß-]*?in)/([A-ZÄÖÜ][\wäöüß-]+)\b"
+    r"\b([A-ZÄÖÜ][\wäöüß-]*?in)\s*/\s*([A-ZÄÖÜ][\wäöüß-]+)\b"
+)
+# Männliche Form zuerst: «Koch / Köchin».
+_TITLE_MALE_PAIR = re.compile(
+    r"\b([A-ZÄÖÜ][\wäöüß-]+)\s*/\s*([A-ZÄÖÜ][\wäöüß-]*?in)\b"
 )
 # Männliche Form zuerst: «Exportleiter/in», «Projektleiter/innen».
 _TITLE_PAIR = re.compile(
@@ -412,6 +417,14 @@ def salutation_title(title: str, gender: str = "") -> str:
         lambda match: (
             match.group(1) if key == "f"
             else match.group(2) if key == "m"
+            else match.group(0)
+        ),
+        value,
+    )
+    value = _TITLE_MALE_PAIR.sub(
+        lambda match: (
+            match.group(2) if key == "f"
+            else match.group(1) if key == "m"
             else match.group(0)
         ),
         value,
@@ -2316,6 +2329,10 @@ class Pipeline:
         ):
             if value and value != getattr(job, key):
                 updates[key] = value
+        # Eine Angabe, die keine Strasse ist («Pizolcenter Restaurant»), und
+        # fuer die auch das Telefonbuch nichts kennt, wird geleert.
+        if job.street and not done.street and not addresses.looks_like_street(job.street):
+            updates["street"] = ""
         # Eine PLZ, die nicht zum Ort passte, wurde verworfen. Sie muss auch
         # aus der Zeile verschwinden, sonst bliebe die Mischung stehen.
         if not done.zip and job.zip and done.city:
@@ -2475,6 +2492,9 @@ class Pipeline:
             stored = self.store.get_job(job.id)
             if stored is not None and self._complete_address(Job.from_row(stored)):
                 job_changed = True
+            stored = self.store.get_job(job.id)
+            if stored is not None:
+                self._register_identity(Job.from_row(stored))
             if job_changed:
                 changed += 1
             if checked % 10 == 0:
@@ -2777,37 +2797,36 @@ class Pipeline:
         legal = str(data.get("company") or "").strip()
         if legal and normalize(legal) != normalize(job.company):
             changes["company"] = legal
-        for field in ("street", "canton"):
-            value = str(data.get(field) or "").strip()
-            if value and not getattr(job, field):
-                changes[field] = value
-        # Ort und PLZ gehören zusammen, und der Registereintrag nennt den
-        # Hauptsitz – nicht den Arbeitsort der Anzeige. Deshalb wird das Paar
-        # nur ergänzt, wenn die Anzeige beides nicht nennt; sonst bliebe etwa
-        # «3123» (Belp) mit «Mels» stehen. Ein einzelner Wert wird nur dann
-        # aus dem Register geholt, wenn er zur vorhandenen Angabe passt.
+        # LINDAS ist meistens das Mutterhaus mit dem Hauptsitz. Eine Adresse
+        # (Strasse, PLZ, Ort, Kanton) wird nur uebernommen, wenn Firma und PLZ
+        # mit dem Inserat uebereinstimmen. Sonst bleibt LINDAS reine
+        # Zusatzinformation fuer den Mauszeiger in der Spalte «Register».
         city = str(data.get("city") or "").strip()
-        zip_code = str(data.get("zip") or "").strip()
-        if city and zip_code and not job.city and not job.zip:
-            changes["city"] = city
-            changes["zip"] = zip_code
-        elif city and not job.city and job.zip and zip_code == job.zip:
-            # Dieselbe PLZ: der Ort gehört zweifelsfrei dazu.
-            changes["city"] = city
-        elif (
-            zip_code
-            and not job.zip
-            and job.city
-            and normalize(job.city) == normalize(city)
-        ):
-            # Derselbe Ort: die PLZ des Registers passt dazu.
-            changes["zip"] = zip_code
+        zip_code = clean_zip(str(data.get("zip") or ""))
+        street = str(data.get("street") or "").strip()
+        canton = str(data.get("canton") or "").strip()
+        matched = bool(job.zip and zip_code and clean_zip(job.zip) == zip_code)
+        if matched:
+            for field, value in (
+                ("street", street),
+                ("city", city),
+                ("canton", canton),
+            ):
+                if value and not getattr(job, field):
+                    changes[field] = value
         info = {
             "uid": data.get("uid") or "",
-            "legal_seat": data.get("city") or "",
-            "canton": data.get("canton") or "",
+            "legal_seat": city,
+            "canton": canton,
             "status": data.get("status") or "",
             "source": data.get("source") or kind,
+            "matched": matched,
+            "address": {
+                "street": street,
+                "zip": zip_code,
+                "city": city,
+                "canton": canton,
+            },
             # Welche Felder der Abgleich wirklich ergänzt hat - die
             # Stellenliste zeigt das ohne Blick ins Protokoll.
             "added": [
@@ -3437,11 +3456,20 @@ class Pipeline:
             if known.get("status") == "ignoriert":
                 summary.skipped += 1
                 continue
+            # Die Anzeige nennt eine andere Adresse als die gespeicherte:
+            # Dann wird die Zeile auch als fertige Zeile nochmals geprueft,
+            # damit die neue Adresse in die Liste kommt.
+            address_changed = bool(known_job) and any(
+                str(getattr(job, field, "") or "").strip()
+                and normalize(str(getattr(job, field, "") or ""))
+                != normalize(str(known_job.get(field) or ""))
+                for field in ("street", "zip", "city")
+            )
             # Fertige Zeile: Adresse, Arbeitsweg, Formular und Urteil stehen
             # schon fest. Sie wird nicht noch einmal im Netz und bei der KI
             # gesucht - sonst haengt jeder Lauf an denselben bekannten
             # Anzeigen. «Neu suchen» (Doppelklick) prueft alles erneut.
-            if not is_new and not full and self._settled(known):
+            if not is_new and not full and not address_changed and self._settled(known):
                 if str(known.get("status") or "") == "ohne_passung":
                     summary.skipped += 1
                     summary.not_matching += 1
@@ -3494,9 +3522,9 @@ class Pipeline:
             # Gehaltsvorstellung verlangt. Der Befund steuert das «G».
             self._note_salary_ask(job)
 
-            # Firmenidentität aus dem Handelsregister, dann Adresse, E-Mail
-            # und Ansprechperson ergänzen.
-            self._register_identity(job)
+            # Dieselbe Abfolge wie «Daten neu aus dem Internet holen»:
+            # zuerst Kontakt und Adresse aus dem Inserat, Telefonbuch und
+            # Firmenwebsite, erst zuletzt das Handelsregister (LINDAS).
             self._complete_job(job)
             stored = self.store.get_job(job.id)
             if stored is None:
@@ -3504,8 +3532,10 @@ class Pipeline:
                 summary.skipped += 1
                 continue
             # PLZ, Ort und Strasse pruefen und ergaenzen, dann den Weg rechnen.
-            self._complete_address(job)
-            job = Job.from_row(self.store.get_job(job.id) or stored)
+            self._complete_address(Job.from_row(stored))
+            latest = self.store.get_job(job.id) or stored
+            self._register_identity(Job.from_row(latest))
+            job = Job.from_row(self.store.get_job(job.id) or latest)
             # Zu weit weg: gar nicht erst bewerten, sondern ignorieren.
             commute = self.settings.number("search.max_commute_km", 0)
             if (
@@ -3863,9 +3893,12 @@ class Pipeline:
         stored_row = self.store.get_job(job.id)
         if stored_row is not None:
             self._complete_address(Job.from_row(stored_row))
+            # LINDAS zuletzt: Adresse nur bei uebereinstimmender PLZ.
+            latest = self.store.get_job(job.id) or stored_row
+            self._register_identity(Job.from_row(latest))
             # Der Anzeigentext ist neu: das Formular dazu wird neu geprueft,
             # sonst bliebe das «F» nach dem Neuabruf aus.
-            latest = self.store.get_job(job.id) or stored_row
+            latest = self.store.get_job(job.id) or latest
             self._mark_form(Job.from_row(latest), force=True)
         # Was jetzt gespeichert ist, darf das Auswahlfenster anbieten - nicht
         # der alte Stand: eine geloeschte Adresse kommt so nicht zurueck.

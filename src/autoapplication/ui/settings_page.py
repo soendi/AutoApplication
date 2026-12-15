@@ -593,7 +593,7 @@ class SettingsPage(QWidget):
             "Der Bewerbungsreife-Check vergleicht diese Häkchen mit den "
             "Pflichtanforderungen der Anzeige: Fordert sie etwas davon, gilt "
             "nur ein gesetztes Häkchen als Beleg. Was nicht angehakt ist, "
-            "zählt als Lücke, und die Stelle landet in der Prüfliste."
+            "zählt als Lücke."
         )
         devices_hint.setObjectName("Hint")
         devices_hint.setWordWrap(True)
@@ -751,7 +751,7 @@ class SettingsPage(QWidget):
         self.readiness_gate.setToolTip(
             "Ist eingeschaltet: Die Automatik legt nur dann einen Entwurf an, "
             "wenn keine Pflichtanforderung offen ist. Unklare oder fehlende "
-            "Anforderungen führen in die Prüfliste."
+            "Anforderungen gelten als offen."
         )
         matching_form.addRow("", self.readiness_gate)
         matching_hint = QLabel(

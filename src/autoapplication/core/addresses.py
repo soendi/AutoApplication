@@ -42,6 +42,19 @@ class Address:
         return bool(self.street and self.zip and self.city)
 
 
+def looks_like_street(value: str | None) -> bool:
+    """Sieht die Angabe wie eine Strasse mit Hausnummer aus?
+
+    «Breitestrasse 4» und «Spühlstrasse 4» sind Strassen; «Pizolcenter
+    Restaurant» ist ein Ortsteil und keine Strasse. Solche Angaben werden
+    verworfen und ueber das Telefonbuch gesucht.
+    """
+    text = " ".join(str(value or "").split())
+    if len(text) < 3:
+        return False
+    return bool(re.search(r"[A-Za-zÄÖÜäöüß]", text) and re.search(r"\d", text))
+
+
 def parse_place(value: str | None) -> tuple[str, str, str]:
     """«Haag, St. Gallen, CH» in Ortschaft, Kanton und Land zerlegen."""
     parts = [part.strip() for part in str(value or "").split(",")]
@@ -236,6 +249,10 @@ class AddressLookup:
         # Klammer des Ortes.
         if not street:
             street = bracket_street(city)
+        # Eine Angabe ohne Hausnummer ist keine Strasse («Pizolcenter
+        # Restaurant»). Dann entscheidet das Telefonbuch.
+        if street and not looks_like_street(street):
+            street = ""
         code = clean_zip(zip_code)
         place, canton, country = parse_place(city)
         # «Buchs (Sankt Gallen)» nennt den Kanton in der Klammer; er
@@ -274,17 +291,29 @@ class AddressLookup:
             # amtlich («Rapperswi-Jona» wird zu «Rapperswil-Jona»).
             place = self.official_place(place) or place
 
+        # Die Strasse bestimmt die PLZ: Passt die bisherige PLZ nicht zur
+        # Strasse (etwa «Spühlstrasse 4, 9000 St. Gallen»), gilt die PLZ der
+        # Strasse.
+        if street and code and place:
+            street_codes = self.zips_for_street(street, place)
+            if street_codes and clean_zip(code) not in street_codes:
+                code = street_codes[0]
         if not street and company:
             entry = self.phone_entry(company, place or code)
             if entry is not None and not self._entry_fits(entry, place, code):
                 # Der Eintrag gehoert zu einer anderen Ortschaft: untauglich.
                 entry = None
-            if entry is not None:
-                street = entry.street or ""
-                if not code and entry.zip:
-                    code = clean_zip(entry.zip)
-                if not place and entry.city:
-                    place = clean_place(entry.city)
+            if entry is not None and entry.street:
+                street = entry.street
+                # Die Telefonbuch-Adresse der Firma ist vollstaendig: Sie
+                # liefert auch die genaue PLZ (aus «9000 St. Gallen» wird
+                # «9016 St. Gallen» an der Spühlstrasse).
+                entry_code = clean_zip(entry.zip)
+                entry_city = clean_place(entry.city)
+                if entry_code and (not place or not entry_city or same_place(place, entry_city)):
+                    code = entry_code
+                if entry_city and (not place or same_place(place, entry_city)):
+                    place = entry_city
         return Address(street=street, zip=code, city=place)
 
     def _one_place_for_code(

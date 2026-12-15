@@ -32,7 +32,7 @@ class _Store:
     def __init__(self, jobs: list[dict]) -> None:
         self.jobs = jobs
 
-    def list_jobs(self, status=None, search="", first_seen_day=None):
+    def list_jobs(self, status=None, search="", first_seen_day=None, limit=500):
         rows = [dict(job) for job in self.jobs]
         if status:
             rows = [row for row in rows if row.get("status") == status]
@@ -762,3 +762,46 @@ def test_auto_menu_switches_the_global_automation(app, tmp_path) -> None:
     action = page.auto_menu().actions()[0]
     assert action.text() == "AutoBewerbung global einschalten"
     assert not action.isChecked()
+
+
+def test_large_list_shows_first_part_and_loads_the_rest(app, tmp_path) -> None:
+    import autoapplication.ui.jobs as jobs_module
+
+    jobs = [_job(f"j{i}", "passend") for i in range(60)]
+    page = JobsPage(_Window(jobs, tmp_path / "vorlagen.json"))
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+    from PySide6.QtTest import QTest
+
+    assert len(page._rows) == jobs_module.LOAD_FIRST_BATCH
+    assert "von 60" in page.hint.text()
+    QTest.qWait(100)
+    assert len(page._rows) == 60
+    assert page.hint.text() == "60 Stellen"
+
+
+def test_metrics_are_cached_until_the_job_or_settings_change(
+    app, tmp_path, monkeypatch
+) -> None:
+    import autoapplication.ui.jobs as jobs_module
+
+    calls: list[str] = []
+    original = jobs_module.check_readiness
+
+    def counted(job, *args, **kwargs):
+        calls.append(str(job.get("id")))
+        return original(job, *args, **kwargs)
+
+    monkeypatch.setattr(jobs_module, "check_readiness", counted)
+    jobs = [_job("a", "passend"), _job("b", "passend")]
+    window = _Window(jobs, tmp_path / "vorlagen.json")
+    page = JobsPage(window)
+    page.status.setCurrentIndex(page.status.findData(""))
+    page.refresh()
+    assert calls.count("a") == 1 and calls.count("b") == 1
+    page.refresh()
+    assert calls.count("a") == 1 and calls.count("b") == 1
+    # Eine geaenderte Stelle wird neu gerechnet, die andere bleibt im Cache.
+    jobs[0]["description"] = "Zoll Disposition neu"
+    page.refresh()
+    assert calls.count("a") == 2 and calls.count("b") == 1

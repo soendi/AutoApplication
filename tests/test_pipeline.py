@@ -2449,15 +2449,13 @@ class FakeLindas:
         return self.data
 
 
-def test_register_identity_fills_address_and_canton(tmp_path) -> None:
-    from autoapplication.core import register
-
+def test_register_identity_fills_address_when_the_zip_matches(tmp_path) -> None:
     pipeline, store, _, _ = _pipeline(tmp_path)
     pipeline.settings.set("company.zefix_enabled", True)
     pipeline.settings.set("company.source", "lindas")
     job = _job("9", "Speditionskaufmann", "Disposition", ["Spedition"])
     job.city = ""
-    job.zip = ""
+    job.zip = "9436"
     job.street = ""
     job.canton = ""
     store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
@@ -2480,21 +2478,18 @@ def test_register_identity_fills_address_and_canton(tmp_path) -> None:
     assert row["company"] == "Muster Logistik AG"
     assert row["zip"] == "9436"
     assert row["street"] == "Hauptstrasse 1"
+    assert row["city"] == "Balgach"
     # Gespeichert wird nur das Kürzel, auch wenn das Register den Namen nennt.
     assert row["canton"] == "SG"
     assert "CHE123456789" in row["raw"]
     assert "lindas" in row["raw"]
     info = json.loads(row["raw"])["register"]
-    # Nur was wirklich gefehlt hat, gilt als ergänzt - die Stellenliste
-    # zeigt genau diese Felder.
-    assert info["added"] == ["city", "zip", "street", "canton"]
+    assert info["matched"] is True
+    assert info["added"] == ["city", "street", "canton"]
 
 
 def test_register_identity_keeps_the_zip_without_the_seat(tmp_path) -> None:
-    """Die PLZ des Inserats bleibt; der Registersitz kommt nicht dazu.
-
-    «3123» (Belp) mit «Mels» (Hauptsitz der Firma) läge 200 km daneben.
-    """
+    """Die PLZ des Inserats bleibt; der Registersitz kommt nicht dazu."""
     pipeline, store, _, _ = _pipeline(tmp_path)
     pipeline.settings.set("company.zefix_enabled", True)
     pipeline.settings.set("company.source", "lindas")
@@ -2522,13 +2517,18 @@ def test_register_identity_keeps_the_zip_without_the_seat(tmp_path) -> None:
     row = store.get_job("ostjob:12")
     assert row["zip"] == "3123"
     assert row["city"] == ""
-    assert row["street"] == "Hauptstrasse 1"
+    assert row["street"] == ""
+    # Der Kanton folgt der PLZ des Inserats (3123 Belp), nicht dem Register.
+    assert row["canton"] == "BE"
     info = json.loads(row["raw"])["register"]
-    assert info["added"] == ["street", "canton"]
+    assert info["matched"] is False
+    assert info["added"] == []
+    assert info["address"]["zip"] == "8887"
+    assert info["address"]["street"] == "Hauptstrasse 1"
 
 
 def test_register_identity_keeps_the_advertised_place(tmp_path) -> None:
-    """Steht der Ort im Inserat, kommt die Register-PLZ nicht dazu."""
+    """Ohne passende PLZ kommt die Register-Adresse nicht in die Liste."""
     pipeline, store, _, _ = _pipeline(tmp_path)
     pipeline.settings.set("company.zefix_enabled", True)
     pipeline.settings.set("company.source", "lindas")
@@ -2554,6 +2554,7 @@ def test_register_identity_keeps_the_advertised_place(tmp_path) -> None:
     row = store.get_job("ostjob:13")
     assert row["city"] == "Vilters-Wang"
     assert row["zip"] == ""
+    assert json.loads(row["raw"])["register"]["matched"] is False
 
 
 def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
@@ -2696,6 +2697,10 @@ def test_register_identity_fills_city_for_the_same_zip(tmp_path) -> None:
         ("Logistiker (all genders) 100 %", "m", "Logistiker"),
         ("Lagermitarbeiter (a) 60%", "f", "Lagermitarbeiter"),
         ("Verkäuferin/Verkäufer (m/w/d), 60-80 %", "f", "Verkäuferin"),
+        ("Köchin / Koch (w/m/d)", "m", "Koch"),
+        ("Köchin / Koch (w/m/d)", "f", "Köchin"),
+        ("Koch / Köchin", "m", "Koch"),
+        ("Koch / Köchin", "f", "Köchin"),
     ],
 )
 def test_salutation_title_shortens_for_mail_and_letter(

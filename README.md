@@ -1,4 +1,4 @@
-# AutoApplication 1.2.54
+# AutoApplication 1.2.55
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -16,8 +16,10 @@ stillen Updates.
    eingeschaltet.
 2. **Anzeige auslesen.** Die KI liest Titel, Beschreibung und Bewerbungsadresse
    aus der Anzeige. Zusätze ohne Bezug zur Stelle – Gendermarken wie `(m/w/d)`
-   oder `(gn*)`, Inserats-, Referenz- und Job-IDs – fallen weg; die
-   Berufsbezeichnung steht immer in der männlichen Form. Anschliessend werden
+   oder `(gn*)`, Inserats-, Referenz- und Job-IDs – fallen weg. In der
+   Stellenübersicht bleibt der Titel aus der Anzeige unverändert; für Mail
+   und Anschreiben wird die Berufsbezeichnung in die gewählte Anredeform
+   gesetzt. Anschliessend werden
    Stichworte bestimmt (per KI oder lokal aus den Portalangaben und dem
    Stichwortverzeichnis der Vorlagen). Interessen und Fähigkeiten aus dem Profil
    fliessen in die Auswertung ein.
@@ -411,10 +413,13 @@ nach der amtlichen Schreibweise korrigiert («8645 Rapperswi-Jona» wird zu
 PLZ entscheidet das Telefonbuch), und «Haag, St. Gallen, CH» wird zu
 «9469 Haag». Fehlt die Strasse, fragt AutoApplication das Telefonbuch
 (search.ch); Sonderzeichen fallen beim Suchtext weg («Müller & Söhne AG» wird
-zu «Müller Söhne AG»). Findet sich nichts, bleibt die Zeile leer („–“): Die
-KI ist an der Firmenadresse bewusst nicht beteiligt, damit im Brief nie eine
-erfundene Adresse steht. Je Firma wird nur einmal gesucht, und vorhandene
-Adressen werden bei späteren Läufen nachgetragen.
+zu «Müller Söhne AG»). Erst zuletzt prüft AutoApplication das
+Handelsregister (LINDAS). Eine Adresse von dort wird nur übernommen, wenn
+Firma und PLZ zum Inserat passen; sonst steht sie nur als Hinweis im
+Mauszeiger der Spalte **Register**. Findet sich nichts, bleibt die Zeile leer
+(„–“): Die KI ist an der Firmenadresse bewusst nicht beteiligt, damit im
+Brief nie eine erfundene Adresse steht. Je Firma wird nur einmal gesucht, und
+vorhandene Adressen werden bei späteren Läufen nachgetragen.
 - **Arbeitsweg.** Sind Strasse, PLZ und Ort beisammen, berechnet
 AutoApplication den Weg ab der eigenen Adresse für alle Stellen, die noch
 keinen zeigen. Fehlt die Strasse, gilt der Mittelpunkt der Ortschaft (der
@@ -425,7 +430,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.54-Setup.exe` von der
+`AutoApplication-1.2.55-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -625,7 +630,7 @@ Mit Schlüssel übernimmt die KI vier Aufgaben:
 
 | Aufgabe | Ergebnis |
 | --- | --- |
-| Anzeige auslesen | sauberer Titel (männliche Form, ohne `(m/w/d)`, `(gn*)`, IDs), bereinigte Beschreibung, Bewerbungsadresse |
+| Anzeige auslesen | Originaltitel für die Liste, Anredeform für Mail und Anschreiben (ohne `(m/w/d)`, `(gn*)`, IDs), bereinigte Beschreibung, Bewerbungsadresse |
 | Stichworte | Grundlage für die Wahl der Vorlage |
 | Mailtext | kurze Mail mit Betreff: Fundort und Anlass, passende Anforderungen, Verweis auf Anschreiben und Unterlagen |
 | Anschreiben | der ganze Brief für das PDF im Ordner `anschreiben`, wird als erster Anhang mitgeschickt |
@@ -845,10 +850,11 @@ eine von drei Stufen: **erfüllt** (mit Beleg aus dem Profil), **unklar**
 **nicht erfüllt** (etwa ein geforderter Ausweis fehlt). Der Mauszeiger über
 der Spalte nennt den Grund.
 
-Der Punkt **Prüfliste** zeigt alle offenen Stellen mit mindestens einer
-offenen Anforderung. Die Automatik legt nur dann einen Entwurf an, wenn keine
-Pflichtanforderung offen ist; sonst bleibt die Stelle in der Prüfliste. Von
-Hand bewerben bleibt möglich. Die Angaben stehen unter **Einstellungen →
+Die Spalte **Reife** zeigt, ob eine Stelle offene Anforderungen hat. Die
+frühere Auswahl **Prüfliste** gibt es nicht mehr; **Alle** zeigt sämtliche
+gespeicherten Stellen. Die Automatik legt nur dann einen Entwurf an, wenn
+keine Pflichtanforderung offen ist. Von Hand bewerben bleibt möglich. Die
+Angaben stehen unter **Einstellungen →
 Persönliches → Ausbildung** und die Häkchen für Ausweise und Bewilligungen;
 abschalten lässt
 sich die Prüfung mit **Automatik nur bei erfüllten Pflichtanforderungen**
@@ -881,9 +887,11 @@ Sitz und Kanton; vorhandene Angaben bleiben stehen. Jede Firma wird je Lauf
 nur einmal gefragt.
 
 Die Stellenliste zeigt den Abgleich in der Spalte **Register**: Dort steht die
-Quelle (*LINDAS* oder *Zefix*); der Tooltip nennt UID, Sitz, Kanton und die
+Quelle (*LINDAS* oder *Zefix*); der Tooltip nennt UID, Sitz, Kanton, die
 Felder, die der Abgleich ergänzt hat (zum Beispiel «Ergänzt: Adresse,
-Kanton»). Ohne Abgleich bleibt die Spalte leer.
+Kanton»), und die Adresse aus LINDAS. Übernommen wird die LINDAS-Adresse nur,
+wenn Firma und PLZ zum Inserat passen; sonst steht sie nur als Hinweis im
+Tooltip. Ohne Abgleich bleibt die Spalte leer.
 
 Ohne Zugangsdaten läuft der Abgleich über die **offenen Daten des Bundes**
 (LINDAS, `lindas.admin.ch`). Der Datensatz wird täglich aus Zefix

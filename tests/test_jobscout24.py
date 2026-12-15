@@ -657,6 +657,39 @@ TEXT_ONLY_DETAIL = """
 """
 
 
+def test_jobposting_locality_drops_the_repeated_street() -> None:
+    page = """
+<script type="application/ld+json">{"@context": "https://schema.org", "@graph": [
+ {"@type": "JobPosting", "title": "Köchin / Koch",
+  "description": "Kalte und warme Speisen.",
+  "datePosted": "2026-12-01",
+  "hiringOrganization": {"@type": "Organization", "name": "Coop Restaurant"},
+  "jobLocation": {"@type": "Place", "address": {"@type": "PostalAddress",
+    "addressCountry": "CH", "streetAddress": "Breitestrasse 4",
+    "addressLocality": "Rickenbach bei Wil - Breitestrasse 4", "postalCode": "9532"}}}
+]}</script>
+"""
+    job = parse_detail(page, FIRST)
+    assert job is not None
+    assert (job.street, job.zip, job.city) == (
+        "Breitestrasse 4",
+        "9532",
+        "Rickenbach bei Wil",
+    )
+
+    page2 = page.replace(
+        '"streetAddress": "Breitestrasse 4"',
+        '"streetAddress": "Pizolcenter Restaurant"',
+    ).replace(
+        '"addressLocality": "Rickenbach bei Wil - Breitestrasse 4"',
+        '"addressLocality": "Mels Pizolcenter Restaurant"',
+    ).replace('"postalCode": "9532"', '"postalCode": "8887"')
+    job2 = parse_detail(page2, FIRST)
+    assert job2 is not None
+    # «Pizolcenter Restaurant» ist keine Strasse; das Telefonbuch sucht sie.
+    assert (job2.street, job2.zip, job2.city) == ("", "8887", "Mels")
+
+
 def test_a_page_without_jobposting_reads_the_visible_text() -> None:
     reference = date(2026, 12, 14)
     assert parse_detail(TEXT_ONLY_DETAIL, FIRST) is None
@@ -670,6 +703,24 @@ def test_a_page_without_jobposting_reads_the_visible_text() -> None:
     assert job.contact_email == "jobs@wuerth-management.com"
     assert "SAP FI/CO" in job.description
     assert job.raw["jobscout24"]["detail_fallback"] is True
+
+
+def test_fallback_reads_street_city_and_zip_from_the_location_block() -> None:
+    page = TEXT_ONLY_DETAIL.replace(
+        '<p class="text">Standort(e)</p><ul><li class="x">'
+        '<p class="text grid-c_1">9400</p></li></ul>',
+        '<p class="text">Standort(e)</p><ul><li class="x">'
+        '<p class="text grid-c_1">Breitestrasse 4,</p>'
+        '<p class="text grid-c_1">9532 Rickenbach bei Wil - Breitestrasse 4</p>'
+        '</li></ul>',
+    )
+    job = jobscout24.parse_detail_text(page, FIRST, date(2026, 12, 14))
+    assert job is not None
+    assert (job.street, job.zip, job.city) == (
+        "Breitestrasse 4",
+        "9532",
+        "Rickenbach bei Wil",
+    )
 
 
 def test_the_fallback_needs_a_title() -> None:

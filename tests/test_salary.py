@@ -44,6 +44,19 @@ from autoapplication.core.salary import (
 TODAY = date(2026, 12, 8)
 
 
+def test_product_manager_is_not_classified_as_a_manager() -> None:
+    # Die Berufsliste führt «Product Manager» in Gruppe 24 (Betriebswirte),
+    # nicht in Gruppe 1 (Führungskräfte) über das Wort «manager».
+    proof = group_proof("Product Manager")
+    assert proof["group"] == "24"
+    assert "Product Manager" in proof["detail"]
+    assert group_proof("Senior Product Manager")["group"] == "24"
+    assert group_proof("Product Manager 80-100%")["group"] == "24"
+    offer = salary_offer({}, "Product Manager", "")
+    assert offer["group"] == "24"
+    assert offer["rounded"] < salary_offer({}, "Manager", "")["rounded"]
+
+
 def test_asks_for_salary() -> None:
     assert asks_for_salary("Bitte senden Sie uns Ihre Gehaltsvorstellung.")
     assert asks_for_salary("Salärvorstellung erbeten")
