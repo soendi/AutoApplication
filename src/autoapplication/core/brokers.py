@@ -18,6 +18,7 @@ from .text import normalize
 # Wörter und Wortpaare, die im Firmennamen auf Vermittlung hindeuten.
 _WORDS = re.compile(
     r"\b(?:personalverleih|personalleasing|personalvermittlung|personalberatung"
+    r"|personal\s+consulting|personalconsulting"
     r"|personaldienst(?:leistung|leister)?|jobvermittlung|stellenvermittlung"
     r"|arbeitsvermittlung|vermittlungsagentur|recruiting|recruitment|staffing"
     r"|tempor(?:a|ae|ä)r(?:arbeit|buero|büro)?|jobcenter|headhunting"

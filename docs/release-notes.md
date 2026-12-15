@@ -1,3 +1,23 @@
+## AutoApplication 1.2.56
+
+### Behoben
+
+- **Ansprechperson bei ostjob.ch.** Der Kontaktblock wie «Halter Reto» wird
+  jetzt gelesen: «Herr Halter». Bisher blieb die Person leer, weil der Name
+  in der Reihenfolge Nachname Vorname steht.
+- **Falscher «Herr Fischer» aus versteckten Seitendaten.** «Hotel» im
+  versteckten JSON der Anzeigenseite galt wegen der Endung «tel» als
+  Telefonhinweis; daneben stand «Georg Fischer». Der Name ist kein Kontakt
+  mehr. Ein echtes «Tel.» bleibt ein Hinweis.
+- **Jobvermittler «Personal Consulting».** Firmen mit «Personal Consulting»
+  im Namen werden als Jobvermittler erkannt und vorgeschlagen.
+
+### Geändert
+
+- **Rechtsklick auf «Jetzt Stellen neu suchen».** Die zwei Punkte heissen
+  «Alle Stellen suchen und Adressen prüfen» (wie ein Doppelklick) und
+  «Alle Adressen prüfen».
+
 ## AutoApplication 1.2.55
 
 ### Behoben

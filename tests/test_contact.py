@@ -90,6 +90,24 @@ def test_name_pair_needs_a_contact_hint() -> None:
     )
 
 
+def test_hotel_in_hidden_json_is_no_contact_hint() -> None:
+    # Im versteckten JSON der ostjob-Seite stand «Hotel» direkt neben
+    # «Georg Fischer». «Hotel» endet auf «tel» und galt darum als
+    # Telefonhinweis. Der Name ist keine Ansprechperson.
+    block = (
+        '\\u003ca href=\\"/job/suche-hotel-in-chur-gr-7000-radius-10km\\">'
+        "Hotel\\u003c/a>) die bei Firmen wie Bernina, CEDES, Georg Fischer oder "
+        "Davos Klosters Mountains zu vergeben sind."
+    )
+    assert text.contact_person_by_name(block, "ostjob.ch") == ""
+    assert text.contact_person_by_name(block) == ""
+    # Ein echtes «Tel.» bleibt ein Hinweis.
+    assert (
+        text.contact_person_by_name("Auskunft: Lydia Müller, Tel. 071 123 45 67")
+        == "Frau Müller"
+    )
+
+
 def test_portal_contact_block_is_no_contact() -> None:
     # Der Kontaktblock von ostjob.ch nennt dessen eigene Leute, nicht die
     # Ansprechperson der Stelle.

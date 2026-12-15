@@ -319,6 +319,39 @@ def test_the_head_office_address_is_no_address_for_the_job() -> None:
     assert (job.street, job.zip) == ("", "")
 
 
+def test_contact_block_reads_the_name_in_last_name_first_order() -> None:
+    # ostjob.ch schreibt im Kontaktblock «Halter Reto» (Nachname zuerst).
+    item = {
+        "id": 1134939,
+        "title": "Fertigungsplaner AVOR (a)",
+        "company": {
+            "name": "Halter Personal Consulting GmbH",
+            "street": "Schwalbenweg",
+            "house_number": "2",
+            "zip": "9436",
+            "city": "Balgach",
+        },
+        "contact": (
+            "Halter Personal Consulting GmbH\nHalter Reto\n"
+            "Schwalbenweg 2\nCH-9436 Balgach"
+        ),
+    }
+    job = parse_vacancy(item)
+    assert job.contact_name == "Herr Halter"
+    assert job.contact_email == ""
+    assert (job.street, job.zip, job.city) == ("Schwalbenweg 2", "9436", "Balgach")
+
+
+def test_contact_block_reads_the_normal_order_too() -> None:
+    item = {
+        "id": 1,
+        "title": "Fertigungsplaner",
+        "company": {"name": "Muster AG"},
+        "contact": "Muster AG\nReto Halter\nStrasse 1\n9000 Ort",
+    }
+    assert parse_vacancy(item).contact_name == "Herr Halter"
+
+
 def test_the_same_town_keeps_the_company_address() -> None:
     item = {
         "id": 1,

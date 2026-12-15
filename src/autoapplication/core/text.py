@@ -765,7 +765,7 @@ _PERSON_PAIR_RE = re.compile(
 # Nur in der Naehe eines Kontakt- oder Auskunftshinweises gilt das Paar als
 # Ansprechperson; ein Name mitten im Fliesstext bleibt aussen vor.
 _PERSON_CONTEXT_RE = re.compile(
-    r"kontakt|ansprech|auskunft|fragen|bewerb|telefon|tel\b|\+4\d|hr-?team",
+    r"kontakt|ansprech|auskunft|fragen|bewerb|telefon|\btel\b|\+4\d|hr-?team",
     re.IGNORECASE,
 )
 _PERSON_CONTEXT_WINDOW = 160
@@ -795,10 +795,15 @@ def contact_persons_by_name(
             continue
         if not (is_last_name(family) or is_last_name(family.split("-")[-1])):
             continue
-        around = text[
-            max(0, match.start() - _PERSON_CONTEXT_WINDOW) :
-            match.end() + _PERSON_CONTEXT_WINDOW
-        ]
+        # Das Fenster an Wortgrenzen schneiden: sonst wuerde aus «Hotel»
+        # am Fensterrand «tel» und «Hotel» gaelte als Telefonhinweis.
+        start = max(0, match.start() - _PERSON_CONTEXT_WINDOW)
+        while start > 0 and text[start - 1].isalnum() and text[start].isalnum():
+            start -= 1
+        end = min(len(text), match.end() + _PERSON_CONTEXT_WINDOW)
+        while end < len(text) and text[end - 1].isalnum() and text[end].isalnum():
+            end += 1
+        around = text[start:end]
         if not _PERSON_CONTEXT_RE.search(around):
             continue
         if label and label in around.casefold():

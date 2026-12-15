@@ -22,6 +22,7 @@ from typing import Any, Callable
 from . import geocode
 from .config import Settings
 from .models import Job
+from .names import gender_of, is_first_name, is_last_name, last_name
 from .text import (
     CANTONS,
     contact_name,
@@ -293,6 +294,45 @@ def _first_coordinate(item: dict[str, Any]) -> tuple[float | None, float | None]
     return None, None
 
 
+def _contact_block_person(value: str, company: str = "") -> str:
+    """Ansprechperson aus dem Kontaktblock auch in der Form «Halter Reto».
+
+    ostjob.ch schreibt Namen im Kontaktblock oft «Nachname Vorname» (etwa
+    «Halter Reto»). Bekannte Vor- und Nachnamen ergeben die Anrede; ohne
+    klare Namen bleibt das Ergebnis leer.
+    """
+    plain = strip_html(value)
+    if not plain:
+        return ""
+    company_key = normalize(company)
+    for line in plain.splitlines():
+        clean = " ".join(line.split()).strip(" ,;:-")
+        if not clean:
+            continue
+        key = normalize(clean)
+        if company_key and (
+            key == company_key or company_key.startswith(f"{key} ")
+        ):
+            continue
+        tokens = clean.split()
+        if len(tokens) != 2:
+            continue
+        first, second = tokens
+        # Normale Schreibweise «Vorname Nachname».
+        if is_first_name(first) and is_last_name(second):
+            gender = gender_of(first)
+            if gender:
+                surname = last_name(second) or second
+                return f"{'Herr' if gender == 'm' else 'Frau'} {surname}"
+        # Vertauschte Schreibweise «Nachname Vorname».
+        if is_last_name(first) and is_first_name(second):
+            gender = gender_of(second)
+            if gender:
+                surname = last_name(first) or first
+                return f"{'Herr' if gender == 'm' else 'Frau'} {surname}"
+    return ""
+
+
 def _street(company: dict[str, Any], item: dict[str, Any]) -> str:
     """Strasse samt Hausnummer der Firma, wie sie das Portal mitgibt."""
     street = str(
@@ -400,12 +440,15 @@ def parse_vacancy(
         zip_code = clean_zip(company.get("zip") or "")
     # «St. Gallen (Neumarkt 4)»: der Ort nennt die Strasse in der Klammer.
     street = street or bracket_street(place_raw)
+    company_name = str(
+        _pick(item, "companyName", "company_name") or company.get("name") or ""
+    ).strip()
     return Job(
         id=f"ostjob:{source_id}",
         source="ostjob",
         source_id=source_id,
         title=title,
-        company=str(_pick(item, "companyName", "company_name") or company.get("name") or "").strip(),
+        company=company_name,
         city=city,
         zip=zip_code,
         street=street,
@@ -427,7 +470,11 @@ def parse_vacancy(
             )
         ).strip(),
         contact_email=contact_email,
-        contact_name=contact_person(contact_block) or contact_name(contact_block),
+        contact_name=(
+            contact_person(contact_block)
+            or contact_name(contact_block)
+            or _contact_block_person(contact_block, company_name)
+        ),
         published=parsed.isoformat(),
         description=description,
         keywords=keywords,

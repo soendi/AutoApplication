@@ -587,14 +587,19 @@ def test_clear_filters_removes_all_column_filters(app, tmp_path) -> None:
 def test_right_click_offers_completing_all_addresses(app, tmp_path) -> None:
     page = _page(tmp_path, [_job("a")])
     calls: list[str] = []
+    page.window.run_full_search = lambda: calls.append("voll")
     page.window.complete_all_addresses = lambda: calls.append("adressen")
 
     menu = page._address_menu()
     actions = menu.actions()
 
-    assert [action.text() for action in actions] == ["Alle Adressen vervollständigen"]
+    assert [action.text() for action in actions] == [
+        "Alle Stellen suchen und Adressen prüfen",
+        "Alle Adressen prüfen",
+    ]
     actions[0].trigger()
-    assert calls == ["adressen"]
+    actions[1].trigger()
+    assert calls == ["voll", "adressen"]
 
 
 def test_right_click_on_the_search_button_requests_its_menu(app) -> None:

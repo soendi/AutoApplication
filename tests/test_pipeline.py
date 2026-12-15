@@ -2779,6 +2779,7 @@ def test_looks_like_broker_recognises_placement_firms() -> None:
     assert looks_like_broker("Adecco Switzerland AG")
     assert looks_like_broker("Muster Personalverleih AG")
     assert looks_like_broker("Rockstar Recruiting AG")
+    assert looks_like_broker("Halter Personal Consulting GmbH")
     assert not looks_like_broker("Muster Logistik AG")
     assert not looks_like_broker("Personal Restaurants AG")
 
@@ -3348,6 +3349,50 @@ def test_letter_ai_gets_the_rendered_template(tmp_path) -> None:
     assert "Muster Logistik AG" in captured["template"]
     assert "Betreff:" in captured["template"]
     assert outlook.drafts
+
+
+def test_refresh_job_reads_ostjob_contact_block_and_ignores_hotel_json(tmp_path) -> None:
+    # Die Anzeige nennt «Halter Reto». Im versteckten JSON der Seite stand
+    # «Hotel» neben «Georg Fischer» und wurde früher zu «Herr Fischer».
+    page = (
+        '<script>{"description":"Firmen wie Bernina, CEDES, '
+        'Hotel\\u003c/a>, Georg Fischer oder Davos Klosters Mountains"}</script>'
+    )
+    pipeline, store, _, _ = _pipeline(tmp_path, page_fetcher=lambda url: page)
+    old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    old.company = "Halter Personal Consulting GmbH"
+    old.city = "Balgach"
+    old.zip = "9436"
+    old.street = "Schwalbenweg 2"
+    old.contact_name = "Herr Fischer"
+    old.contact_email = ""
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 7,
+            "title": "Fertigungsplaner AVOR (a)",
+            "workplace_zip": "9436",
+            "workplace_city": "Balgach",
+            "company": {
+                "name": "Halter Personal Consulting GmbH",
+                "street": "Schwalbenweg",
+                "house_number": "2",
+                "zip": "9436",
+                "city": "Balgach",
+            },
+            "activity": "<p>Fertigung planen.</p>",
+            "contact": (
+                "Halter Personal Consulting GmbH\nHalter Reto\n"
+                "Schwalbenweg 2\nCH-9436 Balgach"
+            ),
+        }
+    )
+
+    result = pipeline.refresh_job("ostjob:7")
+
+    row = store.get_job("ostjob:7")
+    assert row["contact_name"] == "Herr Halter"
+    assert "Fischer" not in {item.value for item in result.contact.names}
 
 
 def test_refresh_job_clears_contact_when_the_page_has_none(tmp_path) -> None:

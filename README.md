@@ -1,4 +1,4 @@
-# AutoApplication 1.2.55
+# AutoApplication 1.2.56
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -217,8 +217,9 @@ einfache Lauf bei jeder Stelle, die noch kein Ergebnis hat, und zwar ohne
 Grenze: nach einem Lauf steht das **F** bei allen. Kontaktdaten und
 abgelaufene Anzeigen nimmt er je Lauf 15 Stück. Doppelte Einträge werden übersprungen, und der
 Zustand der Checkbox bleibt für den nächsten Start erhalten.
-Ein **Rechtsklick** auf **Jetzt Stellen neu suchen** bietet **Alle Adressen
-vervollständigen**: AutoApplication prüft für alle gespeicherten Stellen die
+Ein **Rechtsklick** auf **Jetzt Stellen neu suchen** bietet **Alle Stellen suchen
+und Adressen prüfen** (wie ein Doppelklick) und **Alle Adressen prüfen**:
+AutoApplication prüft für alle gespeicherten Stellen die
 Ansprechperson (Anrede oder Vorname ist Pflicht) und die Adresse, gleicht PLZ
 und Ort ab, ergänzt fehlende PLZ und Strassen (Telefonbuch), berechnet den
 Arbeitsweg für Stellen ohne Weg und setzt Stellen jenseits des eingestellten
@@ -430,7 +431,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.55-Setup.exe` von der
+`AutoApplication-1.2.56-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

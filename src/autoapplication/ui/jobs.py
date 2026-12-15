@@ -2616,13 +2616,20 @@ class JobsPage(QWidget):
         self.window.run_full_search()
 
     def _search_menu(self, position: QPoint) -> None:
-        """Rechtsklick auf «Jetzt Stellen suchen»: alle Adressen nachziehen."""
+        """Rechtsklick auf «Jetzt Stellen suchen»: Suche und Adressen."""
         self._address_menu().exec(position)
 
     def _address_menu(self) -> QMenu:
         """Menü des Rechtsklicks; getrennt, damit es prüfbar bleibt."""
         menu = QMenu(self)
-        action = menu.addAction("Alle Adressen vervollständigen")
+        full = menu.addAction("Alle Stellen suchen und Adressen prüfen")
+        full.setStatusTip(
+            "Wie ein Doppelklick auf den Knopf: prüft alle gespeicherten "
+            "Stellen ohne Begrenzung – Kontaktdaten, Bewerbungsformular und "
+            "abgelaufene Anzeigen."
+        )
+        full.triggered.connect(self.window.run_full_search)
+        action = menu.addAction("Alle Adressen prüfen")
         action.setStatusTip(
             "Prüft Adressen und Ansprechpersonen aller gespeicherten Stellen "
             "(Anrede oder Vorname ist Pflicht), gleicht PLZ und Ort ab, holt "
