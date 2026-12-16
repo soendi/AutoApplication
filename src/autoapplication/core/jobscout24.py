@@ -935,6 +935,11 @@ def search_jobs(
     Stelle stehen und wird im Protokoll gezaehlt – verworfen wird nur, was
     sicher zu weit weg ist.
 
+    Jede passende Anzeige wird auf ihrer Detailseite nachgeladen - auch bei
+    vielen Treffern. Dort stehen die vollstaendige Adresse, der Text und der
+    Kontakt; ohne Detailseite hatte die Stellenliste keine Adresse, waehrend
+    «Daten neu aus dem Internet holen» sie fand.
+
     ``pages`` sammelt die geladenen Detailseiten je Adresse. Die Pipeline
     liest sie daraus, statt dieselbe Seite ein zweites Mal zu holen.
     """
@@ -946,7 +951,6 @@ def search_jobs(
     location = town(settings)
     terms = settings.search_terms() or [""]
     max_pages = max(1, int(settings.number("search.max_pages", 1) or 1))
-    budget = max(0, int(settings.number("search.jobscout24_details", 40) or 0))
     limit = distance_limit_km(settings)
 
     def distance_of(job: Job) -> float | None:
@@ -1013,45 +1017,39 @@ def search_jobs(
     for card in candidates:
         job = card
         html = ""
-        if budget > 0:
-            try:
-                html = client.detail_page(card.source_id)
-            except Jobscout24Error as exc:
-                log.warning("jobscout24: %s (%s)", exc, card.source_id)
+        try:
+            html = client.detail_page(card.source_id)
+        except Jobscout24Error as exc:
+            log.warning("jobscout24: %s (%s)", exc, card.source_id)
+            skipped += 1
+        else:
+            fresh = detail_job(html, card.source_id, home, reference)
+            if fresh is None:
                 skipped += 1
             else:
-                budget -= 1
-                fresh = detail_job(html, card.source_id, home, reference)
-                if fresh is None:
-                    skipped += 1
-                else:
-                    job = replace(
-                        fresh,
-                        title=fresh.title or card.title,
-                        company=fresh.company or card.company,
-                        canton=fresh.canton or card.canton,
+                job = replace(
+                    fresh,
+                    title=fresh.title or card.title,
+                    company=fresh.company or card.company,
+                    canton=fresh.canton or card.canton,
+                )
+                # PLZ und Ort stammen aus derselben Anzeige. Fehlt beides
+                # auf der Detailseite, gilt die Karte; fehlt nur der Ort,
+                # wird er zur PLZ gesucht und nicht von der Karte
+                # danebengesetzt.
+                if not fresh.city and not fresh.zip:
+                    old_contact = (
+                        job.contact_street,
+                        job.contact_zip,
+                        job.contact_city,
                     )
-                    # PLZ und Ort stammen aus derselben Anzeige. Fehlt beides
-                    # auf der Detailseite, gilt die Karte; fehlt nur der Ort,
-                    # wird er zur PLZ gesucht und nicht von der Karte
-                    # danebengesetzt.
-                    if not fresh.city and not fresh.zip:
-                        old_contact = (
-                            job.contact_street,
-                            job.contact_zip,
-                            job.contact_city,
-                        )
-                        contact_follows = (
-                            not any(old_contact)
-                            or old_contact == (job.street, job.zip, job.city)
-                        )
-                        job = replace(job, city=card.city)
-                        if contact_follows:
-                            job = replace(job, contact_city=card.city)
-        else:
-            # Ohne Detailseite bleibt nur der Auszug der Karte - die Stelle
-            # geht nicht verloren und laesst sich spaeter neu abrufen.
-            skipped += 1
+                    contact_follows = (
+                        not any(old_contact)
+                        or old_contact == (job.street, job.zip, job.city)
+                    )
+                    job = replace(job, city=card.city)
+                    if contact_follows:
+                        job = replace(job, contact_city=card.city)
         job = ready(job)
         distance = job.distance_km
         if limit > 0 and distance is not None and distance > limit:

@@ -1,3 +1,20 @@
+## AutoApplication 1.2.62
+
+### Behoben
+
+- **Adresse bei jeder gefundenen Stelle.** Bei JobScout24 wurde je Suchlauf
+  hoechstens 40 Detailseiten geladen. Bei mehr Treffern hatten die uebrigen
+  Stellen nur die Angaben der Suchseite und darum meist keine Adresse.
+  «Daten neu aus dem Internet holen» lud die Detailseite nach und fand die
+  Adresse. Jetzt wird jede passende Anzeige vor dem Speichern vollstaendig
+  geladen; danach laufen pro Stelle dieselbe Adresssuche und PLZ/Ort-Pruefung
+  wie beim Neuladen.
+- **Kein Firmensitz an einen anderen Arbeitsort gehaengt.** Strasse, Hausnummer
+  und PLZ des Firmensitzes gelten nur, wenn der Sitz in derselben Gemeinde
+  liegt wie die Stelle. Sonst entstand etwa «Pumpwerkstrasse 4, 9542
+  Münchwilen» aus dem Sitz in Sirnach und dem Arbeitsort. Die Firmenwebsite
+  wird je Ort zwischengespeichert, nicht nur je Firma.
+
 ## AutoApplication 1.2.61
 
 ### Behoben

@@ -750,6 +750,27 @@ def test_run_search_fills_address_from_company_website(tmp_path) -> None:
     assert job["zip"] == "9436"
 
 
+def test_head_office_street_is_not_mixed_with_another_workplace_zip(tmp_path) -> None:
+    job = replace(
+        MATCHING,
+        id="ostjob:filiale",
+        source_id="filiale",
+        city="Münchwilen",
+        zip="9542",
+        street="",
+        raw={
+            "company": {
+                "name": "Hans Eisenring AG Küchenbau",
+                "street": "Pumpwerkstrasse",
+                "houseNumber": "4",
+                "zip": "8370",
+                "city": "Sirnach",
+            }
+        },
+    )
+    assert Pipeline._portal_address(job) == ("", "9542")
+
+
 def test_portal_address_needs_no_web_lookup(tmp_path) -> None:
     from dataclasses import replace
 

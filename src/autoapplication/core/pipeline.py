@@ -1653,16 +1653,34 @@ class Pipeline:
     # ------------------------------------------------------------------
     @staticmethod
     def _portal_address(job: Job) -> tuple[str, str]:
-        """Adresse aus den Portalangaben - ohne Netzzugriff."""
+        """Adresse aus den Portalangaben - ohne Netzzugriff.
+
+        Strasse, Hausnummer und PLZ des Firmensitzes gelten nur, wenn der
+        Sitz in derselben Gemeinde liegt wie die Stelle. Sonst wuerde aus
+        «Pumpwerkstrasse 4, 8370 Sirnach» und dem Arbeitsort «9542
+        Münchwilen» eine falsche Mischadresse. Die Hausnummer gehoert nur
+        zur Strasse des Firmensitzes, nicht zu einer Arbeitsstrasse.
+        """
         raw = job.raw if isinstance(job.raw, dict) else {}
         company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
-        street = str(job.street or company.get("street") or "").strip()
-        number = str(company.get("houseNumber") or "").strip()
-        if street and number and number not in street.split():
-            street = f"{street} {number}"
-        zip_code = str(
-            job.zip or company.get("zip") or raw.get("workplaceZip") or ""
-        ).strip()
+        place = clean_place(job.city)
+        company_place = clean_place(str(company.get("city") or ""))
+        same_place = not (place and company_place) or addresses.same_place(
+            place, company_place
+        )
+        street = str(job.street or "").strip()
+        if not street and same_place:
+            street = str(company.get("street") or "").strip()
+            number = str(company.get("houseNumber") or "").strip()
+            if street and number and number not in street.split():
+                street = f"{street} {number}"
+        zip_code = str(job.zip or "").strip()
+        if not zip_code:
+            zip_code = str(
+                (company.get("zip") if same_place else "")
+                or raw.get("workplaceZip")
+                or ""
+            ).strip()
         return street, zip_code
 
     @staticmethod
@@ -1729,7 +1747,10 @@ class Pipeline:
         if not homepage:
             return street, zip_code, ""
         domain = domain_of(homepage) or homepage
-        cached = self._address_cache.get(domain)
+        # Je Ort zwischenspeichern: eine Firma mit mehreren Standorten hat an
+        # jedem Ort eine eigene Adresse.
+        cache_key = f"{domain}|{normalize(job.city)}"
+        cached = self._address_cache.get(cache_key)
         if cached:
             found_street, found_zip, found_city = cached
             return (
@@ -1751,7 +1772,8 @@ class Pipeline:
             place = place or found_city
             if street and zip_code and place:
                 break
-        self._address_cache[domain] = (street, zip_code, place)
+        if street or zip_code or place:
+            self._address_cache[cache_key] = (street, zip_code, place)
         return street, zip_code, place
 
     @staticmethod

@@ -111,9 +111,6 @@ DEFAULTS: dict[str, Any] = {
         # Zweite Stellequelle: JobScout24 (zeigt dieselben Inserate wie
         # jobs.ch, mit vollem Text). Aus = nur ostjob.ch.
         "jobscout24_enabled": False,
-        # Wie viele Anzeigen je Lauf vollstaendig nachgeladen werden; der Rest
-        # bleibt mit dem Auszug der Suchseite stehen.
-        "jobscout24_details": 40,
         # Firmen, die nur vermitteln; in der Stellenliste ausblendbar.
         "job_brokers": [],
         "hide_job_brokers": False,

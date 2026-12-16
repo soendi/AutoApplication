@@ -145,7 +145,6 @@ def settings(tmp_path, **values) -> Settings:
     config.set("search.workload_max", 100)
     config.set("search.max_pages", 1)
     config.set("search.max_age_days", 90)
-    config.set("search.jobscout24_details", 5)
     for key, value in values.items():
         config.set(key, value)
     return config
@@ -437,19 +436,21 @@ def test_search_keeps_the_loaded_detail_pages(tmp_path) -> None:
     assert pages[jobs[1].url] == SECOND_DETAIL
 
 
-def test_search_stops_at_the_detail_budget(tmp_path) -> None:
+def test_search_loads_every_detail_page_even_with_an_old_limit(tmp_path) -> None:
+    # Frueher brach der Abruf nach 40 Detailseiten ab; die uebrigen Stellen
+    # hatten keine Adresse. Jede passende Anzeige wird jetzt vollstaendig
+    # geladen - auch wenn in alten Einstellungen noch eine kleine Zahl steht.
     fake = FakeClient()
     jobs = search_jobs(
         settings(tmp_path, **{"search.jobscout24_details": 1}),
         client=fake,
         now=datetime(2026, 12, 8, 9, 0),
     )
-    # Nur eine Detailseite; die zweite Stelle bleibt mit dem Auszug der Karte.
-    assert [call[0] for call in fake.calls] == ["search", "detail"]
+    assert [call[0] for call in fake.calls] == ["search", "detail", "detail"]
     assert len(jobs) == 2
-    pending = [job for job in jobs if job.raw["jobscout24"].get("detail_pending")]
-    assert len(pending) == 1
-    assert pending[0].source_id == SECOND
+    assert all(not job.raw["jobscout24"].get("detail_pending") for job in jobs)
+    assert jobs[0].street == "Bahnhofstrasse 1"
+    assert jobs[0].zip == "9500"
 
 
 def test_search_keeps_cards_when_the_detail_fails(tmp_path) -> None:
@@ -674,13 +675,13 @@ def test_lookup_coordinates_without_postal_code_use_the_place() -> None:
 
 
 def test_search_drops_jobs_outside_the_commute(tmp_path) -> None:
-    fake = FakeClient()
+    # Ohne Detailseite bleibt die Karte mit ihrem Ort stehen; so laesst sich
+    # die Entfernung aus dem Ort der Karte pruefen.
+    fake = FakeClient(detail=Jobscout24Error("Detailseite fehlt."))
     places = FakePlaces(
         coordinates={"Wangen": (47.18, 8.81), "St. Gallen": (47.42, 9.37)}
     )
-    config = settings(
-        tmp_path, **{"search.jobscout24_details": 0, "search.max_commute_km": 30}
-    )
+    config = settings(tmp_path, **{"search.max_commute_km": 30})
     jobs = search_jobs(
         config,
         client=fake,
@@ -694,10 +695,8 @@ def test_search_drops_jobs_outside_the_commute(tmp_path) -> None:
 
 
 def test_search_keeps_jobs_without_a_distance(tmp_path) -> None:
-    fake = FakeClient()
-    config = settings(
-        tmp_path, **{"search.jobscout24_details": 0, "search.max_commute_km": 30}
-    )
+    fake = FakeClient(detail=Jobscout24Error("Detailseite fehlt."))
+    config = settings(tmp_path, **{"search.max_commute_km": 30})
     jobs = search_jobs(
         config,
         client=fake,
