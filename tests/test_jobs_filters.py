@@ -486,6 +486,70 @@ def test_route_url_needs_the_address_of_the_job() -> None:
     assert route_url({"strasse": "Bahnhofstrasse 1"}, {"city": ""}) == ""
 
 
+def test_context_menu_offers_manual_address_and_saves_it(app, tmp_path, monkeypatch) -> None:
+    from PySide6.QtWidgets import QDialog
+
+    from autoapplication.ui import jobs as jobs_module
+
+    job = _job("adresse", "passend")
+    job.update(
+        {
+            "id": "ostjob:adresse",
+            "street": "Murgtalstrasse 61",
+            "zip": "9542",
+            "city": "Münchwilen",
+        }
+    )
+    window = _Window([job], tmp_path / "vorlagen.json")
+    saved: list[tuple[str, dict]] = []
+    window.save_manual_address = lambda job_id, values: saved.append(
+        (job_id, dict(values))
+    )
+    page = JobsPage(window)
+
+    menu, actions = page.context_menu(job)
+    texts = [action.text() for action in menu.actions()]
+    assert "Adresse manuell pflegen …" in texts
+    assert "nicht mehr aus dem Internet" in actions["address"].toolTip()
+
+    seen: dict = {}
+
+    class FakeDialog:
+        def __init__(self, parent, **kwargs) -> None:
+            seen.update(kwargs)
+
+        def exec(self):
+            return QDialog.DialogCode.Accepted
+
+        def values(self):
+            return {
+                "street": "Neue Strasse 9",
+                "zip_code": "9542",
+                "city": "Münchwilen",
+                "contact_street": "Neue Strasse 9",
+                "contact_zip": "9542",
+                "contact_city": "Münchwilen",
+            }
+
+    monkeypatch.setattr(jobs_module, "AddressDialog", FakeDialog)
+    page._run_context_action(job, actions["address"], actions)
+
+    assert seen["street"] == "Murgtalstrasse 61"
+    assert saved == [
+        (
+            "ostjob:adresse",
+            {
+                "street": "Neue Strasse 9",
+                "zip_code": "9542",
+                "city": "Münchwilen",
+                "contact_street": "Neue Strasse 9",
+                "contact_zip": "9542",
+                "contact_city": "Münchwilen",
+            },
+        )
+    ]
+
+
 def test_context_menu_opens_the_route(app, tmp_path) -> None:
     job = _job("ort", "passend")
     job.update({"street": "Marktgasse 12", "zip": "9000", "city": "St. Gallen"})

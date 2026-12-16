@@ -85,7 +85,7 @@ from ..core.templates import (
     score_template,
 )
 from ..core.text import format_date, normalize
-from .dialogs import AutoApplyDialog, BrokerCandidatesDialog, SalaryDialog
+from .dialogs import AddressDialog, AutoApplyDialog, BrokerCandidatesDialog, SalaryDialog
 from .theme import active_theme
 
 # Google Maps mit der Route von der eigenen Adresse zur Stelle.
@@ -2396,6 +2396,8 @@ class JobsPage(QWidget):
             self.show_salary(job)
         elif chosen is actions["route"]:
             self.show_route(job)
+        elif chosen is actions.get("address"):
+            self.show_address(job)
         elif chosen is actions.get("osm"):
             self.window.check_osm(str(job.get("id") or ""))
         elif chosen is actions["broker"]:
@@ -2452,6 +2454,13 @@ class JobsPage(QWidget):
             # Ohne Adresse der Stelle gibt es keine Route.
             route.setEnabled(False)
         actions["route"] = route
+        address = menu.addAction("Adresse manuell pflegen …")
+        address.setToolTip(
+            "Zeigt die gefundenen Adressen in einem Fenster. Die Adresse "
+            "lässt sich von Hand überschreiben und speichern; danach wird "
+            "sie nicht mehr aus dem Internet überschrieben."
+        )
+        actions["address"] = address
         osm = menu.addAction("OSM-Gegenprobe")
         osm.setToolTip(
             "Fragt OpenStreetMap (Nominatim) sofort, ob Firma und Adresse "
@@ -2587,6 +2596,45 @@ class JobsPage(QWidget):
             heading = f"{heading} – {job.get('company')}"
         note = salary_note(options, pensum)
         SalaryDialog(self, heading, options, details, note).exec()
+
+    def show_address(self, job: dict[str, Any]) -> None:
+        """Fenster «Adresse manuell pflegen» für eine Stelle öffnen."""
+        job_id = str(job.get("id") or "")
+        if not job_id:
+            return
+        row: dict[str, Any] = dict(job)
+        get_job = getattr(self.window.store, "get_job", None)
+        if callable(get_job):
+            stored = get_job(job_id)
+            if isinstance(stored, dict):
+                row = stored
+        candidates: list[dict[str, Any]] = []
+        method = getattr(self.window.pipeline, "address_candidates", None)
+        if callable(method):
+            try:
+                candidates = list(method(job_id) or [])
+            except Exception:  # noqa: BLE001 - Fenster zeigt auch ohne Liste
+                candidates = []
+        label = " – ".join(
+            part for part in (row.get("company"), row.get("title")) if part
+        )
+        dialog = AddressDialog(
+            self,
+            label=str(label),
+            candidates=candidates,
+            street=str(row.get("street") or ""),
+            zip_code=str(row.get("zip") or ""),
+            city=str(row.get("city") or ""),
+            contact_street=str(row.get("contact_street") or ""),
+            contact_zip=str(row.get("contact_zip") or ""),
+            contact_city=str(row.get("contact_city") or ""),
+        )
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        values = dialog.values()
+        save = getattr(self.window, "save_manual_address", None)
+        if callable(save):
+            save(job_id, values)
 
     def show_route(self, job: dict[str, Any]) -> None:
         """Google Maps mit der Route von der eigenen Adresse zur Stelle öffnen."""

@@ -1661,6 +1661,9 @@ class Pipeline:
         Münchwilen» eine falsche Mischadresse. Die Hausnummer gehoert nur
         zur Strasse des Firmensitzes, nicht zu einer Arbeitsstrasse.
         """
+        if Pipeline._manual_address(job):
+            # Eine manuell gepflegte Adresse bleibt unveraendert.
+            return str(job.street or "").strip(), str(job.zip or "").strip()
         raw = job.raw if isinstance(job.raw, dict) else {}
         company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
         place = clean_place(job.city)
@@ -1682,6 +1685,232 @@ class Pipeline:
                 or ""
             ).strip()
         return street, zip_code
+
+    @staticmethod
+    def _manual_address(job: Job, contact: bool = False) -> bool:
+        """Ist die Adresse von Hand gepflegt und damit vor dem Netz geschuetzt?"""
+        raw = job.raw if isinstance(job.raw, dict) else {}
+        if contact:
+            if bool(raw.get("contact_address_manual")):
+                return True
+            if bool(raw.get("address_manual")) and addresses.same_address(
+                job.work_address_parts(), job.contact_address_parts()
+            ):
+                return True
+            return False
+        return bool(raw.get("address_manual"))
+
+    @staticmethod
+    def _manual_record(
+        street: str,
+        zip_code: str,
+        city: str,
+        previous: Any = None,
+    ) -> dict[str, Any]:
+        """Ampelbefund einer manuell geprueften Adresse (immer gruen)."""
+        key = addresses.address_key(street, zip_code, city)
+        reason = "Manuell geprüft und eingetragen."
+        if (
+            isinstance(previous, dict)
+            and str(previous.get("key") or "") == key
+            and str(previous.get("status") or "") == addresses.ADDRESS_VERIFIED
+            and str(previous.get("reason") or "") == reason
+        ):
+            return previous
+        return {
+            "key": key,
+            "checked_at": now_iso(),
+            "status": addresses.ADDRESS_VERIFIED,
+            "reason": reason,
+            "sources": ["Manuell gepflegt"],
+            "notes": [],
+        }
+
+    @staticmethod
+    def _add_candidate(
+        entries: list[dict[str, str]],
+        seen: set[str],
+        label: str,
+        street: Any,
+        zip_code: Any,
+        city: Any,
+    ) -> None:
+        """Eine gefundene Adresse zur Liste hinzufuegen, doppelte weglassen."""
+        clean_street = " ".join(str(street or "").split())
+        clean_code = str(zip_code or "").strip()
+        clean_city = " ".join(str(city or "").split())
+        if not (clean_street or clean_code or clean_city):
+            return
+        key = addresses.address_key(clean_street, clean_code, clean_city)
+        if key in seen:
+            return
+        seen.add(key)
+        entries.append(
+            {
+                "label": label,
+                "street": clean_street,
+                "zip": clean_code,
+                "city": clean_city,
+            }
+        )
+
+    @staticmethod
+    def _candidate_from_text(text: str) -> tuple[str, str, str]:
+        """«Strasse 1, 9000 Ort» in Strasse, PLZ und Ort zerlegen."""
+        value = str(text or "").strip()
+        if ", " in value:
+            street, place = value.split(", ", 1)
+        else:
+            street, place = "", value
+        parts = place.strip().split(" ", 1)
+        if len(parts) == 2 and re.fullmatch(r"\d{4}", parts[0]):
+            return street.strip(), parts[0], parts[1].strip()
+        return street.strip(), "", place.strip()
+
+    def address_candidates(self, job_id: str) -> list[dict[str, str]]:
+        """Gefundene Adressen einer Stelle mit ihrer Herkunft."""
+        row = self.store.get_job(job_id)
+        if row is None:
+            return []
+        job = Job.from_row(row)
+        entries: list[dict[str, str]] = []
+        seen: set[str] = set()
+
+        def add(label: str, street: Any, zip_code: Any, city: Any) -> None:
+            self._add_candidate(entries, seen, label, street, zip_code, city)
+
+        add("Gespeichert (Arbeitsadresse)", job.street, job.zip, job.city)
+        contact = job.contact_address_parts()
+        if not addresses.same_address(job.work_address_parts(), contact):
+            add("Gespeichert (Kontaktadresse)", contact[0], contact[1], contact[2])
+        raw = job.raw if isinstance(job.raw, dict) else {}
+        for item in raw.get("address_candidates") or []:
+            if isinstance(item, dict):
+                add(
+                    str(item.get("label") or "Gefunden"),
+                    item.get("street"),
+                    item.get("zip"),
+                    item.get("city"),
+                )
+        company = raw.get("company") if isinstance(raw.get("company"), dict) else {}
+        street = str(company.get("street") or "").strip()
+        number = str(
+            company.get("houseNumber") or company.get("house_number") or ""
+        ).strip()
+        if street and number and number not in street.split():
+            street = f"{street} {number}"
+        add(
+            "Anzeige (Firmensitz)",
+            street,
+            company.get("zip"),
+            company.get("city"),
+        )
+        add(
+            "Anzeige (Arbeitsort)",
+            raw.get("workplaceStreet") or raw.get("workplace_street"),
+            raw.get("workplaceZip") or raw.get("workplace_zip"),
+            raw.get("workplaceCity") or raw.get("workplace_city") or job.city,
+        )
+        register = raw.get("register") if isinstance(raw.get("register"), dict) else {}
+        reg_addr = (
+            register.get("address")
+            if isinstance(register.get("address"), dict)
+            else {}
+        )
+        if reg_addr:
+            label = (
+                "Zefix"
+                if str(register.get("source") or "").lower() == "zefix"
+                else "LINDAS"
+            )
+            add(
+                f"Handelsregister ({label})",
+                reg_addr.get("street"),
+                reg_addr.get("zip"),
+                reg_addr.get("city"),
+            )
+        for check_key in ("address_check", "contact_address_check"):
+            check = raw.get(check_key)
+            if not isinstance(check, dict):
+                continue
+            for note in check.get("notes") or []:
+                text = str(note)
+                for prefix, source in (
+                    ("Telefonbuch nennt: ", "Telefonbuch"),
+                    ("Firmenwebsite nennt: ", "Firmenwebsite"),
+                ):
+                    if text.startswith(prefix):
+                        found = self._candidate_from_text(text[len(prefix) :])
+                        add(source, found[0], found[1], found[2])
+        return entries
+
+    def save_manual_address(
+        self,
+        job_id: str,
+        *,
+        street: str = "",
+        zip_code: str = "",
+        city: str = "",
+        contact_street: str = "",
+        contact_zip: str = "",
+        contact_city: str = "",
+    ) -> str:
+        """Adresse von Hand speichern; sie wird nie mehr aus dem Netz ersetzt."""
+        row = self.store.get_job(job_id)
+        if row is None:
+            raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
+        job = Job.from_row(row)
+        clean_street = " ".join(str(street or "").split())
+        clean_code = clean_zip(zip_code)
+        clean_city = " ".join(str(city or "").split())
+        contact = (
+            " ".join(str(contact_street or "").split()),
+            clean_zip(contact_zip),
+            " ".join(str(contact_city or "").split()),
+        )
+        if not any(contact):
+            # Keine eigene Kontaktadresse: sie folgt der Arbeitsadresse.
+            contact = (clean_street, clean_code, clean_city)
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+        raw["address_manual"] = True
+        raw["contact_address_manual"] = True
+        raw["address_check"] = self._manual_record(
+            clean_street, clean_code, clean_city, raw.get("address_check")
+        )
+        raw["contact_address_check"] = self._manual_record(
+            contact[0], contact[1], contact[2], raw.get("contact_address_check")
+        )
+        self.store.update_job(
+            job_id,
+            street=clean_street,
+            zip=clean_code,
+            city=clean_city,
+            contact_street=contact[0],
+            contact_zip=contact[1],
+            contact_city=contact[2],
+            distance_km=None,
+            raw=json.dumps(raw, ensure_ascii=False),
+        )
+        # Arbeitsweg neu rechnen - die Adresse selbst bleibt wie eingetragen.
+        stored = self.store.get_job(job_id)
+        if stored is not None:
+            try:
+                self._complete_address(Job.from_row(stored))
+            except Exception as exc:  # noqa: BLE001 - Speichern gilt trotzdem
+                log.info(
+                    "Arbeitsweg nach manueller Adresse nicht berechenbar (%s): %s",
+                    job_id,
+                    exc,
+                )
+        place = " ".join(part for part in (clean_code, clean_city) if part)
+        formatted = ", ".join(part for part in (clean_street, place) if part)
+        self.store.log(
+            "stelle", f"Adresse manuell gespeichert ({job.company}): {formatted}"
+        )
+        return (
+            f"Adresse gespeichert: {formatted}. "
+            "Sie wird nicht mehr aus dem Internet überschrieben."
+        )
 
     @staticmethod
     def _address_from_text(text: str, city: str = "") -> tuple[str, str, str]:
@@ -1729,6 +1958,8 @@ class Pipeline:
         Website des Betriebs, gilt die Domain der Bewerbungsadresse - ausser
         es ist ein Portal oder ein privater Mailanbieter.
         """
+        if self._manual_address(job):
+            return str(job.street or "").strip(), str(job.zip or "").strip(), ""
         street, zip_code = self._portal_address(job)
         if street and zip_code:
             return street, zip_code, ""
@@ -2176,9 +2407,11 @@ class Pipeline:
             missing.append("contact_email")
         if not Pipeline._name_complete(job.contact_name):
             missing.append("contact_name")
-        if not job.street:
+        # Eine manuell gepflegte Adresse gilt als vollstaendig; fehlende
+        # Teile holt das Programm nicht aus dem Internet nach.
+        if not job.street and not Pipeline._manual_address(job):
             missing.append("street")
-        if not job.zip:
+        if not job.zip and not Pipeline._manual_address(job):
             missing.append("zip")
         return missing
 
@@ -2228,6 +2461,8 @@ class Pipeline:
         «St. Gallen». Das läuft vor jeder Netzabfrage, damit eine bekannte
         Strasse im Feld steht und das Telefonbuch keine fremde ergänzt.
         """
+        if Pipeline._manual_address(job):
+            return False
         updates: dict[str, Any] = {}
         current = (job.street or "").strip()
         if not current:
@@ -2282,7 +2517,7 @@ class Pipeline:
         if self.store.get_job(job.id) is None:
             # Die Anzeige war abgelaufen; der Datensatz ist bereits entfernt.
             return False
-        if not (job.street and job.zip and job.city):
+        if not (job.street and job.zip and job.city) and not self._manual_address(job):
             street, zip_code, found_city = self._lookup_address(job)
             if not (street and zip_code and found_city):
                 # Bleibt die Firmenseite stumm, steht die Adresse oft in der
@@ -2924,26 +3159,29 @@ class Pipeline:
         was keine Quelle hergibt, bleibt leer.
         """
         contact_follows = self._contact_follows_address(job)
+        work_manual = self._manual_address(job)
+        contact_manual = self._manual_address(job, contact=True)
         # Zuerst die Strasse aus der Klammer des Ortes setzen. Sonst sucht
         # das Telefonbuch eine Strasse, obwohl die Anzeige sie schon nennt.
         self._place_hints(job)
         contact_hints: dict[str, Any] = {}
-        if not job.contact_street and job.contact_city:
-            hint = bracket_street(job.contact_city)
-            if hint:
-                contact_hints["contact_street"] = hint
-        contact_place = clean_place(job.contact_city)
-        if (
-            contact_place
-            and job.contact_city
-            and contact_place != str(job.contact_city).strip()
-        ):
-            contact_hints["contact_city"] = contact_place
+        if not contact_manual:
+            if not job.contact_street and job.contact_city:
+                hint = bracket_street(job.contact_city)
+                if hint:
+                    contact_hints["contact_street"] = hint
+            contact_place = clean_place(job.contact_city)
+            if (
+                contact_place
+                and job.contact_city
+                and contact_place != str(job.contact_city).strip()
+            ):
+                contact_hints["contact_city"] = contact_place
         if contact_hints:
             self.store.update_job(job.id, **contact_hints)
             for key, value in contact_hints.items():
                 setattr(job, key, value)
-        if job.city and not looks_like_place(job.city):
+        if not work_manual and job.city and not looks_like_place(job.city):
             # «2026 PD Dr.» ist kein Ort. Mit ihm ist die ganze Adresse
             # unbrauchbar: Strasse, PLZ, Ort, Kanton und Weg fallen weg.
             # Die nächste Prüfung sucht alles neu.
@@ -2954,7 +3192,7 @@ class Pipeline:
                 "canton": "",
                 "distance_km": None,
             }
-            if contact_follows:
+            if contact_follows and not contact_manual:
                 clear.update(
                     {
                         "contact_street": "",
@@ -2965,19 +3203,27 @@ class Pipeline:
             self.store.update_job(job.id, **clear)
             job.street = job.zip = job.city = job.canton = ""
             job.distance_km = None
-            if contact_follows:
+            if contact_follows and not contact_manual:
                 job.contact_street = job.contact_zip = job.contact_city = ""
         lookup = self._address_lookup()
-        try:
-            done = lookup.complete(
-                company=job.company,
-                street=job.street,
-                zip_code=job.zip,
-                city=job.city,
+        if work_manual:
+            # Manuell gepflegte Adresse: keine Korrektur aus dem Netz.
+            done = addresses.Address(
+                street=" ".join(str(job.street or "").split()),
+                zip=clean_zip(job.zip),
+                city=clean_place(job.city),
             )
-        except (geocode.GeocodeError, phonebook.PhonebookError) as exc:
-            log.info("Adressabgleich nicht moeglich (%s): %s", job.id, exc)
-            return False
+        else:
+            try:
+                done = lookup.complete(
+                    company=job.company,
+                    street=job.street,
+                    zip_code=job.zip,
+                    city=job.city,
+                )
+            except (geocode.GeocodeError, phonebook.PhonebookError) as exc:
+                log.info("Adressabgleich nicht moeglich (%s): %s", job.id, exc)
+                return False
         labels = {
             "street": "Strasse",
             "zip": "PLZ",
@@ -2987,32 +3233,33 @@ class Pipeline:
             "contact_city": "Ort Kontakt",
         }
         updates: dict[str, Any] = {}
-        for key, value in (
-            ("street", done.street),
-            ("zip", done.zip),
-            ("city", done.city),
-        ):
-            if value and value != getattr(job, key):
-                updates[key] = value
-        # Eine Angabe, die keine Strasse ist («Pizolcenter Restaurant»), und
-        # fuer die auch das Telefonbuch nichts kennt, wird geleert.
-        if job.street and not done.street and not addresses.looks_like_street(job.street):
-            updates["street"] = ""
-        # Eine PLZ, die nicht zum Ort passte, wurde verworfen. Sie muss auch
-        # aus der Zeile verschwinden, sonst bliebe die Mischung stehen.
-        if not done.zip and job.zip and done.city:
-            updates["zip"] = ""
-        # Dasselbe fuer die Strasse: sie gehoerte zur verworfenen PLZ.
-        if not done.street and job.street and done.zip != job.zip:
-            updates["street"] = ""
-        # Eine Ortsliste («Horgen / Lyss / St. Gallen») bleibt nie stehen.
-        # Belegt keine Quelle den einen Ort, fallen Ort, PLZ, Strasse und der
-        # alte Arbeitsweg weg. Geraten wird nichts.
-        if not done.city and job.city and re.search(r"[/|]", job.city):
-            updates["city"] = ""
-            updates["zip"] = ""
-            updates["street"] = ""
-            updates["distance_km"] = None
+        if not work_manual:
+            for key, value in (
+                ("street", done.street),
+                ("zip", done.zip),
+                ("city", done.city),
+            ):
+                if value and value != getattr(job, key):
+                    updates[key] = value
+            # Eine Angabe, die keine Strasse ist («Pizolcenter Restaurant»), und
+            # fuer die auch das Telefonbuch nichts kennt, wird geleert.
+            if job.street and not done.street and not addresses.looks_like_street(job.street):
+                updates["street"] = ""
+            # Eine PLZ, die nicht zum Ort passte, wurde verworfen. Sie muss auch
+            # aus der Zeile verschwinden, sonst bliebe die Mischung stehen.
+            if not done.zip and job.zip and done.city:
+                updates["zip"] = ""
+            # Dasselbe fuer die Strasse: sie gehoerte zur verworfenen PLZ.
+            if not done.street and job.street and done.zip != job.zip:
+                updates["street"] = ""
+            # Eine Ortsliste («Horgen / Lyss / St. Gallen») bleibt nie stehen.
+            # Belegt keine Quelle den einen Ort, fallen Ort, PLZ, Strasse und der
+            # alte Arbeitsweg weg. Geraten wird nichts.
+            if not done.city and job.city and re.search(r"[/|]", job.city):
+                updates["city"] = ""
+                updates["zip"] = ""
+                updates["street"] = ""
+                updates["distance_km"] = None
 
         def final_value(key: str, attr: str) -> str:
             if key in updates:
@@ -3029,12 +3276,19 @@ class Pipeline:
         # bleibt sie mit der Arbeitsadresse gleich; das wird auch in der
         # Ablage nachgetragen.
         if contact_follows:
-            for attr, value in zip(
-                ("contact_street", "contact_zip", "contact_city"), work_final
-            ):
-                if value != str(getattr(job, attr) or ""):
-                    updates[attr] = value
+            if not contact_manual:
+                for attr, value in zip(
+                    ("contact_street", "contact_zip", "contact_city"), work_final
+                ):
+                    if value != str(getattr(job, attr) or ""):
+                        updates[attr] = value
             contact_final = work_final
+        elif contact_manual:
+            contact_final = (
+                str(job.contact_street or ""),
+                str(job.contact_zip or ""),
+                str(job.contact_city or ""),
+            )
         else:
             try:
                 contact_done = lookup.complete(
@@ -3128,18 +3382,45 @@ class Pipeline:
                 if distance is not None:
                     updates["distance_km"] = distance
         address_updated = bool(updates)
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
         # Ampeln der Adressen: Arbeitsstelle und Kontaktadresse werden getrennt
-        # geprueft. Sind sie gleich, gilt derselbe Befund fuer beide.
-        work_record = self._verify_address(
-            job,
-            work_final[0],
-            work_final[1],
-            work_final[2],
-            lookup,
-            osm_key="osm_check",
-        )
+        # geprueft. Sind sie gleich, gilt derselbe Befund fuer beide. Eine
+        # manuell gepflegte Adresse bleibt ungeprueft durch das Netz gruen.
+        if work_manual:
+            work_record = self._manual_record(
+                work_final[0],
+                work_final[1],
+                work_final[2],
+                raw.get("address_check"),
+            )
+        else:
+            work_record = self._verify_address(
+                job,
+                work_final[0],
+                work_final[1],
+                work_final[2],
+                lookup,
+                osm_key="osm_check",
+            )
         if addresses.same_address(work_final, contact_final):
-            contact_record = dict(work_record) if work_record is not None else None
+            if contact_manual and not work_manual:
+                contact_record = self._manual_record(
+                    contact_final[0],
+                    contact_final[1],
+                    contact_final[2],
+                    raw.get("contact_address_check"),
+                )
+            else:
+                contact_record = (
+                    dict(work_record) if work_record is not None else None
+                )
+        elif contact_manual:
+            contact_record = self._manual_record(
+                contact_final[0],
+                contact_final[1],
+                contact_final[2],
+                raw.get("contact_address_check"),
+            )
         else:
             contact_record = self._verify_address(
                 job,
@@ -3149,7 +3430,6 @@ class Pipeline:
                 lookup,
                 osm_key="contact_osm_check",
             )
-        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
         raw_changed = False
         if work_record is not None and raw.get("address_check") != work_record:
             raw["address_check"] = work_record
@@ -3160,6 +3440,60 @@ class Pipeline:
         ):
             raw["contact_address_check"] = contact_record
             raw_changed = True
+        # Gefundene Adressen fuer das Fenster «Adresse manuell pflegen»
+        # sammeln: Abgleich und Hinweise aus Telefonbuch/Firmenwebsite.
+        found: list[dict[str, str]] = []
+        seen_found: set[str] = set()
+        if not work_manual and (
+            done.street,
+            done.zip,
+            done.city,
+        ) != (
+            " ".join(str(job.street or "").split()),
+            clean_zip(job.zip),
+            clean_place(job.city),
+        ):
+            self._add_candidate(
+                found, seen_found, "Abgleich", done.street, done.zip, done.city
+            )
+        for record in (work_record, contact_record):
+            if not isinstance(record, dict):
+                continue
+            for note in record.get("notes") or []:
+                text = str(note)
+                for prefix, source in (
+                    ("Telefonbuch nennt: ", "Telefonbuch"),
+                    ("Firmenwebsite nennt: ", "Firmenwebsite"),
+                ):
+                    if text.startswith(prefix):
+                        part = self._candidate_from_text(text[len(prefix) :])
+                        self._add_candidate(
+                            found, seen_found, source, part[0], part[1], part[2]
+                        )
+        if found:
+            existing = raw.get("address_candidates")
+            merged = [
+                dict(item) for item in existing or [] if isinstance(item, dict)
+            ]
+            known = {
+                addresses.address_key(
+                    str(item.get("street") or ""),
+                    str(item.get("zip") or ""),
+                    str(item.get("city") or ""),
+                )
+                for item in merged
+            }
+            for item in found:
+                key = addresses.address_key(
+                    item["street"], item["zip"], item["city"]
+                )
+                if key in known:
+                    continue
+                known.add(key)
+                merged.append(item)
+            if merged != existing:
+                raw["address_candidates"] = merged
+                raw_changed = True
         if raw_changed:
             updates["raw"] = json.dumps(raw, ensure_ascii=False)
         if not updates:
@@ -3573,7 +3907,7 @@ class Pipeline:
         street = str(data.get("street") or "").strip()
         canton = str(data.get("canton") or "").strip()
         matched = bool(job.zip and zip_code and clean_zip(job.zip) == zip_code)
-        if matched:
+        if matched and not self._manual_address(job):
             for field, value in (
                 ("street", street),
                 ("city", city),
@@ -4621,6 +4955,23 @@ class Pipeline:
             "published": fresh.published,
             "description": fresh.description,
         }
+        # Eine manuell gepflegte Adresse ueberlebt den Neuabruf unveraendert.
+        work_manual = self._manual_address(job)
+        contact_manual = self._manual_address(job, contact=True)
+        contact_follows = self._contact_follows_address(job)
+        if work_manual:
+            updates["street"] = job.street
+            updates["zip"] = job.zip
+            updates["city"] = job.city
+            updates["canton"] = job.canton
+            if contact_follows and not contact_manual:
+                updates["contact_street"] = job.street
+                updates["contact_zip"] = job.zip
+                updates["contact_city"] = job.city
+        if contact_manual:
+            updates["contact_street"] = job.contact_street
+            updates["contact_zip"] = job.contact_zip
+            updates["contact_city"] = job.contact_city
         if not email_unsure:
             updates["contact_email"] = digest.contact_email or choice.email
         if not name_unsure:
@@ -4629,6 +4980,13 @@ class Pipeline:
             updates["keywords"] = json.dumps(fresh.keywords, ensure_ascii=False)
         if fresh.distance_km is not None:
             updates["distance_km"] = fresh.distance_km
+        if isinstance(fresh.raw, dict):
+            if work_manual:
+                fresh.raw["address_manual"] = True
+            if contact_manual:
+                fresh.raw["contact_address_manual"] = True
+            if isinstance(job.raw, dict) and job.raw.get("address_candidates"):
+                fresh.raw["address_candidates"] = job.raw["address_candidates"]
         updates["raw"] = json.dumps(fresh.raw, ensure_ascii=False)
         # Neue Angaben koennen ein Formular bringen oder verschwinden lassen.
         updates["form_checked"] = 0

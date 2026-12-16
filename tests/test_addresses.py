@@ -6,7 +6,14 @@ import json
 from urllib.parse import parse_qs, urlsplit
 
 from autoapplication.core import phonebook
-from autoapplication.core.addresses import AddressLookup, parse_place, same_place
+from autoapplication.core.addresses import (
+    ADDRESS_VERIFIED,
+    AddressLookup,
+    address_verdict,
+    contact_address_verdict,
+    parse_place,
+    same_place,
+)
 
 ZIP_PLACES = {
     "8001": "Zürich",
@@ -115,6 +122,32 @@ def make_phone(entries):
         return atom(entries.get(params["was"][0], []))
 
     return fetch, calls
+
+
+def test_manual_address_stays_green_and_is_never_overwritten():
+    job = {
+        "street": "Murgtalstrasse 61",
+        "zip": "9542",
+        "city": "Münchwilen",
+        "raw": json.dumps(
+            {
+                "address_manual": True,
+                "contact_address_manual": True,
+                "address_check": {
+                    "key": "murgtalstrasse 61|9542|münchwilen",
+                    "status": "wrong",
+                    "reason": "Amtliche Hausadresse im Geoportal nicht gefunden.",
+                },
+            }
+        ),
+    }
+    status, tip = address_verdict(job)
+    assert status == ADDRESS_VERIFIED
+    assert "Manuell geprüft" in tip
+    assert "nicht mehr aus dem Internet" in tip
+    contact_status, contact_tip = contact_address_verdict(job)
+    assert contact_status == ADDRESS_VERIFIED
+    assert "Manuell geprüft" in contact_tip
 
 
 def test_typo_in_city_is_corrected_with_its_postal_code():

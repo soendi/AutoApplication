@@ -8,6 +8,7 @@ try:  # Qt braucht je nach Rechner zusaetzliche Systembibliotheken
     from autoapplication.core.pipeline import ContactCandidate, ContactChoice
     from autoapplication.core.ostjob import PlaceOption
     from autoapplication.ui.dialogs import (
+        AddressDialog,
         BrokerCandidatesDialog,
         ContactChoiceDialog,
         PlaceChoiceDialog,
@@ -57,6 +58,44 @@ def test_postal_code_dialog_offers_the_found_codes_once(app) -> None:
     ]
     dialog.codes.setCurrentIndex(1)
     assert dialog.chosen() == "8004"
+
+
+def test_address_dialog_offers_found_addresses_and_manual_override(app) -> None:
+    dialog = AddressDialog(
+        None,
+        label="Muster AG – Lagermitarbeiter",
+        candidates=[
+            {
+                "label": "Telefonbuch",
+                "street": "Bahnhofstrasse 2",
+                "zip": "9542",
+                "city": "Münchwilen",
+            }
+        ],
+        street="Alte Strasse 1",
+        zip_code="9542",
+        city="Münchwilen",
+        contact_street="Alte Strasse 1",
+        contact_zip="9542",
+        contact_city="Münchwilen",
+    )
+    assert dialog.candidates.count() == 1
+    assert "Telefonbuch" in dialog.candidates.item(0).text()
+
+    dialog._pick_candidate(dialog.candidates.item(0))
+    assert dialog.values()["street"] == "Bahnhofstrasse 2"
+    # Eigene Überschreibung wird gespeichert; die Kontaktadresse folgt.
+    dialog.street.setText("Murgtalstrasse 61")
+    dialog.zip_code.setText("9542")
+    dialog.city.setText("Münchwilen")
+    assert dialog.values() == {
+        "street": "Murgtalstrasse 61",
+        "zip_code": "9542",
+        "city": "Münchwilen",
+        "contact_street": "Murgtalstrasse 61",
+        "contact_zip": "9542",
+        "contact_city": "Münchwilen",
+    }
 
 
 def _values(options) -> list[str]:

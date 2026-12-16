@@ -6,6 +6,7 @@ aus dem Oberflaechen-Thread und aus Hintergrundlaeufen zugleich benutzen.
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from contextlib import contextmanager
 from datetime import date, datetime, timedelta
@@ -415,9 +416,34 @@ class Store:
         stamp = now or ""
         with self._db() as db:
             existing = db.execute(
-                "SELECT 1 FROM jobs WHERE id = ?", (row["id"],)
+                "SELECT * FROM jobs WHERE id = ?", (row["id"],)
             ).fetchone()
             if existing is not None:
+                old = dict(existing)
+                try:
+                    old_raw = json.loads(old.get("raw") or "{}")
+                except ValueError:
+                    old_raw = {}
+                old_raw = old_raw if isinstance(old_raw, dict) else {}
+                manual_work = bool(old_raw.get("address_manual"))
+                manual_contact = bool(old_raw.get("contact_address_manual"))
+                if manual_work:
+                    # Eine von Hand gepflegte Adresse nicht mit Portalwerten
+                    # ueberschreiben; der Kanton bleibt ebenfalls stehen.
+                    row["street"] = old.get("street") or ""
+                    row["zip"] = old.get("zip") or ""
+                    row["city"] = old.get("city") or ""
+                    row["canton"] = old.get("canton") or ""
+                    same_contact = (
+                        (old.get("contact_street") or "", old.get("contact_zip") or "", old.get("contact_city") or "")
+                        == (old.get("street") or "", old.get("zip") or "", old.get("city") or "")
+                    )
+                    if same_contact and not manual_contact:
+                        manual_contact = True
+                if manual_contact:
+                    row["contact_street"] = old.get("contact_street") or ""
+                    row["contact_zip"] = old.get("contact_zip") or ""
+                    row["contact_city"] = old.get("contact_city") or ""
                 # Bekannte Stelle: nur der letzte Sichtkontakt wird nachgefuehrt.
                 # Adresse nachtragen: das Portal liefert sie erst spaeter oder
                 # eine neue Fassung der Anzeige bringt sie mit.

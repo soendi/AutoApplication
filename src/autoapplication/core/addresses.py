@@ -122,6 +122,21 @@ def _address_verdict(
     if not isinstance(raw, dict):
         raw = {}
     key = address_key(street, zip_code, city)
+    # Eine von Hand gepflegte Adresse gilt als geprueft und wird nie durch
+    # Internetdaten ersetzt. Sie bleibt deshalb immer gruen.
+    manual = bool(raw.get("contact_address_manual" if contact else "address_manual"))
+    if contact and not manual and raw.get("address_manual"):
+        work = address_parts(job, contact=False)
+        if address_key(work[0], clean_zip(work[1]), work[2]) == key:
+            manual = True
+    if manual:
+        return ADDRESS_VERIFIED, "\n".join(
+            (
+                ADDRESS_STATUS_LABELS[ADDRESS_VERIFIED],
+                "Manuell geprüft und eingetragen.",
+                "Wird nicht mehr aus dem Internet überschrieben.",
+            )
+        )
     check_key = "contact_address_check" if contact else "address_check"
     osm_key = "contact_osm_check" if contact else "osm_check"
     check = raw.get(check_key)

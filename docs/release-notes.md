@@ -1,3 +1,17 @@
+## AutoApplication 1.2.63
+
+### Neu
+
+- **Adresse manuell pflegen.** Der Rechtsklick auf eine Stelle hat den neuen
+  Punkt «Adresse manuell pflegen …». Das Fenster zeigt die gefundenen
+  Adressen mit ihrer Herkunft (gespeichert, Anzeige, Telefonbuch,
+  Firmenwebsite, Handelsregister). Strasse, PLZ und Ort lassen sich von Hand
+  überschreiben und speichern; die Kontaktadresse für das Anschreiben lässt
+  sich gleich mitführen oder getrennt pflegen. Eine manuell gespeicherte
+  Adresse bleibt gruen als «Manuell geprüft und eingetragen» markiert und
+  wird bei Suche, Adressabgleich, Registerabgleich und «Daten neu aus dem
+  Internet holen» nicht mehr aus dem Internet überschrieben.
+
 ## AutoApplication 1.2.62
 
 ### Behoben

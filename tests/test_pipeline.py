@@ -2415,6 +2415,177 @@ class DetailOstjob:
         return [], 1
 
 
+def test_save_manual_address_protects_it_from_internet_data(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    job = _job("90", "Lagermitarbeiter", "Zoll und Lager", ["Spedition"])
+    job.street = "Alte Strasse 1"
+    job.zip = "9000"
+    job.city = "St. Gallen"
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+
+    message = pipeline.save_manual_address(
+        "ostjob:90",
+        street="Murgtalstrasse 61",
+        zip_code="9542",
+        city="Münchwilen",
+        contact_street="Murgtalstrasse 61",
+        contact_zip="9542",
+        contact_city="Münchwilen",
+    )
+
+    assert "gespeichert" in message
+    row = store.get_job("ostjob:90")
+    assert (row["street"], row["zip"], row["city"]) == (
+        "Murgtalstrasse 61",
+        "9542",
+        "Münchwilen",
+    )
+    assert row["contact_street"] == "Murgtalstrasse 61"
+    raw = json.loads(row["raw"])
+    assert raw["address_manual"] is True
+    assert raw["contact_address_manual"] is True
+
+    # Adressabgleich, Kontaktsuche, Register und erneute Suche lassen die
+    # manuell gepflegte Adresse stehen.
+    stored = store.get_job("ostjob:90")
+    stored_raw = json.loads(stored["raw"])
+    stored_raw["company"] = {
+        "street": "Bahnhofstrasse",
+        "houseNumber": "7",
+        "zip": "9000",
+        "city": "St. Gallen",
+    }
+    store.update_job("ostjob:90", raw=json.dumps(stored_raw, ensure_ascii=False))
+    pipeline._complete_job(Job.from_row(store.get_job("ostjob:90")), retry=True)
+    pipeline._complete_address(Job.from_row(store.get_job("ostjob:90")))
+    pipeline.settings.set("company.zefix_enabled", True)
+    pipeline.settings.set("company.source", "lindas")
+    pipeline._lindas = FakeLindas(
+        {
+            "company": "Muster Logistik AG",
+            "uid": "CHE123456789",
+            "city": "Balgach",
+            "zip": "9436",
+            "street": "Hauptstrasse 1",
+            "canton": "St. Gallen",
+            "status": "",
+            "source": "lindas",
+        }
+    )
+    pipeline._register_identity(Job.from_row(store.get_job("ostjob:90")))
+    fresh = Job(
+        id="ostjob:90",
+        source="ostjob",
+        source_id="90",
+        title="Lagermitarbeiter",
+        company="Muster Logistik AG",
+        street="Bahnhofstrasse 7",
+        zip="9000",
+        city="St. Gallen",
+    )
+    store.upsert_job(fresh, now="2026-11-19T07:00:00+00:00")
+
+    row = store.get_job("ostjob:90")
+    assert (row["street"], row["zip"], row["city"]) == (
+        "Murgtalstrasse 61",
+        "9542",
+        "Münchwilen",
+    )
+    assert (row["contact_street"], row["contact_zip"], row["contact_city"]) == (
+        "Murgtalstrasse 61",
+        "9542",
+        "Münchwilen",
+    )
+
+
+def test_refresh_job_keeps_a_manual_address(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = _job("91", "Alter Titel", "Alte Beschreibung", ["Spedition"])
+    store.upsert_job(old, now="2026-11-18T07:00:00+00:00")
+    pipeline.save_manual_address(
+        "ostjob:91",
+        street="Murgtalstrasse 61",
+        zip_code="9542",
+        city="Münchwilen",
+    )
+    pipeline._ostjob = DetailOstjob(
+        {
+            "id": 91,
+            "title": "Neuer Titel",
+            "workplace_zip": "9000",
+            "workplace_city": "St. Gallen",
+            "company": {
+                "name": "Neue Firma AG",
+                "street": "Bahnhofstrasse",
+                "house_number": "7",
+            },
+            "activity": "<p>Neue Beschreibung</p>",
+        }
+    )
+
+    pipeline.refresh_job("ostjob:91")
+
+    row = store.get_job("ostjob:91")
+    assert row["title"] == "Neuer Titel"
+    assert (row["street"], row["zip"], row["city"]) == (
+        "Murgtalstrasse 61",
+        "9542",
+        "Münchwilen",
+    )
+    raw = json.loads(row["raw"])
+    assert raw["address_manual"] is True
+    assert raw["address_check"]["reason"] == "Manuell geprüft und eingetragen."
+
+
+def test_address_candidates_list_found_sources(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    job = _job("92", "Lagermitarbeiter", "Zoll und Lager", ["Spedition"])
+    job.street = "Murgtalstrasse 61"
+    job.zip = "9542"
+    job.city = "Münchwilen"
+    job.raw = {
+        "company": {
+            "street": "Pumpwerkstrasse",
+            "houseNumber": "4",
+            "zip": "8370",
+            "city": "Sirnach",
+        },
+        "workplaceZip": "9542",
+        "register": {
+            "source": "lindas",
+            "address": {
+                "street": "Hauptstrasse 1",
+                "zip": "9436",
+                "city": "Balgach",
+            },
+        },
+        "address_check": {
+            "notes": ["Telefonbuch nennt: Bahnhofstrasse 2, 9542 Münchwilen"],
+        },
+    }
+    store.upsert_job(job, now="2026-11-18T07:00:00+00:00")
+
+    entries = pipeline.address_candidates("ostjob:92")
+    labels = [entry["label"] for entry in entries]
+
+    assert labels == [
+        "Gespeichert (Arbeitsadresse)",
+        "Anzeige (Firmensitz)",
+        "Anzeige (Arbeitsort)",
+        "Handelsregister (LINDAS)",
+        "Telefonbuch",
+    ]
+    assert entries[0]["street"] == "Murgtalstrasse 61"
+    assert entries[1]["street"] == "Pumpwerkstrasse 4"
+    assert entries[2]["zip"] == "9542"
+    assert entries[4] == {
+        "label": "Telefonbuch",
+        "street": "Bahnhofstrasse 2",
+        "zip": "9542",
+        "city": "Münchwilen",
+    }
+
+
 def test_refresh_job_replaces_the_stored_fields(tmp_path) -> None:
     pipeline, store, _, _ = _pipeline(tmp_path)
     old = _job("7", "Alter Titel", "Alte Beschreibung", ["Spedition"])

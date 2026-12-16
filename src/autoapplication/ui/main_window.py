@@ -930,6 +930,19 @@ class MainWindow(QMainWindow):
         )
         task.start()
 
+    def save_manual_address(self, job_id: str, values: dict[str, Any]) -> None:
+        """Rechtsklick: Adresse von Hand speichern und vor dem Netz schützen."""
+
+        def done(message: Any) -> None:
+            self.statusBar().showMessage(str(message), 15_000)
+            self.refresh_all()
+
+        self.run_task(
+            lambda: self.pipeline.save_manual_address(job_id, **values),
+            done=done,
+            busy="Adresse wird gespeichert …",
+        )
+
     def refresh_job(self, job_id: str) -> None:
         """Angaben einer Stelle neu beim Portal holen und die Zeile ersetzen.
 
