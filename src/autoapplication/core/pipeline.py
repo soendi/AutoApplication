@@ -2833,7 +2833,7 @@ class Pipeline:
         confirmed = False
         entry = None
         try:
-            entry = lookup.phone_entry(job.company, city)
+            entry = lookup.phone_entry(job.company, city, zip_code)
         except Exception:  # noqa: BLE001 - Telefonbuch ist nur ein Beleg
             entry = None
         if entry is not None:

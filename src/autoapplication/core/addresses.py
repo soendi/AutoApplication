@@ -443,12 +443,18 @@ class AddressLookup:
         """Gehoert der Telefonbuch-Eintrag zu Ort und PLZ der Stelle?
 
         Ein Vermittler hat seine eigene Adresse, die Stelle einen anderen Ort.
-        Sein Eintrag gilt nur, wenn beide dieselbe Gemeinde meinen.
+        Sein Eintrag gilt nur, wenn beide dieselbe Gemeinde meinen. Zwei
+        Ortschaften mit derselben PLZ (9450 Altstaetten und Luechingen) sind
+        derselbe Postkreis; dann entscheidet die PLZ.
         """
         entry_place = clean_place(entry.city)
-        if place and entry_place:
-            return same_place(place, entry_place)
         entry_code = clean_zip(entry.zip)
+        if place and entry_place and same_place(place, entry_place):
+            return True
+        if code and entry_code:
+            return entry_code == clean_zip(code)
+        if place and entry_place:
+            return False
         return not (code and entry_code and entry_code != code)
 
     def foreign_code(self, code: str, place: str) -> bool:
@@ -457,21 +463,33 @@ class AddressLookup:
         return bool(official and place and not same_place(official, place))
 
     def phone_entry(
-        self, company: str, place: str = ""
+        self, company: str, place: str = "", code: str = ""
     ) -> phonebook.PhoneEntry | None:
         """Adresse einer Firma im Telefonbuch; hoechstens einmal je Firma."""
         name = str(company or "").strip()
         if not name:
             return None
-        key = (name, clean_place(place) or clean_zip(place))
+        raw_place = " ".join(str(place or "").split())
+        zip_code = clean_zip(code)
+        if re.fullmatch(r"\d{4}", raw_place):
+            # Als Ort wurde eine PLZ uebergeben.
+            zip_code = zip_code or raw_place
+            lookup_place = ""
+        else:
+            lookup_place = raw_place
+        key = (
+            name,
+            clean_place(raw_place) or zip_code or clean_zip(raw_place),
+        )
         if key not in self._phones:
             try:
                 self._phones[key] = phonebook.lookup_company(
                     name,
-                    key[1],
+                    lookup_place,
                     fetch=self.phone_fetch,
                     timeout=self.timeout,
                     key=self.phonebook_key,
+                    zip_code=zip_code,
                 )
             except (phonebook.PhonebookError, OSError):
                 self._phones[key] = None
@@ -542,7 +560,7 @@ class AddressLookup:
             if street_codes and clean_zip(code) not in street_codes:
                 code = street_codes[0]
         if not street and company:
-            entry = self.phone_entry(company, place or code)
+            entry = self.phone_entry(company, place, code)
             if entry is not None and not self._entry_fits(entry, place, code):
                 # Der Eintrag gehoert zu einer anderen Ortschaft: untauglich.
                 entry = None
@@ -550,12 +568,23 @@ class AddressLookup:
                 street = entry.street
                 # Die Telefonbuch-Adresse der Firma ist vollstaendig: Sie
                 # liefert auch die genaue PLZ (aus «9000 St. Gallen» wird
-                # «9016 St. Gallen» an der Spühlstrasse).
+                # «9016 St. Gallen» an der Spühlstrasse). Teilt die bisherige
+                # Ortschaft die PLZ mit einer anderen Ortschaft, gilt die
+                # Ortschaft des Telefonbuch-Eintrags.
                 entry_code = clean_zip(entry.zip)
                 entry_city = clean_place(entry.city)
-                if entry_code and (not place or not entry_city or same_place(place, entry_city)):
+                same_code = bool(
+                    code and entry_code and entry_code == clean_zip(code)
+                )
+                fits_city = not (
+                    place
+                    and entry_city
+                    and not same_place(place, entry_city)
+                    and not same_code
+                )
+                if entry_code and fits_city:
                     code = entry_code
-                if entry_city and (not place or same_place(place, entry_city)):
+                if entry_city and fits_city:
                     place = entry_city
         return Address(street=street, zip=code, city=place)
 
@@ -587,8 +616,15 @@ class AddressLookup:
         if company:
             found = []
             for part in parts:
-                entry = self.phone_entry(company, part)
-                if entry is not None and entry.city and same_place(part, entry.city):
+                entry = self.phone_entry(company, part, code)
+                if entry is not None and entry.city and (
+                    same_place(part, entry.city)
+                    or (
+                        code
+                        and clean_zip(entry.zip)
+                        and clean_zip(entry.zip) == clean_zip(code)
+                    )
+                ) and entry not in found:
                     found.append(entry)
             if len(found) == 1:
                 return clean_place(found[0].city)

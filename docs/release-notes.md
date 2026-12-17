@@ -1,3 +1,14 @@
+## AutoApplication 1.2.65
+
+### Behoben
+
+- **Zweite Telefonbuch-Suche ohne Ortschaft.** Manche Postleitzahlen gehoeren
+  zu zwei Ortschaften, zum Beispiel 9450 Altstaetten und 9450 Luechingen.
+  Findet die Telefonbuch-Suche mit der Ortschaft keine Adresse, sucht das
+  Programm noch einmal ohne Ortschaft und grenzt nur ueber die PLZ ein. So
+  findet es den Eintrag in der richtigen Ortschaft und uebernimmt deren Namen.
+  Ein Eintrag mit einer anderen PLZ wird dabei nicht genommen.
+
 ## AutoApplication 1.2.64
 
 ### Neu

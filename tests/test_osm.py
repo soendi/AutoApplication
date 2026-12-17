@@ -592,7 +592,7 @@ class _VerifyLookup:
             return {"status": "not_found"}
         return {"status": "confirmed", "label": f"{street} {code} {city}"}
 
-    def phone_entry(self, company: str, place: str = ""):
+    def phone_entry(self, company: str, place: str = "", code: str = ""):
         return self.entry
 
     def address_coordinates(self, *args):

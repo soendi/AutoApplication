@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
+
 import pytest
 
 from autoapplication.core import phonebook
@@ -117,6 +119,37 @@ def test_lookup_respects_the_place():
         )
 
     assert phonebook.lookup_company("Muster AG", "Bern", fetch=fetch) is None
+
+
+def test_lookup_without_place_finds_town_with_the_same_postal_code():
+    calls: list[dict[str, list[str]]] = []
+
+    def fetch(url: str, timeout: float) -> bytes:
+        params = parse_qs(urlsplit(url).query)
+        calls.append(params)
+        if params.get("wo"):
+            return atom([])
+        return atom(
+            [
+                "<entry><title>Muster AG</title>"
+                "<content>Bahnhofstrasse 1, 9000 St. Gallen</content></entry>",
+                "<entry><title>Muster AG</title>"
+                "<content>Werkstrasse 7, 9450 Lüchingen</content></entry>",
+            ]
+        )
+
+    entry = phonebook.lookup_company(
+        "Muster AG", "Altstätten", fetch=fetch, zip_code="9450"
+    )
+
+    assert entry is not None
+    assert (entry.street, entry.zip, entry.city) == (
+        "Werkstrasse 7",
+        "9450",
+        "Lüchingen",
+    )
+    assert any(call.get("wo") == ["Altstätten"] for call in calls)
+    assert any("wo" not in call for call in calls)
 
 
 def test_unreadable_answer_raises_phonebook_error():

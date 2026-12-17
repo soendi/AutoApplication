@@ -238,33 +238,70 @@ def lookup_company(
     timeout: float = 10.0,
     key: str = "",
     limit: int = 10,
+    zip_code: str = "",
 ) -> PhoneEntry | None:
     """Erste Adresse, die zur Firma (und zum Ort) passt; sonst ``None``.
 
     Ohne passenden Namen bleibt es beim leeren Ergebnis: eine fremde Adresse
     waere schlimmer als keine.
+
+    Zwei Ortschaften koennen sich eine PLZ teilen (9450 Altstaetten und 9450
+    Luechingen). Findet die Suche mit Ort nichts, wird sie einmal ohne Ort
+    wiederholt und ueber die PLZ eingegrenzt. So kommt die richtige Ortschaft
+    aus dem Telefonbuch.
     """
     wanted_place = clean_query(place)
-    seen: set[str] = set()
-    for query in _search_variants(name):
-        if query in seen:
-            continue
-        seen.add(query)
-        try:
-            entries = search_company(
-                query, place, fetch=fetch, timeout=timeout, key=key, limit=limit
-            )
-        except PhonebookError:
-            continue
-        for entry in entries:
-            if not entry.zip or not entry.city:
+    wanted_zip = re.sub(r"\D", "", str(zip_code or ""))
+    if not re.fullmatch(r"\d{4}", wanted_zip):
+        wanted_zip = ""
+    if not wanted_zip and re.fullmatch(r"\d{4}", wanted_place):
+        # Die PLZ wurde als Ort uebergeben: ohne Ort suchen, nur mit PLZ.
+        wanted_zip = wanted_place
+
+    def find(
+        search_place: str, require_place: bool, require_zip: bool
+    ) -> PhoneEntry | None:
+        seen: set[str] = set()
+        for query in _search_variants(name):
+            if query in seen:
                 continue
-            if not _same_company(entry.name, query):
+            seen.add(query)
+            try:
+                entries = search_company(
+                    query,
+                    search_place,
+                    fetch=fetch,
+                    timeout=timeout,
+                    key=key,
+                    limit=limit,
+                )
+            except PhonebookError:
                 continue
-            if wanted_place and not same_place(entry.city, wanted_place):
-                continue
-            return entry
-    return None
+            for entry in entries:
+                if not entry.zip or not entry.city:
+                    continue
+                if not _same_company(entry.name, query):
+                    continue
+                if (
+                    require_place
+                    and wanted_place
+                    and not same_place(entry.city, wanted_place)
+                ):
+                    continue
+                if (
+                    require_zip
+                    and wanted_zip
+                    and re.sub(r"\D", "", entry.zip) != wanted_zip
+                ):
+                    continue
+                return entry
+        return None
+
+    entry = find(place, True, not bool(wanted_place))
+    if entry is None and wanted_place and wanted_zip:
+        # Zweite Suche: Ortschaft weglassen, ueber die PLZ eingrenzen.
+        entry = find("", False, True)
+    return entry
 
 
 def _search_variants(name: str) -> list[str]:

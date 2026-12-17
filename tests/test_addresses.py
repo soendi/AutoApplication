@@ -263,6 +263,43 @@ def test_phonebook_finds_the_branch_when_the_name_has_a_legal_form():
     assert any(call["was"] == ["Flexsis"] for call in calls)
 
 
+def test_second_phonebook_search_without_place_uses_other_town_same_zip():
+    geo_fetch, _ = make_geo()
+    phone_calls: list[dict[str, list[str]]] = []
+
+    def phone_fetch(url: str, timeout: float) -> bytes:
+        params = parse_qs(urlsplit(url).query)
+        phone_calls.append(params)
+        if params.get("wo"):
+            return atom([])
+        return atom(
+            [
+                {
+                    "name": "Muster AG",
+                    "content": "Bahnhofstrasse 1, 9000 St. Gallen",
+                },
+                {
+                    "name": "Muster AG",
+                    "content": "Werkstrasse 7, 9450 Lüchingen",
+                },
+            ]
+        )
+
+    done = AddressLookup(fetch=geo_fetch, phone_fetch=phone_fetch).complete(
+        company="Muster AG",
+        zip_code="9450",
+        city="Altstätten",
+    )
+
+    assert (done.street, done.zip, done.city) == (
+        "Werkstrasse 7",
+        "9450",
+        "Lüchingen",
+    )
+    assert any(call.get("wo") == ["Altstätten"] for call in phone_calls)
+    assert any("wo" not in call for call in phone_calls)
+
+
 def test_without_a_hit_no_street_is_invented():
     geo_fetch, _ = make_geo()
     phone_fetch, _ = make_phone({})
@@ -469,7 +506,7 @@ class _ForeignPhone(AddressLookup):
     def place_for_zip(self, code: str) -> str:
         return ""
 
-    def phone_entry(self, company: str, place: str = ""):
+    def phone_entry(self, company: str, place: str = "", code: str = ""):
         return phonebook.PhoneEntry(
             name=company, street="Untertor 39", zip="8400", city="Winterthur"
         )
