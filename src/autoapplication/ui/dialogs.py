@@ -36,7 +36,6 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core import addresses
 from ..core.appointments import NextSteps
 from ..core.salary import (
     add_salary_line,
@@ -263,7 +262,7 @@ class AddressDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Adresse manuell pflegen")
-        self.resize(620, 540)
+        self.resize(980, 620)
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(18, 16, 18, 16)
@@ -277,18 +276,18 @@ class AddressDialog(QDialog):
             job_label.setWordWrap(True)
             layout.addWidget(job_label)
         info = QLabel(
-            "Gefundene Adressen für diese Stelle. Eine Adresse anklicken "
-            "übernimmt sie in die Felder; die Felder lassen sich auch von "
-            "Hand überschreiben. Gespeichert gilt Ihre Adresse und wird "
-            "nicht mehr aus dem Internet überschrieben."
+            "Links steht die Firma, rechts der Arbeitsort. Die gefundenen "
+            "Adressen lassen sich links und rechts getrennt anklicken: Ein "
+            "Klick links füllt die Firma, ein Klick rechts den Arbeitsort. "
+            "Die Felder lassen sich auch von Hand überschreiben. Gespeichert "
+            "gilt Ihre Adresse und wird nicht mehr aus dem Internet "
+            "überschrieben."
         )
         info.setWordWrap(True)
         info.setObjectName("Hint")
         layout.addWidget(info)
 
-        layout.addWidget(QLabel("Gefundene Adressen"))
-        self.candidates = QListWidget()
-        self.candidates.setMaximumHeight(130)
+        entries: list[tuple[str, dict[str, Any]]] = []
         for entry in candidates or []:
             if not isinstance(entry, dict):
                 continue
@@ -296,18 +295,41 @@ class AddressDialog(QDialog):
             text = self._format(
                 entry.get("street"), entry.get("zip"), entry.get("city")
             )
-            item = QListWidgetItem(f"{source}: {text}" if text else source)
-            item.setData(Qt.ItemDataRole.UserRole, dict(entry))
-            self.candidates.addItem(item)
-        if self.candidates.count() == 0:
-            empty = QListWidgetItem("Keine Adresse gefunden – bitte von Hand eingeben.")
-            empty.setFlags(Qt.ItemFlag.NoItemFlags)
-            self.candidates.addItem(empty)
-        self.candidates.itemClicked.connect(self._pick_candidate)
-        layout.addWidget(self.candidates)
+            entries.append((f"{source}: {text}" if text else source, dict(entry)))
 
-        work_box = QGroupBox("Adresse der Arbeitsstelle")
-        work_form = QFormLayout(work_box)
+        columns = QHBoxLayout()
+        columns.setSpacing(14)
+
+        # Links: Firma (Kontaktadresse fuer das Anschreiben).
+        company_box = QGroupBox("Firma")
+        company_layout = QVBoxLayout(company_box)
+        company_layout.addWidget(QLabel("Gefundene Adressen"))
+        self.company_candidates = QListWidget()
+        self.company_candidates.setMaximumHeight(130)
+        self._fill_candidates(self.company_candidates, entries)
+        self.company_candidates.itemClicked.connect(self._pick_company_candidate)
+        company_layout.addWidget(self.company_candidates)
+        company_form = QFormLayout()
+        self.contact_street = QLineEdit(str(contact_street or street or ""))
+        self.contact_zip = QLineEdit(str(contact_zip or zip_code or ""))
+        self.contact_city = QLineEdit(str(contact_city or city or ""))
+        self.contact_zip.setMaximumWidth(100)
+        company_form.addRow("Strasse", self.contact_street)
+        company_form.addRow("PLZ", self.contact_zip)
+        company_form.addRow("Ort", self.contact_city)
+        company_layout.addLayout(company_form)
+        columns.addWidget(company_box, 1)
+
+        # Rechts: Arbeitsort (Adresse der Arbeitsstelle).
+        work_box = QGroupBox("Arbeitsort")
+        work_layout = QVBoxLayout(work_box)
+        work_layout.addWidget(QLabel("Gefundene Adressen"))
+        self.work_candidates = QListWidget()
+        self.work_candidates.setMaximumHeight(130)
+        self._fill_candidates(self.work_candidates, entries)
+        self.work_candidates.itemClicked.connect(self._pick_work_candidate)
+        work_layout.addWidget(self.work_candidates)
+        work_form = QFormLayout()
         self.street = QLineEdit(str(street or ""))
         self.zip_code = QLineEdit(str(zip_code or ""))
         self.city = QLineEdit(str(city or ""))
@@ -315,42 +337,10 @@ class AddressDialog(QDialog):
         work_form.addRow("Strasse", self.street)
         work_form.addRow("PLZ", self.zip_code)
         work_form.addRow("Ort", self.city)
-        layout.addWidget(work_box)
+        work_layout.addLayout(work_form)
+        columns.addWidget(work_box, 1)
 
-        same = (
-            not (contact_street or contact_zip or contact_city)
-            or addresses.same_address(
-                (str(street or ""), str(zip_code or ""), str(city or "")),
-                (
-                    str(contact_street or ""),
-                    str(contact_zip or ""),
-                    str(contact_city or ""),
-                ),
-            )
-        )
-        self.contact_same = QCheckBox(
-            "Kontaktadresse für das Anschreiben ist gleich"
-        )
-        self.contact_same.setChecked(same)
-        layout.addWidget(self.contact_same)
-
-        self.contact_box = QGroupBox("Kontaktadresse für das Anschreiben")
-        contact_form = QFormLayout(self.contact_box)
-        self.contact_street = QLineEdit(
-            str(contact_street or street or "")
-        )
-        self.contact_zip = QLineEdit(str(contact_zip or zip_code or ""))
-        self.contact_city = QLineEdit(str(contact_city or city or ""))
-        self.contact_zip.setMaximumWidth(100)
-        contact_form.addRow("Strasse", self.contact_street)
-        contact_form.addRow("PLZ", self.contact_zip)
-        contact_form.addRow("Ort", self.contact_city)
-        layout.addWidget(self.contact_box)
-
-        self.contact_same.toggled.connect(self._sync_contact)
-        for field in (self.street, self.zip_code, self.city):
-            field.textChanged.connect(self._mirror_contact)
-        self._sync_contact()
+        layout.addLayout(columns, 1)
 
         buttons = QDialogButtonBox(
             QDialogButtonBox.StandardButton.Save
@@ -374,29 +364,36 @@ class AddressDialog(QDialog):
             part for part in (str(street or "").strip(), place) if part
         )
 
-    def _pick_candidate(self, item: QListWidgetItem) -> None:
+    @staticmethod
+    def _fill_candidates(
+        widget: QListWidget, entries: list[tuple[str, dict[str, Any]]]
+    ) -> None:
+        for text, entry in entries:
+            item = QListWidgetItem(text)
+            item.setData(Qt.ItemDataRole.UserRole, dict(entry))
+            widget.addItem(item)
+        if widget.count() == 0:
+            empty = QListWidgetItem("Keine Adresse gefunden – bitte von Hand eingeben.")
+            empty.setFlags(Qt.ItemFlag.NoItemFlags)
+            widget.addItem(empty)
+
+    def _pick_company_candidate(self, item: QListWidgetItem) -> None:
+        """Klick links: nur die Firma uebernehmen."""
+        entry = item.data(Qt.ItemDataRole.UserRole)
+        if not isinstance(entry, dict):
+            return
+        self.contact_street.setText(str(entry.get("street") or ""))
+        self.contact_zip.setText(str(entry.get("zip") or ""))
+        self.contact_city.setText(str(entry.get("city") or ""))
+
+    def _pick_work_candidate(self, item: QListWidgetItem) -> None:
+        """Klick rechts: nur den Arbeitsort uebernehmen."""
         entry = item.data(Qt.ItemDataRole.UserRole)
         if not isinstance(entry, dict):
             return
         self.street.setText(str(entry.get("street") or ""))
         self.zip_code.setText(str(entry.get("zip") or ""))
         self.city.setText(str(entry.get("city") or ""))
-        self._mirror_contact()
-
-    def _mirror_contact(self, *_args: Any) -> None:
-        if not self.contact_same.isChecked():
-            return
-        self.contact_street.setText(self.street.text())
-        self.contact_zip.setText(self.zip_code.text())
-        self.contact_city.setText(self.city.text())
-
-    def _sync_contact(self, *_args: Any) -> None:
-        same = self.contact_same.isChecked()
-        self.contact_box.setEnabled(not same)
-        for field in (self.contact_street, self.contact_zip, self.contact_city):
-            field.setReadOnly(same)
-        if same:
-            self._mirror_contact()
 
     def _save(self) -> None:
         street = self.street.text().strip()
@@ -406,7 +403,7 @@ class AddressDialog(QDialog):
             QMessageBox.warning(
                 self,
                 "Adresse manuell pflegen",
-                "Bitte Strasse, PLZ oder Ort angeben.",
+                "Bitte für den Arbeitsort Strasse, PLZ oder Ort angeben.",
             )
             return
         if zip_code and not re.fullmatch(r"\d{4}", zip_code):
@@ -416,52 +413,37 @@ class AddressDialog(QDialog):
                 "Die PLZ braucht vier Ziffern.",
             )
             return
-        if not self.contact_same.isChecked():
-            contact = (
-                self.contact_street.text().strip(),
-                self.contact_zip.text().strip(),
-                self.contact_city.text().strip(),
+        contact = (
+            self.contact_street.text().strip(),
+            self.contact_zip.text().strip(),
+            self.contact_city.text().strip(),
+        )
+        if not any(contact):
+            QMessageBox.warning(
+                self,
+                "Adresse manuell pflegen",
+                "Bitte für die Firma Strasse, PLZ oder Ort angeben.",
             )
-            if not any(contact):
-                QMessageBox.warning(
-                    self,
-                    "Adresse manuell pflegen",
-                    "Bitte die Kontaktadresse angeben oder «gleich» anklicken.",
-                )
-                return
-            if contact[1] and not re.fullmatch(r"\d{4}", contact[1]):
-                QMessageBox.warning(
-                    self,
-                    "Adresse manuell pflegen",
-                    "Die PLZ der Kontaktadresse braucht vier Ziffern.",
-                )
-                return
+            return
+        if contact[1] and not re.fullmatch(r"\d{4}", contact[1]):
+            QMessageBox.warning(
+                self,
+                "Adresse manuell pflegen",
+                "Die PLZ der Firma braucht vier Ziffern.",
+            )
+            return
         self.accept()
 
     def values(self) -> dict[str, str]:
-        """Die eingegebenen Werte; die Kontaktadresse folgt bei Bedarf."""
-        values = {
+        """Die eingegebenen Werte: links die Firma, rechts der Arbeitsort."""
+        return {
             "street": self.street.text().strip(),
             "zip_code": self.zip_code.text().strip(),
             "city": self.city.text().strip(),
+            "contact_street": self.contact_street.text().strip(),
+            "contact_zip": self.contact_zip.text().strip(),
+            "contact_city": self.contact_city.text().strip(),
         }
-        if self.contact_same.isChecked():
-            values.update(
-                {
-                    "contact_street": values["street"],
-                    "contact_zip": values["zip_code"],
-                    "contact_city": values["city"],
-                }
-            )
-        else:
-            values.update(
-                {
-                    "contact_street": self.contact_street.text().strip(),
-                    "contact_zip": self.contact_zip.text().strip(),
-                    "contact_city": self.contact_city.text().strip(),
-                }
-            )
-        return values
 
 
 class DeviceLoginDialog(QDialog):

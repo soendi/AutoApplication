@@ -1,3 +1,13 @@
+## AutoApplication 1.2.66
+
+### Geaendert
+
+- **Firma und Arbeitsort getrennt waehlen.** Das Fenster «Adresse manuell
+  pflegen» zeigt links die Firma und rechts den Arbeitsort. Beide Seiten
+  bieten die gefundenen Adressen an. Ein Klick links uebernimmt die Adresse
+  nur in die Firma; ein Klick rechts uebernimmt sie nur in den Arbeitsort.
+  Die Felder jeder Seite lassen sich weiterhin von Hand ueberschreiben.
+
 ## AutoApplication 1.2.65
 
 ### Behoben

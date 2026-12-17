@@ -60,7 +60,7 @@ def test_postal_code_dialog_offers_the_found_codes_once(app) -> None:
     assert dialog.chosen() == "8004"
 
 
-def test_address_dialog_offers_found_addresses_and_manual_override(app) -> None:
+def test_address_dialog_offers_found_addresses_left_and_right_separately(app) -> None:
     dialog = AddressDialog(
         None,
         label="Muster AG – Lagermitarbeiter",
@@ -70,7 +70,13 @@ def test_address_dialog_offers_found_addresses_and_manual_override(app) -> None:
                 "street": "Bahnhofstrasse 2",
                 "zip": "9542",
                 "city": "Münchwilen",
-            }
+            },
+            {
+                "label": "Handelsregister (LINDAS)",
+                "street": "Hauptstrasse 1",
+                "zip": "9436",
+                "city": "Balgach",
+            },
         ],
         street="Alte Strasse 1",
         zip_code="9542",
@@ -79,12 +85,39 @@ def test_address_dialog_offers_found_addresses_and_manual_override(app) -> None:
         contact_zip="9542",
         contact_city="Münchwilen",
     )
-    assert dialog.candidates.count() == 1
-    assert "Telefonbuch" in dialog.candidates.item(0).text()
+    # Beide Seiten bieten die gefundenen Adressen an.
+    assert dialog.work_candidates.count() == 2
+    assert dialog.company_candidates.count() == 2
+    assert "Telefonbuch" in dialog.work_candidates.item(0).text()
+    assert "Telefonbuch" in dialog.company_candidates.item(0).text()
 
-    dialog._pick_candidate(dialog.candidates.item(0))
-    assert dialog.values()["street"] == "Bahnhofstrasse 2"
-    # Eigene Überschreibung wird gespeichert; die Kontaktadresse folgt.
+    # Ein Klick links füllt nur die Firma.
+    dialog._pick_company_candidate(dialog.company_candidates.item(1))
+    assert (
+        dialog.contact_street.text(),
+        dialog.contact_zip.text(),
+        dialog.contact_city.text(),
+    ) == ("Hauptstrasse 1", "9436", "Balgach")
+    assert (dialog.street.text(), dialog.zip_code.text(), dialog.city.text()) == (
+        "Alte Strasse 1",
+        "9542",
+        "Münchwilen",
+    )
+
+    # Ein Klick rechts füllt nur den Arbeitsort.
+    dialog._pick_work_candidate(dialog.work_candidates.item(0))
+    assert (dialog.street.text(), dialog.zip_code.text(), dialog.city.text()) == (
+        "Bahnhofstrasse 2",
+        "9542",
+        "Münchwilen",
+    )
+    assert (
+        dialog.contact_street.text(),
+        dialog.contact_zip.text(),
+        dialog.contact_city.text(),
+    ) == ("Hauptstrasse 1", "9436", "Balgach")
+
+    # Felder lassen sich von Hand überschreiben; beide Seiten bleiben getrennt.
     dialog.street.setText("Murgtalstrasse 61")
     dialog.zip_code.setText("9542")
     dialog.city.setText("Münchwilen")
@@ -92,9 +125,9 @@ def test_address_dialog_offers_found_addresses_and_manual_override(app) -> None:
         "street": "Murgtalstrasse 61",
         "zip_code": "9542",
         "city": "Münchwilen",
-        "contact_street": "Murgtalstrasse 61",
-        "contact_zip": "9542",
-        "contact_city": "Münchwilen",
+        "contact_street": "Hauptstrasse 1",
+        "contact_zip": "9436",
+        "contact_city": "Balgach",
     }
 
 
