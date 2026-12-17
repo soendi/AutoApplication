@@ -15,7 +15,7 @@ from typing import Any, Iterator
 
 from .models import Job
 from .salary import ad_text, canton_code, salary_requested
-from .text import application_email, clean_email, now_iso, parse_date
+from .text import application_email, clean_email, normalize, now_iso, parse_date
 
 # Nach einer Bewerbung bleibt eine Stelle in «Beworben», «Zusage» und «Alle»,
 # eine ignorierte nur noch unter «Alle». Die Liste unter «Neu» und deren
@@ -713,6 +713,34 @@ class Store:
         with self._db() as db:
             row = db.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
         return dict(row) if row else None
+
+    def jobs_with_address(
+        self, company: str, street: str, zip_code: str, city: str
+    ) -> list[dict[str, Any]]:
+        """Alle Stellen mit gleicher Firma und gleicher Adresse.
+
+        Auch abgelaufene Eintraege zaehlen: Die Adresse kann in alten und
+        neuen Anzeigen derselben Firma denselben Fehler haben.
+        """
+        from . import addresses
+
+        key = normalize(company)
+        wanted = (street, zip_code, city)
+        with self._db() as db:
+            rows = self._rows(db.execute("SELECT * FROM jobs"))
+        return [
+            row
+            for row in rows
+            if normalize(str(row.get("company") or "")) == key
+            and addresses.same_address(
+                (
+                    str(row.get("street") or ""),
+                    str(row.get("zip") or ""),
+                    str(row.get("city") or ""),
+                ),
+                wanted,
+            )
+        ]
 
     def list_jobs(
         self,

@@ -1860,6 +1860,21 @@ class Pipeline:
         if row is None:
             raise ValueError("Diese Stelle steht nicht mehr in der Ablage.")
         job = Job.from_row(row)
+        old_address = (
+            str(row.get("street") or ""),
+            str(row.get("zip") or ""),
+            str(row.get("city") or ""),
+        )
+        old_company = str(row.get("company") or "")
+        # Andere Stellen derselben Firma mit genau dieser alten Adresse haben
+        # denselben Fehler und werden gleich mitgeaendert.
+        siblings = [
+            other
+            for other in self.store.jobs_with_address(
+                old_company, old_address[0], old_address[1], old_address[2]
+            )
+            if str(other.get("id") or "") != job_id
+        ]
         clean_street = " ".join(str(street or "").split())
         clean_code = clean_zip(zip_code)
         clean_city = " ".join(str(city or "").split())
@@ -1902,8 +1917,28 @@ class Pipeline:
                     job_id,
                     exc,
                 )
+        changed_siblings = self._update_address_siblings(
+            siblings,
+            old_address,
+            (clean_street, clean_code, clean_city),
+            contact,
+        )
         place = " ".join(part for part in (clean_code, clean_city) if part)
         formatted = ", ".join(part for part in (clean_street, place) if part)
+        if changed_siblings:
+            suffix = (
+                "1 weitere Stelle mit derselben alten Adresse wurde ebenfalls geändert."
+                if changed_siblings == 1
+                else f"{changed_siblings} weitere Stellen mit derselben alten Adresse wurden ebenfalls geändert."
+            )
+            self.store.log(
+                "stelle",
+                f"Adresse manuell gespeichert ({job.company}): {formatted}. {suffix}",
+            )
+            return (
+                f"Adresse gespeichert: {formatted}. {suffix} "
+                "Sie wird nicht mehr aus dem Internet überschrieben."
+            )
         self.store.log(
             "stelle", f"Adresse manuell gespeichert ({job.company}): {formatted}"
         )
@@ -1911,6 +1946,66 @@ class Pipeline:
             f"Adresse gespeichert: {formatted}. "
             "Sie wird nicht mehr aus dem Internet überschrieben."
         )
+
+    def _update_address_siblings(
+        self,
+        siblings: list[dict[str, Any]],
+        old_address: tuple[str, str, str],
+        work: tuple[str, str, str],
+        contact: tuple[str, str, str],
+    ) -> int:
+        """Gleiche alte Adresse bei denselben Stellen mit der neuen ersetzen."""
+        changed = 0
+        for other in siblings:
+            other_id = str(other.get("id") or "")
+            if not other_id:
+                continue
+            other_job = Job.from_row(other)
+            raw = dict(other_job.raw) if isinstance(other_job.raw, dict) else {}
+            raw["address_manual"] = True
+            raw["address_check"] = self._manual_record(
+                work[0], work[1], work[2], raw.get("address_check")
+            )
+            fields: dict[str, Any] = {
+                "street": work[0],
+                "zip": work[1],
+                "city": work[2],
+                "distance_km": None,
+            }
+            # Eine eigene Kontaktadresse bleibt; war sie gleich der alten
+            # Arbeitsadresse, folgt sie der neuen Eingabe mit.
+            contact_follows = addresses.same_address(
+                other_job.contact_address_parts(), old_address
+            )
+            if contact_follows:
+                raw["contact_address_manual"] = True
+                raw["contact_address_check"] = self._manual_record(
+                    contact[0],
+                    contact[1],
+                    contact[2],
+                    raw.get("contact_address_check"),
+                )
+                fields.update(
+                    {
+                        "contact_street": contact[0],
+                        "contact_zip": contact[1],
+                        "contact_city": contact[2],
+                    }
+                )
+            fields["raw"] = json.dumps(raw, ensure_ascii=False)
+            self.store.update_job(other_id, **fields)
+            stored = self.store.get_job(other_id)
+            if stored is not None:
+                try:
+                    self._complete_address(Job.from_row(stored))
+                except Exception as exc:  # noqa: BLE001 - Speichern gilt trotzdem
+                    log.info(
+                        "Arbeitsweg nach manueller Adresse nicht berechenbar (%s): %s",
+                        other_id,
+                        exc,
+                    )
+            changed += 1
+        return changed
 
     @staticmethod
     def _address_from_text(text: str, city: str = "") -> tuple[str, str, str]:

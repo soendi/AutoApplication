@@ -1,3 +1,16 @@
+## AutoApplication 1.2.64
+
+### Neu
+
+- **Gleiche Adresse bei derselben Firma mitändern.** Wird eine Adresse von
+  Hand gepflegt, suchen alle anderen Stellen mit derselben Firma und genau
+  denselben alten Angaben (Strasse, PLZ, Ort) die neue Adresse ebenfalls.
+  Diese Stellen erhalten die neue Adresse und sind danach wie die gepflegte
+  Stelle vor dem Überschreiben aus dem Internet geschützt. Eine eigene
+  Kontaktadresse bleibt erhalten; war die Kontaktadresse gleich der alten
+  Arbeitsadresse, folgt sie der neuen Eingabe. Die Meldung nennt die Zahl
+  der mitgeänderten Stellen.
+
 ## AutoApplication 1.2.63
 
 ### Neu

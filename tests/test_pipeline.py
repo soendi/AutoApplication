@@ -2498,6 +2498,69 @@ def test_save_manual_address_protects_it_from_internet_data(tmp_path) -> None:
     )
 
 
+def test_save_manual_address_updates_same_old_address_at_same_company(tmp_path) -> None:
+    pipeline, store, _, _ = _pipeline(tmp_path)
+    old = ("Alte Strasse 1", "9000", "St. Gallen")
+    primary = _job("101", "Lagermitarbeiter", "Zoll und Lager", ["Spedition"])
+    primary.street, primary.zip, primary.city = old
+    store.upsert_job(primary, now="2026-11-18T07:00:00+00:00")
+    twin = _job("102", "Kommissionierer", "Zoll und Lager", ["Spedition"])
+    twin.street, twin.zip, twin.city = old
+    store.upsert_job(twin, now="2026-11-18T07:00:00+00:00")
+    other_address = _job("103", "Chauffeur", "Zoll und Lager", ["Spedition"])
+    other_address.street, other_address.zip, other_address.city = (
+        "Andere Strasse 9",
+        "9000",
+        "St. Gallen",
+    )
+    store.upsert_job(other_address, now="2026-11-18T07:00:00+00:00")
+    other_company = _job("104", "Lagermitarbeiter", "Zoll und Lager", ["Spedition"])
+    other_company.company = "Andere Firma AG"
+    other_company.street, other_company.zip, other_company.city = old
+    store.upsert_job(other_company, now="2026-11-18T07:00:00+00:00")
+    own_contact = _job("105", "Versandarbeiter", "Zoll und Lager", ["Spedition"])
+    own_contact.street, own_contact.zip, own_contact.city = old
+    own_contact.contact_street = "Kontaktweg 5"
+    own_contact.contact_zip = "9000"
+    own_contact.contact_city = "St. Gallen"
+    store.upsert_job(own_contact, now="2026-11-18T07:00:00+00:00")
+
+    message = pipeline.save_manual_address(
+        "ostjob:101",
+        street="Murgtalstrasse 61",
+        zip_code="9542",
+        city="Münchwilen",
+    )
+
+    assert "2 weitere Stellen" in message
+    new = ("Murgtalstrasse 61", "9542", "Münchwilen")
+    for identifier in ("101", "102", "105"):
+        row = store.get_job(f"ostjob:{identifier}")
+        assert (row["street"], row["zip"], row["city"]) == new
+        raw = json.loads(row["raw"])
+        assert raw["address_manual"] is True
+        assert raw["address_check"]["reason"] == "Manuell geprüft und eingetragen."
+    twin_row = store.get_job("ostjob:102")
+    assert (
+        twin_row["contact_street"],
+        twin_row["contact_zip"],
+        twin_row["contact_city"],
+    ) == new
+    assert json.loads(twin_row["raw"])["contact_address_manual"] is True
+    # Eine eigene Kontaktadresse bleibt erhalten.
+    own_row = store.get_job("ostjob:105")
+    assert (
+        own_row["contact_street"],
+        own_row["contact_zip"],
+        own_row["contact_city"],
+    ) == ("Kontaktweg 5", "9000", "St. Gallen")
+    assert not json.loads(own_row["raw"]).get("contact_address_manual")
+    # Andere Adresse oder andere Firma bleiben unveraendert.
+    assert store.get_job("ostjob:103")["street"] == "Andere Strasse 9"
+    assert json.loads(store.get_job("ostjob:103")["raw"]).get("address_manual") is None
+    assert store.get_job("ostjob:104")["street"] == "Alte Strasse 1"
+
+
 def test_refresh_job_keeps_a_manual_address(tmp_path) -> None:
     pipeline, store, _, _ = _pipeline(tmp_path)
     old = _job("91", "Alter Titel", "Alte Beschreibung", ["Spedition"])
