@@ -1777,3 +1777,60 @@ def test_a_job_title_is_not_a_requirement() -> None:
     assert offer["level"] == "fh"
     assert offer["capped"] is True
     assert offer["lowered"] is False
+
+
+def test_purchase_roles_are_commercial_work_not_sales() -> None:
+    # «Stammdatenpflege» traf «pflege» und «Versorgungssicherheit» traf
+    # «sicherheit»: Beide Einkaufsstellen galten als Dienstleistung und
+    # Verkauf und zeigten CHF 70'000. Beschreibungswörter zählen jetzt nur
+    # als ganzes Wort; Einkauf und Beschaffung stehen in Gruppe 33.
+    assert occupational_group(
+        "Projekteinkäufer 100% (m/w/d)",
+        "Stammdatenpflege in SAP und die Beschaffung von Prototypen.",
+    ) == "33"
+    assert occupational_group(
+        "Operational Buyer (m/w/d)",
+        "Versorgungssicherheit und Lieferantenmanagement.",
+    ) == "33"
+    # Die Beschreibung allein löst die Stichwörter nicht mehr aus.
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)", "Stammdatenpflege in SAP."
+    ) == ""
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)", "Versorgungssicherheit ist wichtig."
+    ) == ""
+    # Ein Berufsname der Liste bleibt seine Gruppe: «Lead Buyer» steht in 13.
+    assert occupational_group("Lead Buyer (m/w/d)") == "13"
+    profile = {"geschlecht": "m", "gehalt_rundung": "5000"}
+    assert salary_offer(
+        profile,
+        "Projekteinkäufer 100% (m/w/d)",
+        "Stammdatenpflege in SAP und die Beschaffung von Prototypen.",
+        canton="SG",
+    )["rounded"] == 110_000
+    assert salary_offer(
+        profile,
+        "Operational Buyer (m/w/d)",
+        "Versorgungssicherheit und Lieferantenmanagement.",
+        canton="SG",
+    )["rounded"] == 110_000
+
+
+def test_sales_in_a_freight_forwarder_is_commercial_work() -> None:
+    # «Verkauf Bahnspedition» galt über «verkauf» als Dienstleistung und
+    # Verkauf (CHF 70'000). Die kaufmännische Grundausbildung in der
+    # Spedition gilt als EFZ; die Berufsgruppe ist 33.
+    ad = (
+        "Verkauf von Speditions- und Transportdienstleistungen.\n"
+        "Profil: Kaufmännische Grundausbildung mit Erfahrung in Spedition, "
+        "Transport oder Logistik."
+    )
+    assert occupational_group("Verkauf Bahnspedition 80-100%", ad) == "33"
+    # «Verkäufer Bahnspedition» bleibt bei seiner Gruppe.
+    assert occupational_group("Verkäufer Bahnspedition") == "5"
+    profile = {"geschlecht": "m", "gehalt_rundung": "5000"}
+    offer = salary_offer(
+        profile, "Verkauf Bahnspedition 80-100%", ad, canton="SG"
+    )
+    assert offer["level"] == "efz"
+    assert offer["rounded"] == 85_000

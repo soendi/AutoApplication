@@ -1,3 +1,20 @@
+## AutoApplication 1.2.67
+
+### Behoben
+
+- **Löhne im Einkauf und im Speditionsverkauf.** Zwei Fehler bei der
+  Berufsgruppe ergaben zu tiefe Beträge. In der Beschreibung traf das
+  Stichwort «pflege» auch «Stammdatenpflege» und «sicherheit» auch
+  «Versorgungssicherheit». Darum galten Einkaufsstellen als Dienstleistung
+  und Verkauf und zeigten CHF 70'000. In der Beschreibung zählen Wörter
+  jetzt nur als ganzes Wort. Einkauf und Beschaffung zählen als
+  kaufmännische Fachkräfte: «Projekteinkäufer» und «Operational Buyer»
+  zeigen mit Profil Mann in der Ostschweiz und Aufrundung auf CHF 5'000
+  jetzt CHF 110'000. «Verkauf Bahnspedition» zählt als kaufmännische Stelle
+  in der Spedition; mit kaufmännischer Grundausbildung (EFZ) sind es
+  CHF 85'000. «Verkäufer Bahnspedition» bleibt bei seiner Gruppe. Die
+  Logistik-, Qualitäts- und Administrationsstellen behalten ihren Betrag.
+
 ## AutoApplication 1.2.66
 
 ### Geaendert

@@ -598,6 +598,17 @@ _CARE_WORDS = (
     "pflegeassistenz", "pflegeassistent", "pflegehilf", "pflegehelfer",
     "gesundheit und soziales",
 )
+# Einkauf und Beschaffung ohne Leitung: Die Berufsliste des SGB führt
+# «Einkäufer» (31101004), «Einkaufskoordinator» (31101065) und
+# «Beschaffungskoordinator» (31101065) in Gruppe 33. Das Stichwort «einkauf»
+# allein fehlte: «Projekteinkäufer» fiel über «Stammdatenpflege» in die
+# Dienstleistung (5, 70'000), «Operational Buyer» über «Versorgungssicherheit».
+# «buyer» steht nur als «Lead Buyer» (13) in der Liste; der Titel entscheidet.
+_PURCHASING_WORDS = (
+    "einkauf", "einkäufer", "einkaeufer", "einkäuferin", "einkaeuferin",
+    "beschaffung", "beschaffer", "beschafferin", "buyer", "purchaser",
+    "procurement",
+)
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "1",
@@ -1163,15 +1174,26 @@ def _group_from_text(
         # Kontaktperson («Leiterin Human Resources») machten sonst aus einer
         # Fachstelle eine Führungskraft.
         haystack = re.sub(r"[a-zäöüß]*(?:leit|chef)[a-zäöüß]*", " ", haystack)
+    # In der Beschreibung zählen nur ganze Wörter. Sonst traf «pflege» in
+    # «Stammdatenpflege» die Dienstleistung (5, 70'000) und «sicherheit» in
+    # «Versorgungssicherheit» ebenso. Im Titel gilt weiter das Teilwort,
+    # weil dort «Logistikmitarbeiter» und «Verkauf» zusammengeschrieben sind.
+    whole = not use_list
+
+    def has(words: tuple[str, ...]) -> bool:
+        if whole:
+            return any(_is_own_word(haystack, word) for word in words)
+        return any(word in haystack for word in words)
+
     # «Assistenz der Hoteldirektion» führt nichts: Sie bleibt Büro (4).
-    assist = any(word in haystack for word in _ASSIST_WORDS)
+    assist = has(_ASSIST_WORDS)
     # Kiosk und Gastronomie ohne Leitung: Die Liste nennt für diese Stellen
     # eigene Gruppen. «Kioskleiter» ist Kioskpersonal (52), kein Kader.
     # Die Regel gilt auch für «Assistent»: «Catering Assistent» steht in der
     # Liste als 51, es ist keine Assistenz der Geschäftsleitung.
-    if any(word in haystack for word in _KIOSK_WORDS):
+    if has(_KIOSK_WORDS):
         return "52"
-    if any(word in haystack for word in _GASTRONOMY_ADVISOR_WORDS):
+    if has(_GASTRONOMY_ADVISOR_WORDS):
         return "24"
     # «Product Manager» und «Produktmanager» sind Berufsbezeichnungen, keine
     # Führungskräfte der Gruppe 1. Die Berufsliste des SGB führt «Product
@@ -1218,16 +1240,24 @@ def _group_from_text(
         if match:
             return match[1]
         return "3"
-    service_field = any(word in haystack for word in _SERVICE_FIELD_WORDS)
-    if service_field and any(
-        word in haystack for word in _SERVICE_HELPER_WORDS
+    # «Verkauf Bahnspedition» ist Verkauf in einer Spedition und damit
+    # kaufmännische Arbeit (Berufsliste «Speditionskaufmann», 33). Das Wort
+    # «verkauf» allein zählte in der Gruppe Dienstleistung und Verkauf (5)
+    # und zeigte 70'000. «Verkäufer Bahnspedition» bleibt bei seiner Gruppe:
+    # «verkäufer» hat ein «ä» und trifft «verkauf» nicht.
+    if (
+        use_list
+        and not assist
+        and _is_own_word(haystack, "verkauf")
+        and "spedition" in haystack
     ):
+        return "33"
+    service_field = has(_SERVICE_FIELD_WORDS)
+    if service_field and has(_SERVICE_HELPER_WORDS):
         return "91"
-    if service_field and any(
-        word in haystack for word in _SERVICE_STAFF_WORDS
-    ):
+    if service_field and has(_SERVICE_STAFF_WORDS):
         return "51"
-    if any(word in haystack for word in _SERVICE_BAR_WORDS):
+    if has(_SERVICE_BAR_WORDS):
         return "51"
     # «Leiter Technik» und «Leiter Haustechnik» führen den technischen
     # Bereich: Die Berufsliste des SGB nennt «Technischer Leiter / Technische
@@ -1307,14 +1337,14 @@ def _group_from_text(
         lead = _lead_group(haystack, "late")
         if lead:
             return lead
-    if any(word in haystack for word in _CARE_WORDS):
+    if has(_CARE_WORDS):
         # Vor der Assistenten-Regel: «Pflegeassistentin» enthält «assistent».
         return "5"
-    if any(word in haystack for word in _ASSIST_WORDS):
+    if has(_ASSIST_WORDS):
         return "4"
     keyword = ""
     for group, words in _GROUPS:
-        if any(word in haystack for word in words):
+        if has(words):
             keyword = group
             break
     # Ein genauer Titeltreffer der Berufsliste verfeinert ein grobes
@@ -1332,7 +1362,14 @@ def _group_from_text(
     # «Einkaufsfachmann» (33). «Mitarbeiter/in Einkauf» nennt nur das
     # Fachgebiet und hatte darum keinen Betrag. «Einkaufszentrum» bleibt bei
     # seiner Gruppe (14).
-    if "einkauf" in haystack and "einkaufszentrum" not in haystack:
+    # Einkauf und Beschaffung ohne Leitung: Die Berufsliste führt «Einkäufer»,
+    # «Einkaufskoordinator» und «Beschaffungskoordinator» in 33. «Einkaufs-
+    # zentrum» bleibt bei seiner Gruppe (14).
+    if "einkaufszentrum" not in haystack and has(_PURCHASING_WORDS):
+        if use_list:
+            match = _beruf_match(haystack)
+            if match:
+                return match[1]
         return "33"
     # Kein Stichwort trifft: Die Berufsliste des SGB entscheidet. Sie nennt
     # für den Beruf eine Zeile mit Code, also einen Beleg. Ohne Treffer bleibt
@@ -1451,6 +1488,7 @@ _CURATED_WORDS: tuple[tuple[str, ...], ...] = (
     _SITE_WORDS,
     _LEADER_WORDS,
     _CARE_WORDS,
+    _PURCHASING_WORDS,
     _ASSIST_WORDS,
 )
 _GROUPS_WORDS: tuple[tuple[str, ...], ...] = tuple(
