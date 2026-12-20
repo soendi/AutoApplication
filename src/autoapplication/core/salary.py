@@ -481,7 +481,12 @@ _LEAD_RULES: tuple[
     (
         "13",
         ("einkaufsleit", "logistikleit", "produktionschef"),
-        ("einkauf", "logistik", "produktion", "materialdisposition"),
+        (
+            "einkauf", "logistik", "produktion", "materialdisposition",
+            # «Vertriebsleiter» (SGB 31107060) und «Distributionsleiter»
+            # (SGB 31107030) stehen in der Berufsliste in Gruppe 13.
+            "vertrieb", "distribution",
+        ),
         _LEAD_WORDS,
         "late",
     ),
@@ -582,7 +587,7 @@ _NURSING_SERVICE_WORDS = ("pflegedienst",)
 _HOME_WORDS = ("heim",)
 _SCHOOL_WORDS = ("schule",)
 _MARKET_WORDS = (
-    "verkauf", "handel", "filial", "restaurant", "hotel", "gastro",
+    "verkauf", "vertrieb", "handel", "filial", "restaurant", "hotel", "gastro",
     "markt", "shop", "service",
 )
 # Assistenten der Geschäftsleitung führen nichts: Sie arbeiten in Büro und
@@ -607,7 +612,7 @@ _CARE_WORDS = (
 _PURCHASING_WORDS = (
     "einkauf", "einkäufer", "einkaeufer", "einkäuferin", "einkaeuferin",
     "beschaffung", "beschaffer", "beschafferin", "buyer", "purchaser",
-    "procurement",
+    "purchasing", "procurement",
 )
 _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
@@ -695,7 +700,7 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     (
         "5",
         (
-            "verkäufer", "verkäuferin", "verkauf", "berater", "beraterin",
+            "verkäufer", "verkäuferin", "verkauf", "vertrieb", "berater", "beraterin",
             "kassier", "koch", "köchin", "service", "restaurant", "hotel",
             "pflege", "betreuer", "betreuerin", "kundenberater", "rezeption",
             "sicherheit", "polizei", "coiff", "detaillist", "detailhandel",
@@ -721,7 +726,7 @@ _GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "maschinenführer", "maschinenfuehrer", "anlagenführer", "stapler",
             "lagerist", "magaziner", "lager", "logistik", "kommissionier",
             "chauffeur", "fahrer", "fahrerin", "produktionsmitarbeiter",
-            "versand", "kurier",
+            "versand", "wareneingang", "warenausgang", "distribution", "kurier",
         ),
     ),
     # Untergruppe 9: Hilfsarbeit. Die Berufsliste des SGB führt «Betriebs-
@@ -910,6 +915,23 @@ def _is_own_word(haystack: str, word: str) -> bool:
     )
 
 
+# Wörter, die in einer Beschreibung etwas anderes meinen: «Pflege der
+# Stammdaten» ist keine Pflege, «Sicherheit und Ordnung» keine
+# Sicherheitsstelle und ein «guter Service» keine Servicekraft. Im Titel
+# zählen sie weiter.
+_DESCRIPTION_IGNORED = frozenset({"pflege", "sicherheit", "service"})
+# Andere Abteilungen in der Beschreibung: «arbeiten mit dem Verkauf
+# zusammen» nennt Kollegen, nicht die Stelle. Die Wendung fällt vor der
+# Suche weg; «Sie sind für den Verkauf zuständig» bleibt stehen.
+_CROSS_REF = re.compile(
+    r"\bmit\s+(?:dem|der|unserem|unserer|unseren)\s+"
+    r"(?:lager|versand|verkauf|vertrieb|logistik|einkauf|produktion|"
+    r"administration|verwaltung)"
+    r"(?:\s+(?:und|sowie)\s+(?:dem|der|unserem|unserer|unseren)?\s*"
+    r"(?:lager|versand|verkauf|vertrieb|logistik|einkauf|produktion|"
+    r"administration|verwaltung))*\b"
+)
+
 # Die Berufsliste des SGB als Nachschlagewerk. Sie ordnet rund 7 600 Berufen
 # eine Berufsgruppe der CH-ISCO-19 zu, jeder mit einem Stammcode. Damit hat
 # jeder Treffer einen Beleg - anders als bei einer Handvoll Stichwörter.
@@ -1021,6 +1043,7 @@ _ENGLISH_WORDS: tuple[tuple[str, str], ...] = tuple(
             ("machinist", "maschinenführer"),
             ("mechanic", "mechaniker"),
             ("pharmacist", "apotheker"),
+            ("sales manager", "salesmanager"),
             ("programmer", "programmierer"),
             ("salesman", "verkäufer"),
             ("specialist", "spezialist"),
@@ -1179,10 +1202,15 @@ def _group_from_text(
     # «Versorgungssicherheit» ebenso. Im Titel gilt weiter das Teilwort,
     # weil dort «Logistikmitarbeiter» und «Verkauf» zusammengeschrieben sind.
     whole = not use_list
+    if whole:
+        haystack = _CROSS_REF.sub(" ", haystack)
 
     def has(words: tuple[str, ...]) -> bool:
         if whole:
-            return any(_is_own_word(haystack, word) for word in words)
+            return any(
+                word not in _DESCRIPTION_IGNORED and _is_own_word(haystack, word)
+                for word in words
+            )
         return any(word in haystack for word in words)
 
     # «Assistenz der Hoteldirektion» führt nichts: Sie bleibt Büro (4).
@@ -1202,6 +1230,14 @@ def _group_from_text(
     # 123 000 Franken; mit Zusatz wie «Senior» traf die Liste nicht mehr.
     if re.search(r"\b(?:product|produkt)\s*manager", haystack):
         return "24"
+    # «Sales Manager» ist Verkaufsleitung: Die Berufsliste führt «Salesmanager»
+    # (SGB 31102235) und «Area Sales Manager» (SGB 31107035) in Gruppe 12.
+    # «manager» allein machte daraus eine Führungskraft der Gruppe 1.
+    if use_list and not assist and re.search(r"\bsales\s+manager", haystack):
+        match = _beruf_match(haystack)
+        if match and match[2] != "manager":
+            return match[1]
+        return "12"
     # «Customer & Project Quality Manager» und «Senior Quality Manager»:
     # Die allgemeine Regel «manager» machte daraus Führungskräfte der Gruppe 1
     # (135 000). Die Berufsliste nennt «Quality Manager» (33105206) und
@@ -1341,9 +1377,18 @@ def _group_from_text(
         # Vor der Assistenten-Regel: «Pflegeassistentin» enthält «assistent».
         return "5"
     if has(_ASSIST_WORDS):
+        # «Einkaufsassistent» und «Beschaffungsassistent» führt die Berufsliste
+        # in Gruppe 33, nicht als Bürohilfe (4).
+        if "einkaufszentrum" not in haystack and has(_PURCHASING_WORDS):
+            return "33"
         return "4"
     keyword = ""
     for group, words in _GROUPS:
+        # In der Beschreibung ist «Reinigung» oft nur eine Nebenaufgabe
+        # («Reinigung des Versandbereichs»). Die übrigen Gruppen gehen vor;
+        # erst wenn keine passt, zählt die Reinigung (91).
+        if whole and group == "91":
+            continue
         if has(words):
             keyword = group
             break
@@ -1357,6 +1402,17 @@ def _group_from_text(
         return exact[1]
     if keyword:
         return keyword
+    # Reinigung in der Beschreibung zuletzt: Nur wenn keine andere Gruppe
+    # passt, gilt sie.
+    if whole and has(dict(_GROUPS)["91"]):
+        return "91"
+    # Spedition ohne Verkauf und ohne Leitung: Die Berufsliste führt
+    # «Speditionsangestellter» (SGB 34501022), «Speditionsarbeiter»
+    # (SGB 34501023) und «Speditionsfachmann» (SGB 34501019) in Gruppe 43,
+    # also in Büro und Verwaltung (4). «Verkäufer Bahnspedition» bleibt über
+    # «verkäufer» bei Gruppe 5, «Speditionskaufmann» über die Liste bei 33.
+    if use_list and not assist and "spedition" in haystack:
+        return "4"
     # Einkauf ohne Leitung: Die Berufsliste des SGB führt «Einkaufsassistent»
     # (33), «Einkaufsdisponent» (33), «Einkaufskoordinator» (33) und
     # «Einkaufsfachmann» (33). «Mitarbeiter/in Einkauf» nennt nur das

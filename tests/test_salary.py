@@ -1834,3 +1834,73 @@ def test_sales_in_a_freight_forwarder_is_commercial_work() -> None:
     )
     assert offer["level"] == "efz"
     assert offer["rounded"] == 85_000
+
+
+def test_description_words_do_not_give_sales_and_logistics_jobs_a_wrong_group() -> None:
+    # «Sicherheit und Ordnung», «Pflege der Stammdaten», ein «guter Service»
+    # und die «Reinigung des Versandbereichs» sind Nebenaufgaben. Sie machten
+    # aus Logistik- und Bürostellen Dienstleistung (5) oder Reinigung (91).
+    # In der Beschreibung zählen diese Wörter nicht, und die Reinigung gilt
+    # erst, wenn keine andere Gruppe passt.
+    assert occupational_group(
+        "Mitarbeiter Wareneingang",
+        "Sie kontrollieren die eingehende Ware und leiten sie an die richtigen "
+        "Lagerplätze weiter. Sie achten auf Sicherheit und Ordnung am "
+        "Arbeitsplatz. Sie bedienen den Stapler.",
+    ) == "8"
+    assert occupational_group(
+        "Mitarbeiter Warenausgang",
+        "Sie kommissionieren und verpacken Waren für den Versand. Sie sind "
+        "zuständig für die Reinigung des Versandbereichs. Sie arbeiten mit "
+        "dem Verkauf zusammen.",
+    ) == "8"
+    # «mit dem Verkauf» und «mit der Logistik» nennen Kollegen, nicht die
+    # Stelle. Eine reine Reinigungsstelle bleibt Reinigung (91).
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)",
+        "Sie arbeiten mit dem Verkauf und der Logistik zusammen.",
+    ) == ""
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)", "Sie sorgen für Sicherheit und Ordnung."
+    ) == ""
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)",
+        "Sie sorgen für einen guten Service und pflegen die Stammdaten.",
+    ) == ""
+    assert occupational_group(
+        "Mitarbeiter 100% (m/w/d)",
+        "Sie sind zuständig für die Reinigung der Büroräume.",
+    ) == "91"
+
+
+def test_typical_sales_and_logistics_titles_have_their_own_group() -> None:
+    # «Vertrieb» fehlte als Stichwort: «Vertriebsmitarbeiter» hing an der
+    # Beschreibung und galt als Büro (4) oder Dienstleistung (5). Der
+    # Vertriebsleiter steht in der Berufsliste in 13 (SGB 31107060), der
+    # Teamleiter im Handel (14).
+    assert occupational_group("Vertriebsmitarbeiter 100% (m/w/d)") == "5"
+    assert occupational_group("Vertriebsinnendienst") == "5"
+    assert occupational_group("Mitarbeiter Vertrieb") == "5"
+    assert occupational_group("Leiter Vertrieb") == "13"
+    assert occupational_group("Teamleiter Vertrieb") == "14"
+    # «Sales Manager» war über «manager» eine Führungskraft der Gruppe 1.
+    # Die Berufsliste führt «Salesmanager» (SGB 31102235) in 12.
+    assert occupational_group("Sales Manager") == "12"
+    assert occupational_group("Senior Sales Manager") == "12"
+    assert occupational_group("Sales Account Manager") == "33"
+    # Einkauf: «Purchasing Agent» hatte keinen Betrag, «Einkaufsassistent»
+    # galt als Bürohilfe (4). Die Berufsliste führt ihn in 33.
+    assert occupational_group("Purchasing Agent") == "33"
+    assert occupational_group("Einkaufsassistent") == "33"
+    # Logistik: Wareneingang, Warenausgang und Distribution stehen bei Lager
+    # und Versand (8); «Spedition» bei Büro und Verwaltung (4), weil die
+    # Berufsliste «Speditionsangestellter» (SGB 34501022) in 43 führt.
+    assert occupational_group("Mitarbeiter Wareneingang") == "8"
+    assert occupational_group("Mitarbeiter Warenausgang") == "8"
+    assert occupational_group("Mitarbeiter Distribution") == "8"
+    assert occupational_group("Speditionsmitarbeiter") == "4"
+    assert occupational_group("Mitarbeiter Spedition") == "4"
+    # «Verkäufer Bahnspedition» bleibt bei Gruppe 5, «Speditionskaufmann»
+    # bei den kaufmännischen Fachkräften (33).
+    assert occupational_group("Verkäufer Bahnspedition") == "5"
+    assert occupational_group("Speditionskaufmann") == "33"

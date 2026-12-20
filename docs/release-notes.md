@@ -1,3 +1,27 @@
+## AutoApplication 1.2.68
+
+### Behoben
+
+- **Beschreibung ordnet Einkauf, Verkauf und Logistik nicht mehr falsch zu.**
+  In der Beschreibung zählten «Sicherheit und Ordnung», «Pflege der
+  Stammdaten», ein «guter Service» und die «Reinigung des Versandbereichs»
+  als Beruf. Darum galten Logistik- und Bürostellen als Dienstleistung und
+  Verkauf (CHF 70'000) oder als Reinigung. In der Beschreibung zählen diese
+  Wörter jetzt nicht mehr; die Reinigung gilt erst, wenn keine andere Gruppe
+  passt. Wendungen wie «mit dem Verkauf» oder «mit der Logistik» nennen
+  Kollegen und zählen nicht mehr. Eine reine Reinigungsstelle bleibt bei der
+  Reinigung.
+- **Typische Titel aus Vertrieb, Einkauf und Logistik.** «Vertriebsmitarbeiter»,
+  «Vertriebsinnendienst» und «Mitarbeiter Vertrieb» zählen jetzt als Verkauf
+  (5), «Leiter Vertrieb» als Führungskraft in Produktion und spezialisierten
+  Dienstleistungen (13), «Teamleiter Vertrieb» als Kader im Handel (14).
+  «Sales Manager» zählt nach der Berufsliste (SGB 31102235) als Kader im
+  kaufmännischen Bereich (12). «Purchasing Agent» und «Einkaufsassistent»
+  zählen als kaufmännische Fachkräfte (33). Wareneingang, Warenausgang und
+  Distribution zählen zu Lager und Versand (8). «Speditionsmitarbeiter»
+  zählt nach der Berufsliste (SGB 34501022) zu Büro und Verwaltung (4).
+  «Verkäufer Bahnspedition» bleibt bei Gruppe 5, «Speditionskaufmann» bei 33.
+
 ## AutoApplication 1.2.67
 
 ### Behoben
