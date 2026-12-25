@@ -584,6 +584,25 @@ def context_for(
     return values
 
 
+def without_empty_career(text: str, values: dict[str, Any]) -> str:
+    """Saetze ueber Stationen und Erfahrung weglassen, wenn die Angabe fehlt.
+
+    Ohne Werdegang im Profil stuende sonst «Heute arbeite ich als . Meine
+    bisherigen Stationen: .» im Anschreiben.
+    """
+    for key in ("letzte_stelle", "stationen", "werdegang"):
+        if not str(values.get(key) or "").strip():
+            text = re.sub(
+                r"[^.!?\n]*\{" + key + r"\}[^.!?\n]*(?:[.!?]|$)",
+                "",
+                text,
+                flags=re.MULTILINE,
+            )
+    if not str(values.get("erfahrung") or "").strip():
+        text = text.replace("{erfahrung} Jahre Erfahrung", "Erfahrung")
+    return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
+
+
 def render_mail(
     template: Template,
     profile: dict[str, Any],
@@ -596,7 +615,7 @@ def render_mail(
     subject = re.sub(r"\s+", " ", render(template.subject, values)).strip()
     # Ohne Namen im Profil bleibt sonst ein Strich am Ende des Betreffs stehen.
     subject = re.sub(r"[\s\u2013-]+$", "", subject).strip()
-    body = render(template.body, values).strip()
+    body = render(without_empty_career(template.body, values), values).strip()
     # Leere Platzhalter duerfen keinen Einzug am Absatzanfang hinterlassen;
     # am Absatzende bleibt sonst ein Leerzeichen vor der Leerzeile stehen.
     body = re.sub(r"(?m)^[ \t]+", "", body)

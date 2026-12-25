@@ -1,3 +1,51 @@
+## AutoApplication 1.2.69
+
+### Sicherheit
+
+- **Gmail-Verbindung prüft das Zertifikat.** Abruf und Verbindungstest nahmen
+  bisher jedes Zertifikat an. In einem fremden WLAN hätte sich jemand als
+  Gmail ausgeben und das App-Passwort mitlesen können.
+- **Updates werden vor dem Start geprüft.** Länge und, soweit GitHub sie nennt,
+  Prüfsumme müssen stimmen. Ein abgebrochener Download startet kein Setup mehr.
+
+### Geändert
+
+- **Kein vorgegebener Werdegang mehr.** Neue Installationen starten mit leerem
+  Werdegang; jeder pflegt ihn unter **Einstellungen → Persönliches** selbst.
+  Bereits gespeicherte Angaben bleiben. Ohne Werdegang lässt der Brief die
+  Sätze zu den Stationen weg, und das Prüffenster weist darauf hin.
+
+### Behoben
+
+- **Anhänge fehlen nicht mehr unbemerkt.** Dateien ab 3 MB gelangen jetzt auch
+  in den Outlook-Entwurf. Passt eine Datei nicht in die Mail, nennt ein Fenster
+  sie beim Namen.
+- **Geänderter Empfänger bleibt.** Die im Prüffenster geänderte Adresse gilt
+  auch für «Entwurf erneut anlegen» und für die Nachfrage.
+- **Bewerbung bleibt bei bearbeitetem oder gerade gesendetem Entwurf.** Vor dem
+  Entfernen sucht das Programm die Kennung in den Gmail-Entwürfen und liest
+  «Gesendet» ein zweites Mal.
+- **Versand in Gmail sicherer erkannt.** Die Kennung wird auch in kodierten
+  Mailteilen und im HTML-Teil gefunden.
+- **Antworten: weniger KI-Aufrufe, bessere Zuordnung.** Eine abgelegte Antwort
+  geht nicht mehr alle fünf Minuten an die KI. Unterhaltung und Absender zählen
+  vor Firmenname und Titel. Je Abruf zählen bis zu 250 statt 50 Mails.
+- **Claude als KI.** Jede Anfrage ging zweimal hinaus, weil die erste abgelehnt
+  wurde. Auch lange Anschreiben werden nicht mehr abgeschnitten.
+- **Kontaktadresse bleibt stehen.** Ein Suchlauf überschrieb eine getrennt
+  gefundene Kontaktadresse mit der Arbeitsadresse oder leerte sie.
+- **Alte Datenbank öffnet wieder.** Beim Sprung von einer sehr alten Fassung
+  brach der Start mit «no such column» ab.
+- **Unlesbare Einstellungen** werden als Kopie aufbewahrt statt überschrieben.
+- **Termine gelöschter Bewerbungen** verschwinden aus der Übersicht; dort steht
+  nur noch ein bestätigter Termin.
+- **Tageslauf kurz nach Mitternacht** startet nicht mehr jede Minute neu.
+  Tageslauf und Stellensuche laufen nicht mehr gleichzeitig.
+- **Hinweise aus Hintergrundaufgaben** erscheinen über den Hauptthread; das
+  beugt Abstürzen vor.
+- **Umlaute älterer Firmenseiten** ohne UTF-8 werden richtig gelesen.
+- **Protokolldatei** ist auf vier Dateien zu 2 MB begrenzt.
+
 ## AutoApplication 1.2.68
 
 ### Behoben

@@ -12,11 +12,16 @@ Posteingang gelesen. Alles laeuft ueber die Standardbibliothek.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import hashlib
 import imaplib
 import logging
 import mimetypes
+import quopri
 import re
 import smtplib
+import ssl
 import time
 import uuid
 from contextlib import contextmanager
@@ -35,8 +40,14 @@ log = logging.getLogger(__name__)
 IMAP_HOST = "imap.gmail.com"
 SMTP_HOST = "smtp.gmail.com"
 SMTP_PORT = 587
-MAX_ATTACHMENT = 15 * 1024 * 1024  # Gmail erlaubt 25 MB; Sicherheitsabstand
-INBOX_LIMIT = 50
+# Gmail nimmt 25 MB je Mail an - gerechnet nach der Kodierung, die ein Drittel
+# dazugibt. Roh bleiben damit rund 18 MB fuer alle Anhaenge zusammen.
+MAX_ATTACHMENT = 18 * 1024 * 1024
+INBOX_LIMIT = 250
+# So viele Entwuerfe werden nach der Kennung durchsucht.
+DRAFT_LOOKBACK = 50
+# Einmal gelesene Mails aendern sich nicht; so viele bleiben im Speicher.
+CACHE_LIMIT = 1000
 # Ein kurzer Netzausfall soll nicht als Warnung im Protokoll stehen: Nach
 # dieser Pause wird der Abruf einmal wiederholt.
 RETRY_DELAY = 10.0
@@ -152,6 +163,66 @@ def _text_part(node: Any, prefix: str = "") -> str:
     return fallback
 
 
+def _node_at(structure: Any, part: str) -> list[Any]:
+    """Knoten der BODYSTRUCTURE zu einer Teilnummer wie «1.2»."""
+    node = structure
+    if isinstance(node, list) and node and isinstance(node[0], str):
+        return node
+    for number in part.split("."):
+        children = [item for item in node if isinstance(item, list)]
+        index = int(number) - 1
+        if not 0 <= index < len(children):
+            return []
+        node = children[index]
+    return node if isinstance(node, list) else []
+
+
+def _decode_part(raw: bytes, node: list[Any]) -> str:
+    """MIME-Teil nach Kodierung und Zeichensatz der BODYSTRUCTURE lesen.
+
+    Der Server liefert den Teil so, wie er verschickt wurde. Texte mit Umlauten
+    sind meist quoted-printable oder base64 - ungelesen bliebe die Kennung der
+    Bewerbung darin unsichtbar.
+    """
+    encoding = str(node[5]).lower() if len(node) > 5 else ""
+    try:
+        if encoding == "base64":
+            raw = base64.b64decode(raw)
+        elif encoding == "quoted-printable":
+            raw = quopri.decodestring(raw)
+    except (binascii.Error, ValueError):
+        return ""
+    charset = "utf-8"
+    parameters = node[2] if len(node) > 2 else None
+    if isinstance(parameters, list):
+        for name, value in zip(parameters[::2], parameters[1::2]):
+            if str(name).lower() == "charset":
+                charset = str(value)
+    try:
+        return raw.decode(charset, "replace")
+    except LookupError:
+        return raw.decode("utf-8", "replace")
+
+
+def _html_part(node: Any, prefix: str = "") -> str:
+    """Nummer des ersten text/html-Teils; leer, wenn es keinen gibt."""
+    if not isinstance(node, list) or not node:
+        return ""
+    if isinstance(node[0], str):
+        is_html = (
+            node[0].upper() == "TEXT"
+            and len(node) > 1
+            and str(node[1]).upper() == "HTML"
+        )
+        return (prefix or "1") if is_html else ""
+    children = [item for item in node if isinstance(item, list)]
+    for position, child in enumerate(children, start=1):
+        found = _html_part(child, f"{prefix}.{position}" if prefix else str(position))
+        if found:
+            return found
+    return ""
+
+
 class GmailImapClient:
     """Entwuerfe, Versand und Posteingang ueber Gmail IMAP/SMTP."""
 
@@ -169,9 +240,17 @@ class GmailImapClient:
         self.password = password or ""
         self.retry_delay = retry_delay
         self._sleep = sleep
+        self._sent_cache: dict[str, dict[str, Any]] = {}
+        self._inbox_cache: dict[str, dict[str, Any]] = {}
+        # Ohne eigenen Kontext prueft imaplib das Zertifikat nicht: Wer im
+        # selben WLAN sitzt, koennte sich als Gmail ausgeben und bekaeme das
+        # App-Passwort.
         self._imap_factory = imap_factory or (
             lambda: imaplib.IMAP4_SSL(
-                IMAP_HOST, 993, timeout=SOCKET_TIMEOUT
+                IMAP_HOST,
+                993,
+                ssl_context=ssl.create_default_context(),
+                timeout=SOCKET_TIMEOUT,
             )
         )
         self._smtp_factory = smtp_factory or (
@@ -264,7 +343,7 @@ class GmailImapClient:
         try:
             server = self._smtp_factory()
             try:
-                server.starttls()
+                server.starttls(context=ssl.create_default_context())
                 server.login(self.email, self.password)
             finally:
                 try:
@@ -310,14 +389,17 @@ class GmailImapClient:
             message.add_alternative(html_body(body, tracking), subtype="html")
 
         total = 0
+        skipped: list[str] = []
         for path in attachments or []:
             try:
                 raw = path.read_bytes()
             except OSError as exc:
                 log.warning("Anhang %s nicht lesbar: %s", path, exc)
+                skipped.append(path.name)
                 continue
-            if len(raw) > MAX_ATTACHMENT or total + len(raw) > 2 * MAX_ATTACHMENT:
+            if total + len(raw) > MAX_ATTACHMENT:
                 log.warning("Anhang %s ist zu gross fuer eine Mail", path.name)
+                skipped.append(path.name)
                 continue
             total += len(raw)
             guessed = mimetypes.guess_type(path.name)[0] or "application/octet-stream"
@@ -343,7 +425,38 @@ class GmailImapClient:
             if status != "OK":
                 raise ImapError("Gmail hat den Entwurf nicht angenommen.")
 
-        return {"id": token, "conversationId": token, "webLink": "", "subject": subject}
+        return {
+            "id": token,
+            "conversationId": token,
+            "webLink": "",
+            "subject": subject,
+            "skipped": skipped,
+        }
+
+    def draft_has_tracking(self, tracking: str) -> bool:
+        """Liegt ein Entwurf mit dieser Kennung im Entwurfsordner?
+
+        Wird ein Entwurf in Gmail bearbeitet, legt Gmail ihn neu an; der eigene
+        Mailkopf kann dabei verloren gehen. Die Kennung im Text bleibt.
+        """
+        code = find_code(tracking)
+        if not code:
+            return False
+        with self._imap() as connection:
+            drafts = self._folder(connection, b"\\Drafts")
+            status, _ = connection.select(drafts, readonly=True)
+            if status != "OK":
+                raise ImapError("Der Entwurfsordner liess sich nicht öffnen.")
+            numbers = self._search(connection, "ALL")
+            for number in reversed(numbers[-DRAFT_LOOKBACK:]):
+                raw = self._fetch_headers(connection, number)
+                if raw is not None:
+                    message = BytesParser(policy=policy.default).parsebytes(raw)
+                    if find_code(str(message.get("X-AutoApplication-Ref") or "")) == code:
+                        return True
+                if self._fetch_text_part(connection, number)[1] == code:
+                    return True
+        return False
 
     def draft_exists(self, draft_id: str) -> bool:
         """Steht der Entwurf noch im Entwurfsordner?"""
@@ -398,26 +511,41 @@ class GmailImapClient:
                 message = BytesParser(policy=policy.default).parsebytes(raw)
                 subject = str(message.get("Subject") or "")
                 message_id = str(message.get("Message-ID") or "")
+                key = hashlib.sha256(raw).hexdigest()
+                known = self._sent_cache.get(key)
+                if known is not None:
+                    result.append(dict(known))
+                    continue
                 conversation = str(message.get("X-AutoApplication-ID") or "")
                 tracking = str(message.get("X-AutoApplication-Ref") or "")
                 text = ""
                 if not conversation and not tracking:
                     # Nur ohne Kennung im Kopf den Textteil holen - ohne Anhaenge.
-                    text = self._fetch_text_part(connection, token)
-                    if not tracking:
-                        tracking = self._tracking(message, text, subject)
-                result.append(
-                    {
-                        "id": message_id or str(number),
-                        "conversationId": conversation,
-                        "internetMessageId": message_id,
-                        "sentDateTime": _iso(message.get("Date")),
-                        "subject": subject,
-                        "tracking": tracking,
-                        "text": text,
-                    }
-                )
+                    text, code = self._fetch_text_part(connection, token)
+                    tracking = code or self._tracking(message, text, subject)
+                entry = {
+                    "id": message_id or str(number),
+                    "conversationId": conversation,
+                    "internetMessageId": message_id,
+                    "sentDateTime": _iso(message.get("Date")),
+                    "subject": subject,
+                    "tracking": tracking,
+                    "text": text,
+                }
+                self._remember(self._sent_cache, key, entry)
+                result.append(entry)
             return result
+
+    @staticmethod
+    def _remember(
+        cache: dict[str, dict[str, Any]], key: str, entry: dict[str, Any]
+    ) -> None:
+        """Gelesene Mail merken; die aelteste faellt bei Platzmangel weg."""
+        if not key:
+            return
+        while len(cache) >= CACHE_LIMIT:
+            cache.pop(next(iter(cache)))
+        cache[key] = dict(entry)
 
     @staticmethod
     def _fetch_headers(connection: Any, number: bytes) -> bytes | None:
@@ -448,15 +576,19 @@ class GmailImapClient:
                 return bytes(item[1])
         return None
 
-    def _fetch_text_part(self, connection: Any, number: bytes) -> str:
-        """Nur den Textteil einer Mail holen (Teilnummer aus BODYSTRUCTURE)."""
+    def _fetch_text_part(self, connection: Any, number: bytes) -> tuple[str, str]:
+        """Text und Kennung einer Mail holen, ohne die Anhaenge zu laden.
+
+        Die Teilnummern stehen in der BODYSTRUCTURE. Fehlt die Kennung im
+        reinen Text, wird der HTML-Teil nachgelesen - nur dort steht sie immer.
+        """
         try:
             status, data = connection.fetch(number, "(BODYSTRUCTURE)")
         except Exception as exc:  # noqa: BLE001 - Zusatz, darf nichts stoppen
             log.info("BODYSTRUCTURE nicht lesbar: %s", exc)
-            return ""
+            return "", ""
         if status != "OK" or not data:
-            return ""
+            return "", ""
         raw = b""
         for item in data:
             if isinstance(item, tuple):
@@ -465,13 +597,21 @@ class GmailImapClient:
             if isinstance(item, (bytes, bytearray)):
                 raw = bytes(item)
                 break
-        part = _text_part(_parse_structure(raw))
+        structure = _parse_structure(raw)
+        part = _text_part(structure)
         if not part:
-            return ""
-        body = self._fetch_part(connection, number, part)
-        if body is None:
-            return ""
-        return strip_html(body.decode("utf-8", "replace")).strip()
+            return "", ""
+
+        def read(which: str) -> str:
+            body = self._fetch_part(connection, number, which)
+            return "" if body is None else _decode_part(body, _node_at(structure, which))
+
+        content = read(part)
+        code = find_code(content)
+        other = _html_part(structure)
+        if not code and other and other != part:
+            code = find_code(read(other))
+        return strip_html(content).strip(), code
 
     # ------------------------------------------------------------------
     def inbox_since(self, since_iso: str, top: int = INBOX_LIMIT) -> list[dict[str, Any]]:
@@ -497,6 +637,15 @@ class GmailImapClient:
                 return []
             result: list[dict[str, Any]] = []
             for number in numbers[-max(1, top):]:
+                # Bekannte Mails nicht alle fuenf Minuten samt Anhaengen laden.
+                head = self._fetch_headers(connection, number)
+                # Gleiche Kopfzeilen heissen gleiche Mail; eine Message-ID allein
+                # vergeben manche Absender doppelt.
+                key = hashlib.sha256(head).hexdigest() if head else ""
+                known = self._inbox_cache.get(key) if key else None
+                if known is not None:
+                    result.append(dict(known))
+                    continue
                 raw = self._fetch(connection, number)
                 if raw is None:
                     continue
@@ -507,18 +656,18 @@ class GmailImapClient:
                     address = sender[sender.index("<") + 1: sender.rindex(">")]
                 text = self._text(message)
                 subject = str(message.get("Subject") or "")
-                result.append(
-                    {
-                        "id": str(message.get("Message-ID") or number.decode("ascii", "replace")),
-                        "receivedDateTime": _iso(message.get("Date")),
-                        "subject": subject,
-                        "conversationId": "",
-                        "tracking": self._tracking(message, text, subject),
-                        "bodyPreview": text[:200],
-                        "from": {"emailAddress": {"address": address.strip()}},
-                        "body": {"contentType": "Text", "content": text},
-                    }
-                )
+                entry = {
+                    "id": str(message.get("Message-ID") or number.decode("ascii", "replace")),
+                    "receivedDateTime": _iso(message.get("Date")),
+                    "subject": subject,
+                    "conversationId": "",
+                    "tracking": self._tracking(message, text, subject),
+                    "bodyPreview": text[:200],
+                    "from": {"emailAddress": {"address": address.strip()}},
+                    "body": {"contentType": "Text", "content": text},
+                }
+                self._remember(self._inbox_cache, key, entry)
+                result.append(entry)
             return result
 
     # ------------------------------------------------------------------

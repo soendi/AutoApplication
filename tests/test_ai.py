@@ -296,7 +296,9 @@ def test_anthropic_defaults_send_the_messages_request(tmp_path) -> None:
     assert client.probe_model() == "ok"
     assert seen["url"] == "https://api.anthropic.com/v1/messages"
     assert seen["payload"]["model"] == "claude-sonnet-5-5"
-    assert seen["payload"]["max_tokens"] > 0
+    # Reicht fuer ein ganzes Anschreiben; temperature lehnt die API ab.
+    assert seen["payload"]["max_tokens"] >= 4096
+    assert "temperature" not in seen["payload"]
     assert seen["payload"]["messages"][0]["role"] == "user"
     assert "system" in seen["payload"]
     assert seen["headers"]["Authorization"] == "Bearer sk-ant-test"

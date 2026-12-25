@@ -195,6 +195,12 @@ def _pipeline(
     settings.set("search.queries", ["Spedition"])
     settings.set("matching.min_score", 2)
     settings.set("documents.attach", False)
+    # Das Programm gibt keinen Werdegang vor; die Tests bringen einen mit.
+    settings.set(
+        "profile.werdegang",
+        "seit 2024: Techniker, Muster AG – Installation\n"
+        "2014–2023: Lagerist, Beispiel AG – Versand",
+    )
     store = Store(tmp_path / "daten.db")
     outlook = outlook or FakeOutlook()
     pipeline = Pipeline(

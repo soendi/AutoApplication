@@ -20,7 +20,7 @@ from urllib.parse import quote, urljoin, urlparse
 
 from .. import APP_VERSION
 from .models import Job
-from .text import domain_of, strip_html
+from .text import domain_of, page_text, strip_html
 
 log = logging.getLogger(__name__)
 
@@ -366,7 +366,7 @@ def fetch_site(
     )
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.read(limit).decode("utf-8", "replace")
+            return page_text(response, limit)
     except Exception as exc:  # noqa: BLE001 - die Seite ist nur ein Zusatz
         log.info("Firmenwebsite nicht lesbar (%s): %s", target, exc)
         return ""

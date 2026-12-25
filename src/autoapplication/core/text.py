@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import codecs
 import html
 import math
 import re
@@ -629,6 +630,41 @@ def parse_date(value: str | None) -> date | None:
         except ValueError:
             return None
     return None
+
+
+_META_CHARSET_RE = re.compile(
+    rb"<meta[^>]+charset\s*=\s*[\"']?\s*([A-Za-z0-9_.:-]+)", re.IGNORECASE
+)
+
+
+def decode_page(raw: bytes, charset: str | None = "") -> str:
+    """Bytes einer Webseite in Text wandeln - auch ohne UTF-8.
+
+    Aeltere Firmenseiten liefern Umlaute in ISO-8859-1. Es zaehlt die Angabe
+    des Servers, dann die der Seite; ohne Angabe gilt UTF-8 und erst danach
+    Windows-1252.
+    """
+    name = (charset or "").strip()
+    if not name:
+        match = _META_CHARSET_RE.search(raw[:4096])
+        name = match.group(1).decode("ascii") if match else ""
+    if name:
+        try:
+            return raw.decode(name, "replace")
+        except LookupError:
+            pass
+    try:
+        # Ein am Ende abgeschnittenes Zeichen (Groessengrenze) ist kein Fehler.
+        return codecs.getincrementaldecoder("utf-8")("strict").decode(raw)
+    except UnicodeDecodeError:
+        return raw.decode("cp1252", "replace")
+
+
+def page_text(response: Any, limit: int) -> str:
+    """Antwort von urllib hoechstens bis ``limit`` lesen und wandeln."""
+    headers = getattr(response, "headers", None)
+    reader = getattr(headers, "get_content_charset", None)
+    return decode_page(response.read(limit), reader() if callable(reader) else "")
 
 
 def now_iso() -> str:

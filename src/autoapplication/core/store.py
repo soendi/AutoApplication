@@ -198,6 +198,11 @@ CREATE TABLE IF NOT EXISTS meta (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL DEFAULT ''
 );
+"""
+
+# Erst nach dem Nachruesten der Spalten anlegen: In einer alten Ablage gibt es
+# ``expired_at`` noch nicht, und der Index darauf braeche den Start ab.
+INDEXES = """
 -- Stellen werden nach Status, Herkunft und Aufnahmedatum gefiltert (Liste,
 -- Uebersicht und Loeschen); diese Indizes halten die Abfragen schlank.
 CREATE INDEX IF NOT EXISTS idx_jobs_status ON jobs(status);
@@ -216,6 +221,7 @@ class Store:
         with self._db() as db:
             db.executescript(SCHEMA)
             self._migrate(db)
+            db.executescript(INDEXES)
             self._clean_contacts(db)
             self._fix_salary_asks(db)
 
@@ -276,6 +282,8 @@ class Store:
             db.execute(
                 "ALTER TABLE jobs ADD COLUMN contact_city TEXT NOT NULL DEFAULT ''"
             )
+        if "street" not in columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN street TEXT NOT NULL DEFAULT ''")
         # Nur eine Adresse bekannt: Kontaktadresse ist dieselbe Adresse.
         db.execute(
             "UPDATE jobs SET contact_street = street, contact_zip = zip, "
@@ -283,8 +291,6 @@ class Store:
             "AND contact_zip = '' AND contact_city = '' "
             "AND (street <> '' OR zip <> '' OR city <> '')"
         )
-        if "street" not in columns:
-            db.execute("ALTER TABLE jobs ADD COLUMN street TEXT NOT NULL DEFAULT ''")
         if "contact_tried_at" not in columns:
             # Wann zuletzt ohne Ergebnis nach Kontaktdaten gesucht wurde.
             db.execute(
@@ -364,6 +370,12 @@ class Store:
             db.execute("ALTER TABLE replies ADD COLUMN body TEXT NOT NULL DEFAULT ''")
         if "seen" not in reply_columns:
             db.execute("ALTER TABLE replies ADD COLUMN seen INTEGER NOT NULL DEFAULT 0")
+        # Termine geloeschter Bewerbungen blieben frueher stehen und erschienen
+        # in der Uebersicht weiter als naechster Termin.
+        db.execute(
+            "DELETE FROM appointments WHERE application_id <> 0 "
+            "AND application_id NOT IN (SELECT id FROM applications)"
+        )
         # «Allgemein» gibt es nicht mehr: eine Stelle ist entweder passend
         # oder nicht passend. Alte Zeilen wandern einmal zu «Nicht passend».
         db.execute(
@@ -402,6 +414,8 @@ class Store:
         row = job.to_row()
         # «mailto: name@firma.ch» und Leerzeichen gehoeren nicht in die Ablage.
         row["contact_email"] = clean_email(row.get("contact_email"))
+        # Eigene Kontaktadresse der Quelle, bevor die Arbeitsadresse einspringt.
+        source_contact = self._address_of(row, "contact_")
         # Nur eine Adresse bekannt: Arbeits- und Kontaktadresse sind gleich.
         if not (
             str(row.get("contact_street") or "").strip()
@@ -444,10 +458,16 @@ class Store:
                     row["contact_street"] = old.get("contact_street") or ""
                     row["contact_zip"] = old.get("contact_zip") or ""
                     row["contact_city"] = old.get("contact_city") or ""
+                else:
+                    (
+                        row["contact_street"],
+                        row["contact_zip"],
+                        row["contact_city"],
+                    ) = self._merged_contact(old, row, source_contact)
                 # Bekannte Stelle: nur der letzte Sichtkontakt wird nachgefuehrt.
                 # Adresse nachtragen: das Portal liefert sie erst spaeter oder
                 # eine neue Fassung der Anzeige bringt sie mit.
-                                # Der Arbeitsweg wird nur ersetzt, wenn die Quelle einen
+                # Der Arbeitsweg wird nur ersetzt, wenn die Quelle einen
                 # mitbringt. Sonst wuerde jeder Lauf den gespeicherten Wert
                 # loeschen, und der Weg muesste neu gerechnet werden.
                 db.execute(
@@ -542,6 +562,51 @@ class Store:
                 ),
             )
             return True
+
+    @staticmethod
+    def _address_of(row: dict[str, Any], prefix: str = "") -> tuple[str, str, str]:
+        """Strasse, PLZ und Ort einer Zeile als Text."""
+        return (
+            str(row.get(f"{prefix}street") or ""),
+            str(row.get(f"{prefix}zip") or ""),
+            str(row.get(f"{prefix}city") or ""),
+        )
+
+    @classmethod
+    def _merged_contact(
+        cls,
+        old: dict[str, Any],
+        new: dict[str, Any],
+        source_contact: tuple[str, str, str],
+    ) -> tuple[str, str, str]:
+        """Kontaktadresse einer bekannten Stelle nach einem neuen Abruf.
+
+        Nennt die Quelle eine eigene Kontaktadresse, gilt sie. Sonst bleibt
+        eine getrennt gefundene Kontaktadresse stehen; war sie gleich der
+        Arbeitsadresse, folgt sie dieser. Ein Abruf ohne Strasse loescht damit
+        nicht mehr, was Telefonbuch oder Website schon geliefert haben.
+        """
+        old_work, new_work = cls._address_of(old), cls._address_of(new)
+        old_contact = cls._address_of(old, "contact_")
+
+        def merge(
+            before: tuple[str, str, str], after: tuple[str, str, str]
+        ) -> tuple[str, str, str]:
+            street, zip_code, city = after
+            if not street:
+                moved = bool(zip_code) and (
+                    city != before[2] or zip_code != before[1]
+                )
+                street = "" if moved else before[0]
+            return street, zip_code or before[1], city or before[2]
+
+        if any(source_contact) and source_contact != new_work:
+            if source_contact[2] and source_contact[2] != old_contact[2]:
+                return source_contact
+            return merge(old_contact, source_contact)
+        if not any(old_contact) or old_contact == old_work:
+            return merge(old_work, new_work)
+        return old_contact
 
     def delete_job(self, job_id: str) -> bool:
         """Eine Stelle aus der Ablage entfernen (Anzeige abgelaufen)."""
@@ -895,7 +960,7 @@ class Store:
         return dict(row) if row else None
 
     def delete_application(self, app_id: int) -> str:
-        """Bewerbung samt ihren Antworten loeschen; liefert die Stellen-Kennung."""
+        """Bewerbung samt Antworten und Terminen loeschen; liefert die Stellen-Kennung."""
         with self._db() as db:
             row = db.execute(
                 "SELECT job_id FROM applications WHERE id = ?", (app_id,)
@@ -903,6 +968,9 @@ class Store:
             if row is None:
                 return ""
             db.execute("DELETE FROM replies WHERE application_id = ?", (app_id,))
+            db.execute(
+                "DELETE FROM appointments WHERE application_id = ?", (app_id,)
+            )
             db.execute("DELETE FROM applications WHERE id = ?", (app_id,))
         return str(row[0] or "")
 
@@ -1051,6 +1119,14 @@ class Store:
                 ),
             )
             return cursor.rowcount > 0
+
+    def has_reply(self, message_id: str) -> bool:
+        """Ist diese Nachricht schon als Antwort abgelegt?"""
+        with self._db() as db:
+            row = db.execute(
+                "SELECT 1 FROM replies WHERE message_id = ?", (message_id,)
+            ).fetchone()
+        return row is not None
 
     def unseen_by_application(self) -> dict[int, int]:
         """Anzahl noch nicht angesehener Antworten je Bewerbung."""
@@ -1210,7 +1286,8 @@ class Store:
                     FROM appointments ap
                     LEFT JOIN applications a ON a.id = ap.application_id
                     LEFT JOIN jobs j ON j.id = ap.job_id
-                    WHERE ap.done = 0 AND ap.start_at <> '' AND ap.start_at >= ?
+                    WHERE ap.done = 0 AND ap.confirmed = 1
+                      AND ap.start_at <> '' AND ap.start_at >= ?
                     ORDER BY ap.start_at LIMIT ?
                     """,
                     (start, max(1, int(limit))),

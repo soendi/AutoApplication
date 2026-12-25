@@ -9,12 +9,17 @@ from __future__ import annotations
 
 import copy
 import json
+import logging
 import os
+import shutil
 import sys
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
 from .text import experience_years, normalize
+
+log = logging.getLogger(__name__)
 
 APP_DIR_NAME = "AutoApplication"
 
@@ -32,21 +37,9 @@ DEFAULTS: dict[str, Any] = {
         "geschlecht": "",
         # Geburtsdatum für das Alter in der Lohnvorstellung (TT.MM.JJJJ).
         "geburtsdatum": "",
-        "erfahrung_jahre": "über zwanzig",
-        "werdegang": (
-            "seit 07/2026: Techniker, Keller & Dürr Kassensysteme AG – Installation, "
-            "Konfiguration und Betreuung von Kassensystemen (POS), Fernwartung, "
-            "Fehlersuche, Schulung von Anwendern\n"
-            "2014–2026: Shipping Officer, Escatec Switzerland AG – Versand- und "
-            "Exportadministration, Exportkontrollen, Zoll- und Lieferdokumente, "
-            "Transportofferten, ERP (Infor Cloud Suite), interne Schulungen\n"
-            "2011–2013: Speditionssachbearbeiter Zoll und Disposition, Emons "
-            "Transporte AG\n"
-            "2005–2011: Exportsachbearbeiter Luftfracht, Schenker Schweiz AG\n"
-            "2003–2004: User Help Desk, Hilti AG\n"
-            "1999–2002: Ausbildung zum Speditionskaufmann\n"
-            "1997–1998: Ausbildung zum Informatiker, Leica Geosystems"
-        ),
+        "erfahrung_jahre": "",
+        # Stationen pflegt jeder selbst unter Einstellungen > Persönliches.
+        "werdegang": "",
         "verfuegbar": "sofort",
         # Für den Bewerbungsreife-Check: abgeschlossene Ausbildung und
         # Ausweise/Bewilligungen, z. B. «Führerausweis Kat. B».
@@ -238,11 +231,29 @@ class Settings:
             return self
         try:
             loaded = json.loads(raw)
-        except ValueError:
+        except ValueError as exc:
+            self._keep_broken_file(exc)
             return self
         self.data = _merge(DEFAULTS, loaded)
         self._upgrade()
         return self
+
+    def _keep_broken_file(self, reason: Exception) -> None:
+        """Unlesbare Einstellungen beiseitelegen statt spaeter ueberschreiben.
+
+        Ohne Kopie gingen Profil, Zugangsdaten und Stichworte beim naechsten
+        Speichern endgueltig verloren.
+        """
+        stamp = datetime.now().strftime("%Y%m%d-%H%M%S")
+        backup = self.path.with_name(f"{self.path.stem}.defekt-{stamp}.json")
+        try:
+            shutil.copy2(self.path, backup)
+        except OSError as exc:
+            log.error("Einstellungen unlesbar, Kopie nicht moeglich: %s", exc)
+            return
+        log.error(
+            "Einstellungen unlesbar (%s) - Kopie liegt unter %s", reason, backup
+        )
 
     def _upgrade(self) -> None:
         """Alten Standardwert ersetzen: "acht" war nie eine Angabe des Nutzers.

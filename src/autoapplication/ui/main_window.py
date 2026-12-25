@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
 from .. import APP_NAME, APP_TAGLINE, APP_VERSION
 from ..core import updater
 from ..core.config import Settings, database_path
-from ..core.pipeline import Pipeline, hourly_due
+from ..core.pipeline import Pipeline, hourly_due, local_day
 from ..core.store import Store
 from ..core.text import format_date, now_iso
 from .applications import ApplicationsPage
@@ -107,6 +107,10 @@ def mail_countdown_text(upcoming: datetime, now: datetime | None = None) -> str:
 
 
 class MainWindow(QMainWindow):
+    # Hinweise kommen aus Hintergrundaufgaben. Qt darf die Oberflaeche nur im
+    # Hauptthread anfassen; das Signal bringt sie dorthin.
+    notice = Signal(str, str)
+
     def __init__(
         self,
         settings: Settings | None = None,
@@ -114,6 +118,7 @@ class MainWindow(QMainWindow):
         pipeline: Pipeline | None = None,
     ) -> None:
         super().__init__()
+        self.notice.connect(self._show_notice)
         self.settings = settings or Settings().load()
         self.store = store or Store(database_path())
         self.pipeline = pipeline or Pipeline(
@@ -714,6 +719,10 @@ class MainWindow(QMainWindow):
         task.start()
 
     def notify(self, title: str, message: str) -> None:
+        """Hinweis anzeigen - aus jedem Thread aufrufbar."""
+        self.notice.emit(title, message)
+
+    def _show_notice(self, title: str, message: str) -> None:
         if self.tray is not None and self.tray.isVisible():
             self.tray.showMessage(
                 title, message, QSystemTrayIcon.MessageIcon.Information, 8000
@@ -769,6 +778,14 @@ class MainWindow(QMainWindow):
                 "Einstellungen > Ostjob lässt sich eine Quelle einschalten.",
             )
             self.show_page("settings")
+            return
+        if getattr(self, "_daily_running", False):
+            # Beide Laeufe teilen sich Abbruch und Statusmeldung.
+            self.statusBar().showMessage(
+                "Der Tageslauf sucht gerade nach Stellen. Bitte danach erneut "
+                "versuchen.",
+                8000,
+            )
             return
         if getattr(self, "_search_running", False):
             # Zweiter Klick waehrend des Laufs: nur das offene Fenster zeigen.
@@ -861,6 +878,14 @@ class MainWindow(QMainWindow):
             self.show_page("settings")
             return
 
+        if self._mail_running:
+            self.statusBar().showMessage("Das Postfach wird gerade geprüft.", 6000)
+            return
+        self._mail_running = True
+
+        def ended() -> None:
+            self._mail_running = False
+
         def work(report: Callable[[str], None]) -> tuple[int, int]:
             sent = self.pipeline.check_drafts(report=report)
             replies = self.pipeline.check_replies(report=report)
@@ -881,6 +906,7 @@ class MainWindow(QMainWindow):
             done=done,
             busy="Prüfe gesendete E-Mails …",
             passes_status=True,
+            on_end=ended,
         )
 
     def check_mail_background(self) -> None:
@@ -1180,8 +1206,8 @@ class MainWindow(QMainWindow):
                 files=files,
                 allow_duplicate=allow_duplicate,
             ),
-            done=lambda _result: self.statusBar().showMessage(
-                "Bewerbung als Entwurf vorbereitet.", 12_000
+            done=lambda _result: self._draft_created(
+                "Bewerbung als Entwurf vorbereitet."
             ),
             busy="Entwurf wird angelegt …",
         )
@@ -1190,11 +1216,22 @@ class MainWindow(QMainWindow):
         """Entwurf im Mailkonto nachholen - die Bewerbung steht schon."""
         self.run_task(
             lambda: self.pipeline.retry_draft(application_id),
-            done=lambda _result: self.statusBar().showMessage(
-                "Entwurf angelegt.", 12_000
-            ),
+            done=lambda _result: self._draft_created("Entwurf angelegt."),
             busy="Entwurf wird angelegt …",
         )
+
+    def _draft_created(self, message: str) -> None:
+        """Entwurf melden und fehlende Anhänge deutlich nennen."""
+        self.statusBar().showMessage(message, 12_000)
+        missing = list(getattr(self.pipeline, "missing_attachments", None) or [])
+        if missing:
+            QMessageBox.warning(
+                self,
+                "Anhang fehlt",
+                "Der Entwurf ist angelegt, aber diese Dateien fehlen darin:\n\n"
+                + "\n".join(f"• {name}" for name in missing)
+                + "\n\nBitte vor dem Senden von Hand anhängen.",
+            )
 
     def prepare_follow_up(self, application_id: int) -> None:
         """Erst die Nachfrage zeigen, dann den Entwurf anlegen."""
@@ -1304,6 +1341,9 @@ class MainWindow(QMainWindow):
         if self._daily_running:
             self.statusBar().showMessage("Der Tageslauf läuft bereits.", 6000)
             return
+        if getattr(self, "_search_running", False):
+            self.statusBar().showMessage("Die Stellensuche läuft bereits.", 6000)
+            return
         self._daily_running = True
         # Auch der Tageslauf füllt die Kacheln der Übersicht laufend.
         self._watch_overview_run()
@@ -1334,7 +1374,7 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------
     def _tick(self) -> None:
-        if self._daily_running:
+        if self._daily_running or getattr(self, "_search_running", False):
             return
         now = datetime.now()
         if self.settings.flag("automation.hourly", False):
@@ -1351,7 +1391,7 @@ class MainWindow(QMainWindow):
         if (now.hour, now.minute) < (hour, minute):
             return
         last = self.store.meta_get("letzter_tageslauf", "")
-        if last[:10] == now.date().isoformat():
+        if local_day(last) == now.date().isoformat():
             return
         self.run_daily()
 
@@ -1360,7 +1400,7 @@ class MainWindow(QMainWindow):
         if not self.settings.flag("automation.auto_on_start", True):
             return
         last = self.store.meta_get("letzter_tageslauf", "")
-        if last[:10] == datetime.now().date().isoformat():
+        if local_day(last) == datetime.now().date().isoformat():
             return
         self.run_daily()
 
@@ -1433,7 +1473,9 @@ class MainWindow(QMainWindow):
                 return release, False, None
             name, url = asset
             target = Path(tempfile.gettempdir()) / name
-            updater.download(url, target)
+            updater.download(
+                url, target, digest=release.digests.get(name, "")
+            )
             return release, True, updater.install(target)
 
         def done(result: tuple[Any, bool, Any]) -> None:

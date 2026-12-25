@@ -27,7 +27,7 @@ def test_old_experience_default_is_replaced(tmp_path) -> None:
     path.write_text(json.dumps({"profile": {"erfahrung_jahre": "acht"}}), encoding="utf-8")
     settings = Settings(path).load()
     assert settings.text("profile.erfahrung_jahre") == DEFAULTS["profile"]["erfahrung_jahre"]
-    assert DEFAULTS["profile"]["erfahrung_jahre"] == "über zwanzig"
+    assert DEFAULTS["profile"]["erfahrung_jahre"] == ""
 
 
 def test_own_experience_value_is_kept(tmp_path) -> None:
@@ -194,10 +194,16 @@ def test_excluded_and_cantons(tmp_path) -> None:
     assert settings.canton_filter() == ["St. Gallen", "Thurgau"]
 
 
-def test_profile_has_a_werdegang_with_stations(tmp_path) -> None:
+def test_profile_starts_without_a_werdegang(tmp_path) -> None:
     settings = Settings(tmp_path / "e.json").load()
-    werdegang = settings.text("profile.werdegang")
-    assert "Keller & Dürr Kassensysteme AG" in werdegang
-    assert "Escatec Switzerland AG" in werdegang
-    assert "Schenker Schweiz AG" in werdegang
-    assert werdegang.count("\n") >= 4
+    assert settings.text("profile.werdegang") == ""
+    assert settings.profile()["erfahrung_jahre"] == ""
+
+
+def test_saved_werdegang_stays_after_an_update(tmp_path) -> None:
+    path = tmp_path / "e.json"
+    saved = {"werdegang": "2014–2026: Lagerist, Beispiel AG"}
+    path.write_text(json.dumps({"profile": saved}), encoding="utf-8")
+    settings = Settings(path).load()
+    assert settings.text("profile.werdegang") == saved["werdegang"]
+    assert settings.profile()["erfahrung_jahre"]

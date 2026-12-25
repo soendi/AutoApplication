@@ -7,10 +7,15 @@ import os
 import sys
 import tempfile
 from datetime import date, timedelta
+from logging.handlers import RotatingFileHandler
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from . import APP_NAME, APP_VERSION
 from .core.config import Settings, ensure_home, log_path
+
+if TYPE_CHECKING:
+    from .core.store import Store
 
 log = logging.getLogger(__name__)
 
@@ -19,7 +24,16 @@ def _configure_logging() -> None:
     ensure_home()
     handlers: list[logging.Handler] = [logging.StreamHandler()]
     try:
-        handlers.append(logging.FileHandler(log_path(), encoding="utf-8"))
+        # Begrenzt: Ohne Grenze waechst die Datei mit jedem Fuenf-Minuten-Abruf.
+        handlers.append(
+            RotatingFileHandler(
+                log_path(),
+                maxBytes=2 * 1024 * 1024,
+                backupCount=3,
+                encoding="utf-8",
+                delay=True,
+            )
+        )
     except OSError:
         pass
     logging.basicConfig(

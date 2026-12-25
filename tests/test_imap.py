@@ -91,7 +91,8 @@ class FakeSmtp:
         self.logged_in = False
         self.quit_called = False
 
-    def starttls(self):
+    def starttls(self, context=None):
+        self.context = context
         self.started = True
 
     def login(self, user, password):

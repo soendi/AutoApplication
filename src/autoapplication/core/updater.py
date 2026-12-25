@@ -8,6 +8,7 @@ darf beim Setup kein skipifsilent stehen.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import os
@@ -43,6 +44,8 @@ class Release:
     notes: str = ""
     page: str = ""
     assets: dict[str, str] = field(default_factory=dict)
+    # Pruefsumme je Datei («sha256:…»), soweit GitHub sie nennt.
+    digests: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -122,6 +125,7 @@ def fetch_latest(timeout: float = 8.0, url: str | None = None) -> Release | None
     if not parse_version(version):
         return None
     assets: dict[str, str] = {}
+    digests: dict[str, str] = {}
     for asset in payload.get("assets") or []:
         if not isinstance(asset, dict):
             continue
@@ -129,12 +133,16 @@ def fetch_latest(timeout: float = 8.0, url: str | None = None) -> Release | None
         link = str(asset.get("browser_download_url") or "")
         if name and link:
             assets[name] = link
+            digest = str(asset.get("digest") or "")
+            if digest:
+                digests[name] = digest
     return Release(
         version=version,
         tag=tag or f"v{version}",
         notes=str(payload.get("body") or ""),
         page=str(payload.get("html_url") or ""),
         assets=assets,
+        digests=digests,
     )
 
 
@@ -175,22 +183,41 @@ def download(
     target: Path,
     timeout: float = 120.0,
     progress: Callable[[int, int], None] | None = None,
+    digest: str = "",
 ) -> Path:
-    """Datei herunterladen und als target ablegen."""
+    """Datei herunterladen, pruefen und als target ablegen.
+
+    Bricht die Verbindung ab, liefert urllib einfach weniger Daten - ohne
+    Fehler. Laenge und Pruefsumme entscheiden deshalb, ob die Datei gilt; erst
+    dann bekommt sie ihren Namen. Sonst startete ein halbes Setup.
+    """
     target.parent.mkdir(parents=True, exist_ok=True)
+    partial = target.with_name(f"{target.name}.teil")
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(request, timeout=timeout) as response:
         total = int(response.headers.get("Content-Length") or 0)
         received = 0
-        with open(target, "wb") as handle:
+        checksum = hashlib.sha256()
+        with open(partial, "wb") as handle:
             while True:
                 chunk = response.read(_CHUNK)
                 if not chunk:
                     break
                 handle.write(chunk)
+                checksum.update(chunk)
                 received += len(chunk)
                 if progress is not None:
                     progress(received, total)
+    problem = ""
+    if total and received != total:
+        problem = f"nur {received} von {total} Bytes erhalten"
+    algorithm, _, expected = digest.strip().lower().partition(":")
+    if not problem and algorithm == "sha256" and checksum.hexdigest() != expected:
+        problem = "die Prüfsumme stimmt nicht"
+    if problem:
+        partial.unlink(missing_ok=True)
+        raise OSError(f"Das Update wurde nicht vollständig geladen: {problem}.")
+    partial.replace(target)
     return target
 
 

@@ -26,6 +26,10 @@ GRAPH = "https://graph.microsoft.com/v1.0"
 AUTHORITY = "https://login.microsoftonline.com"
 SCOPES = "offline_access User.Read Mail.ReadWrite Mail.Send"
 MAX_SIMPLE_ATTACHMENT = 3 * 1024 * 1024  # Grenze fuer einfache Anhaenge in Graph
+# Groessere Dateien gehen in Stuecken hinauf. Microsoft empfiehlt hoechstens
+# 4 MB je Stueck und verlangt fuer Upload-Sitzungen Vielfache von 320 KiB.
+UPLOAD_CHUNK = 10 * 320 * 1024
+INBOX_LIMIT = 250
 JSON_HEADERS = {"Content-Type": "application/json", "Accept": "application/json"}
 # Ein kurzer Netzausfall soll nicht als Warnung im Protokoll stehen: Nach
 # dieser Pause wird der Abruf einmal wiederholt (wie bei Gmail).
@@ -343,6 +347,7 @@ class OutlookClient:
             message["toRecipients"] = [{"emailAddress": {"address": to_address}}]
         created = self._call("POST", "/me/messages", payload=message)
         message_id = str(created.get("id") or "")
+        skipped: list[str] = []
         # Anhaenge einzeln nachreichen: mehrere PDFs sprengen sonst die Grenze
         # fuer einfache Anhaenge beim Anlegen der Nachricht.
         if message_id:
@@ -351,11 +356,12 @@ class OutlookClient:
                     raw = path.read_bytes()
                 except OSError as exc:
                     log.warning("Anhang %s nicht lesbar: %s", path, exc)
-                    continue
-                if len(raw) > MAX_SIMPLE_ATTACHMENT:
-                    log.warning("Anhang %s ist zu gross fuer eine Mail", path.name)
+                    skipped.append(path.name)
                     continue
                 try:
+                    if len(raw) >= MAX_SIMPLE_ATTACHMENT:
+                        self._upload_attachment(message_id, path.name, raw)
+                        continue
                     self._call(
                         "POST",
                         f"/me/messages/{message_id}/attachments",
@@ -367,7 +373,43 @@ class OutlookClient:
                     )
                 except OutlookError as exc:
                     log.warning("Anhang %s nicht angehaengt: %s", path.name, exc)
-        return created
+                    skipped.append(path.name)
+        return {**created, "skipped": skipped}
+
+    def _upload_attachment(self, message_id: str, name: str, raw: bytes) -> None:
+        """Datei ab 3 MB ueber eine Upload-Sitzung an den Entwurf haengen."""
+        session = self._call(
+            "POST",
+            f"/me/messages/{message_id}/attachments/createUploadSession",
+            payload={
+                "AttachmentItem": {
+                    "attachmentType": "file",
+                    "name": name,
+                    "size": len(raw),
+                }
+            },
+        )
+        url = str(session.get("uploadUrl") or "")
+        if not url:
+            raise OutlookError("Microsoft lieferte keine Upload-Adresse.")
+        for start in range(0, len(raw), UPLOAD_CHUNK):
+            chunk = raw[start : start + UPLOAD_CHUNK]
+            # Ohne Authorization: Die Adresse traegt die Freigabe schon in sich.
+            status, body = self.request(
+                "PUT",
+                url,
+                data=chunk,
+                headers={
+                    "Content-Type": "application/octet-stream",
+                    "Content-Length": str(len(chunk)),
+                    "Content-Range": (
+                        f"bytes {start}-{start + len(chunk) - 1}/{len(raw)}"
+                    ),
+                },
+                timeout=120.0,
+            )
+            if status >= 400:
+                raise OutlookError(_error_text(body) or f"Upload-Fehler {status}.")
 
     def sent_recent(self, limit: int = 100) -> list[dict[str, Any]]:
         """Die letzten Mails aus «Gesendete Elemente» – mit Wiederholung."""
@@ -388,11 +430,15 @@ class OutlookClient:
         )
         return list(body.get("value") or [])
 
-    def inbox_since(self, since_iso: str, top: int = 50) -> list[dict[str, Any]]:
+    def inbox_since(
+        self, since_iso: str, top: int = INBOX_LIMIT
+    ) -> list[dict[str, Any]]:
         """Nachrichten im Posteingang ab einem Zeitpunkt – mit Wiederholung."""
         return self._retry(self._inbox_since, since_iso, top)
 
-    def _inbox_since(self, since_iso: str, top: int = 50) -> list[dict[str, Any]]:
+    def _inbox_since(
+        self, since_iso: str, top: int = INBOX_LIMIT
+    ) -> list[dict[str, Any]]:
         """Nachrichten im Posteingang ab einem Zeitpunkt."""
         body = self._call(
             "GET",

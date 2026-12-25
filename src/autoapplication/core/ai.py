@@ -563,10 +563,12 @@ class AiClient:
         anthropic = self.provider() == "anthropic"
         url = f"{self.base_url()}/" + ("messages" if anthropic else "chat/completions")
         if anthropic:
+            # Ohne temperature: Ab API-Version 2026-10-21 lehnt Claude sie immer
+            # mit 400 ab; jede Anfrage ginge sonst zweimal hinaus.
             payload: dict[str, Any] = {
                 "model": self.model(),
-                "max_tokens": 1024,
-                "temperature": min(max(temperature, 0.0), 1.0),
+                # Genug fuer ein ganzes Anschreiben samt JSON-Huelle.
+                "max_tokens": 4096,
                 "system": system,
                 "messages": [{"role": "user", "content": user}],
             }
@@ -1071,7 +1073,7 @@ class AiClient:
             "«Von 2014 bis 2026 ...»; die weiteren Stationen fuehrst du mit "
             "«davor», «zuvor» oder «anschliessend» ein oder mit der "
             "Taetigkeit, zum Beispiel «Davor war ich sieben Jahre als "
-            "Exportsachbearbeiter Luftfracht bei der Schenker Schweiz AG "
+            "Exportsachbearbeiter Luftfracht bei der Beispiel AG "
             "taetig.» Nenne jeden Zeitraum einmal und uebernimm ihn so, wie "
             "er im Werdegang steht. Nenne jede Station genau einmal und "
             "halte ihre Aufgaben knapp: eine Station ist ein Satz, "

@@ -111,6 +111,7 @@ from .text import (
     format_datetime,
     normalize,
     now_iso,
+    page_text,
     parse_date,
     salutation,
     short,
@@ -527,7 +528,7 @@ def fetch_page(url: str) -> str:
     request = urllib.request.Request(target, headers=ocr.HEADERS)
     try:
         with urllib.request.urlopen(request, timeout=ocr.TIMEOUT) as response:
-            return response.read(PAGE_BYTES).decode("utf-8", "replace")
+            return page_text(response, PAGE_BYTES)
     except urllib.error.HTTPError as exc:
         if exc.code in (404, 410):
             # Anzeige ist weg: wie die Meldung des Portals behandeln, damit
@@ -962,6 +963,16 @@ def _recent(value: str, minutes: int = DRAFT_GRACE_MINUTES) -> bool:
     return moment > datetime.now(timezone.utc) - timedelta(minutes=minutes)
 
 
+def local_day(value: str) -> str:
+    """Tag eines gespeicherten Zeitpunkts in Ortszeit (JJJJ-MM-TT).
+
+    Die Ablage schreibt UTC. Kurz nach Mitternacht nennt UTC noch den Vortag;
+    der Tageslauf liefe dann in jeder Minute von neuem los.
+    """
+    moment = _moment(value)
+    return moment.astimezone().date().isoformat() if moment else ""
+
+
 def _moment(value: str) -> datetime | None:
     """ISO-Zeitstempel lesen, auch mit ``Z`` am Ende."""
     text = (value or "").strip().replace("Z", "+00:00")
@@ -1025,6 +1036,10 @@ class Pipeline:
         self._address_cache: dict[str, tuple[str, str, str]] = {}
         # Bewerbungen, deren Entwurf im Postfach fehlte (je Versandpruefung).
         self.draft_removals = 0
+        # Dateien, die beim letzten Entwurf nicht mitgingen (fuer den Hinweis).
+        self.missing_attachments: list[str] = []
+        # Gmail-Verbindung mit den schon gelesenen Mails, je Zugangsdaten.
+        self._gmail: GmailImapClient | None = None
         # PLZ, Ort und Strasse je Stelle pruefen; einmal je Lauf.
         self._addresses: addresses.AddressLookup | None = None
         # Optionale OSM-Gegenprobe: nur auf Klick, mit Abstand und Cache.
@@ -1222,10 +1237,16 @@ class Pipeline:
         if self._outlook is not None:
             return self._outlook
         if self.mail_provider() == "imap":
-            return GmailImapClient(
-                self.settings.text("imap.email"),
-                self.settings.text("imap.password"),
-            )
+            email = self.settings.text("imap.email").strip()
+            password = self.settings.text("imap.password")
+            client = self._gmail
+            if (
+                client is None
+                or client.email != email
+                or client.password != password
+            ):
+                client = self._gmail = GmailImapClient(email, password)
+            return client
         return OutlookClient(self.auth())
 
     def _say(self, message: str) -> None:
@@ -4479,6 +4500,18 @@ class Pipeline:
         anrede = salutation(digest.contact_name or job.contact_name)
         return self._with_salutation(fallback, anrede)
 
+    def _report_missing(self, draft: dict[str, Any], job: Job) -> None:
+        """Fehlende Anhaenge ins Protokoll schreiben und melden."""
+        for name in draft.get("skipped") or []:
+            if name not in self.missing_attachments:
+                self.missing_attachments.append(str(name))
+        if self.missing_attachments:
+            self.store.log(
+                "fehler",
+                f"Entwurf für {job.company} ohne Anhang: "
+                f"{', '.join(self.missing_attachments)}",
+            )
+
     def _tracking_code(self) -> str:
         """Einmalige Kennung, die in jeder Mail unsichtbar mitreist."""
         return new_code(
@@ -4505,6 +4538,14 @@ class Pipeline:
             if files is None
             else select_files(files, max_mb=max_mb)
         )
+        # Gewaehlt, aber zu gross, verschoben oder nicht lesbar: merken, damit
+        # die Bewerbung nicht unbemerkt ohne Zeugnis hinausgeht.
+        kept = {str(path) for path in attachments}
+        self.missing_attachments = [
+            Path(item).name
+            for item in files or []
+            if str(Path(item).expanduser()) not in kept
+        ]
         if not self.settings.flag("documents.cover_letter", True):
             return attachments
         text = self._cover_letter(job, digest, letter)
@@ -4523,6 +4564,7 @@ class Pipeline:
             )
         except OSError as exc:
             log.warning("Anschreiben konnte nicht gespeichert werden: %s", exc)
+            self.missing_attachments.append("Anschreiben")
             return attachments
         return [path] + attachments
 
@@ -5334,6 +5376,12 @@ class Pipeline:
         # Fehlt der Anschrift-Platzhalter in der eigenen Vorlage, muss die
         # Vorschau das sagen - sonst fehlt die Adresse still im PDF.
         warnings: list[str] = []
+        if not str(profile.get("werdegang") or "").strip():
+            warnings.append(
+                "Im Profil fehlt der Werdegang. Der Brief nennt deshalb keine "
+                "Stationen – ergänzen Sie ihn unter Einstellungen > "
+                "Persönliches."
+            )
         missing = missing_address_placeholders(
             self.settings.text("documents.letter_template")
         )
@@ -5508,6 +5556,11 @@ class Pipeline:
         )
         self.store.set_job_analysis(job.id, score, template.id, keywords)
         self.store.update_job(job.id, status="beworben")
+        wanted = clean_email(address)
+        if wanted and wanted != clean_email(job.contact_address()):
+            # Von Hand geaenderter Empfaenger: gilt auch fuer «Entwurf erneut
+            # anlegen» und die Nachfrage, sonst gingen sie an die alte Adresse.
+            self.store.update_job(job.id, contact_email=wanted)
         try:
             if self.outlook_ready():
                 draft = self.outlook().create_draft(
@@ -5519,6 +5572,7 @@ class Pipeline:
                     conversation_id=str(draft.get("conversationId") or ""),
                     web_link=str(draft.get("webLink") or ""),
                 )
+                self._report_missing(draft, job)
         except Exception as exc:  # noqa: BLE001 - Entwurf laesst sich nachholen
             self.store.log(
                 "fehler",
@@ -5575,6 +5629,7 @@ class Pipeline:
             web_link=str(draft.get("webLink") or ""),
             tracking=tracking,
         )
+        self._report_missing(draft, job)
         self.store.log(
             "bewerbung", f"Entwurf erneut angelegt: {job.company} ({job.title})"
         )
@@ -5730,6 +5785,7 @@ class Pipeline:
         if report is not None:
             report("Prüfe Entwürfe …")
         count = 0
+        refreshed = False
         for application in self.store.list_applications(status=STATUS_ENTWURF):
             code = str(application.get("tracking") or "")
             conversation = str(application.get("conversation_id") or "")
@@ -5745,9 +5801,21 @@ class Pipeline:
                 # gesendet erkannt, bleibt sie aber immer stehen - auch wenn
                 # die Mail wegen des begrenzten Sent-Abrufs nicht mehr in der
                 # Liste auftaucht.
-                if not self._has_sent_evidence(application) and self._draft_was_deleted(
-                    client, str(application.get("draft_id") or "")
+                if self._has_sent_evidence(application) or not self._draft_was_deleted(
+                    client, str(application.get("draft_id") or ""), code
                 ):
+                    continue
+                if not refreshed:
+                    # Zwischen den beiden Abfragen kann die Mail hinausgegangen
+                    # sein: vor dem Löschen «Gesendet» noch einmal lesen.
+                    try:
+                        sent = self._sent_messages(client) or sent
+                    except (OutlookError, ImapError) as exc:
+                        self.store.log("fehler", f"Versandprüfung: {exc}")
+                        break
+                    refreshed = True
+                message = self._sent_entry(application, sent)
+                if message is None:
                     self.delete_application(int(application["id"]))
                     self.draft_removals += 1
                     self.store.log(
@@ -5758,7 +5826,7 @@ class Pipeline:
                     )
                     if report is not None:
                         report("Entwurf im Postfach fehlt – Stelle wieder frei")
-                continue
+                    continue
             sent_at = str(message.get("sentDateTime") or "")
             self.store.update_application(
                 int(application["id"]),
@@ -5792,7 +5860,9 @@ class Pipeline:
             or str(application.get("follow_up_sent_at") or "").strip()
         )
 
-    def _draft_was_deleted(self, client: Any, draft_id: str) -> bool:
+    def _draft_was_deleted(
+        self, client: Any, draft_id: str, tracking: str = ""
+    ) -> bool:
         """Ist der Entwurf sicher nicht mehr im Postfach?
 
         Ohne ``draft_exists`` oder bei einem Fehler bleibt die Bewerbung
@@ -5804,7 +5874,12 @@ class Pipeline:
         if not callable(check):
             return False
         try:
-            return not bool(check(draft_id))
+            if check(draft_id):
+                return False
+            # Ein bearbeiteter Entwurf kann eine neue Nummer tragen; die
+            # Kennung der Bewerbung steht weiter darin.
+            by_code = getattr(client, "draft_has_tracking", None)
+            return not (tracking and callable(by_code) and by_code(tracking))
         except (OutlookError, ImapError) as exc:
             self.store.log("fehler", f"Entwurfsprüfung: {exc}")
             return False
@@ -5930,13 +6005,15 @@ class Pipeline:
             received = str(message.get("receivedDateTime") or "")
             if received and received > newest:
                 newest = received
+            message_id = str(message.get("id") or "")
+            # Der Abruf umfasst immer den letzten Tag. Schon abgelegte Antworten
+            # nicht alle fuenf Minuten erneut an die KI schicken.
+            if not message_id or self.store.has_reply(message_id):
+                continue
             matched = self._match_reply(message, active)
             if matched is None:
                 continue
             application, via = matched
-            message_id = str(message.get("id") or "")
-            if not message_id:
-                continue
             sender = sender_address(message)
             subject = str(message.get("subject") or "")
             body = message_body(message)
@@ -5996,21 +6073,44 @@ class Pipeline:
         sender = sender_address(message)
         sender_domain = domain_of(sender)
         subject = normalize(str(message.get("subject") or ""))
+        if conversation:
+            for application in active:
+                if conversation == application.get("conversation_id"):
+                    return application, "Unterhaltung"
+        # Erst alle Bewerbungen nach dem staerkeren Merkmal absuchen, dann nach
+        # dem naechsten. Sonst gewinnt eine andere Bewerbung, nur weil sie
+        # juenger ist und ihr Firmenname zufaellig im Betreff steht.
+        jobs: list[tuple[dict[str, Any], Job]] = []
         for application in active:
-            if conversation and conversation == application.get("conversation_id"):
-                return application, "Unterhaltung"
             job_row = self.store.get_job(str(application.get("job_id") or ""))
-            job = Job.from_row(job_row) if job_row else None
-            if job is None:
-                continue
-            if sender_domain and sender_domain in job.domained():
-                return application, f"Absenderdomain {sender_domain}"
-            company = normalize(job.company)
-            if len(company) >= 4 and company in subject:
-                return application, "Firmenname"
+            if job_row:
+                jobs.append((application, Job.from_row(job_row)))
+
+        def titled(job: Job) -> bool:
             title = normalize(job.title)
-            if len(title) >= 12 and title in subject:
-                return application, "Stellentitel"
+            return len(title) >= 12 and title in subject
+
+        def named(job: Job) -> bool:
+            company = normalize(job.company)
+            return len(company) >= 4 and company in subject
+
+        for found, via in (
+            (
+                [
+                    entry
+                    for entry in jobs
+                    if sender_domain and sender_domain in entry[1].domained()
+                ],
+                f"Absenderdomain {sender_domain}",
+            ),
+            ([entry for entry in jobs if named(entry[1])], "Firmenname"),
+            ([entry for entry in jobs if titled(entry[1])], "Stellentitel"),
+        ):
+            if found:
+                # Mehrere Bewerbungen bei derselben Firma: Der Titel im Betreff
+                # entscheidet, sonst die zuletzt verschickte.
+                exact = [entry for entry in found if titled(entry[1])]
+                return (exact or found)[0][0], via
         return None
 
     def _apply_reply(
@@ -6277,6 +6377,7 @@ __all__ = [
     "follow_up_due",
     "follow_up_in_days",
     "hourly_due",
+    "local_day",
     "looks_like_broker",
     "next_hour_at",
     "next_run_at",
