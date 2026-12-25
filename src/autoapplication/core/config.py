@@ -17,7 +17,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from .text import experience_years, normalize
+from .text import experience_years, normalize, open_stations
 
 log = logging.getLogger(__name__)
 
@@ -358,6 +358,8 @@ class Settings:
         # Die Jahre Erfahrung stehen nicht mehr von Hand im Profil: sie
         # ergeben sich aus den Zeitraeumen im Werdegang. Nur wenn dort kein
         # Zeitraum lesbar ist, gilt der gespeicherte Wert weiter.
+        # «07/2019–heute» lesen Brief und KI als «seit 07/2019».
+        result["werdegang"] = open_stations(result.get("werdegang", ""))
         years = experience_years(result.get("werdegang", ""))
         if years is not None:
             result["erfahrung_jahre"] = str(years)

@@ -986,6 +986,36 @@ _STATION_LEAD = re.compile(
 )
 
 
+# «heute» und aehnliche Woerter unter «Bis»: Die Station laeuft noch.
+_OPEN_WORDS = (
+    r"(?:bis\s+)?(?:heute|jetzt|aktuell|laufend|dato|gegenwart|present|today|now)"
+)
+_OPEN_END = re.compile(rf"^{_OPEN_WORDS}\.?$", re.IGNORECASE)
+_OPEN_STATION = re.compile(
+    rf"^\s*(?:seit\s+|ab\s+)?({_STATION_DATUM})\s*(?:[-–—/]\s*|\s)"
+    rf"{_OPEN_WORDS}(?=\s*(?::|$)|\s+[–-]\s)",
+    re.IGNORECASE,
+)
+
+
+def station_end(value: Any) -> str:
+    """Eingabe unter «Bis»; leer, wenn die Station noch laeuft («heute»)."""
+    text = " ".join(str(value or "").split())
+    return "" if _OPEN_END.match(text) else text
+
+
+def open_stations(werdegang: Any) -> str:
+    """«07/2019–heute: …» als «seit 07/2019: …» schreiben, Zeile fuer Zeile.
+
+    So lesen Brief, KI, Berufsjahre und Tabelle auch schon gespeicherte
+    Stationen richtig.
+    """
+    return "\n".join(
+        _OPEN_STATION.sub(r"seit \1", line)
+        for line in str(werdegang or "").splitlines()
+    )
+
+
 def _station_in_sentence(line: str) -> str:
     """Eine Werdegang-Zeile für den Satz kürzen.
 
@@ -1125,7 +1155,7 @@ def werdegang_rows(werdegang: str) -> list[dict[str, str]]:
     ``job`` und ``aufgaben``.
     """
     rows: list[dict[str, str]] = []
-    for raw in str(werdegang or "").splitlines():
+    for raw in open_stations(werdegang).splitlines():
         line = " ".join(raw.split())
         if not line:
             continue
@@ -1152,13 +1182,13 @@ def werdegang_rows(werdegang: str) -> list[dict[str, str]]:
 def werdegang_text(rows: list[dict[str, str]]) -> str:
     """Tabellenzeilen als Werdegang-Text, wie ihn Briefe und KI lesen.
 
-    «Von» und «Bis» ergeben den Zeitraum; ohne «Bis» ist die Stelle aktuell
-    («seit 07/2026»). Zeilen ganz ohne Angaben fallen weg.
+    «Von» und «Bis» ergeben den Zeitraum; ohne «Bis» oder mit «heute» ist die
+    Stelle aktuell («seit 07/2026»). Zeilen ganz ohne Angaben fallen weg.
     """
     lines: list[str] = []
     for row in rows:
         von = str(row.get("von") or "").strip()
-        bis = str(row.get("bis") or "").strip()
+        bis = station_end(row.get("bis"))
         firma = str(row.get("firma") or "").strip()
         job = str(row.get("job") or "").strip()
         aufgaben = str(row.get("aufgaben") or "").strip()
@@ -1184,10 +1214,27 @@ def station_key(row: dict[str, Any]) -> str:
     Aus Zeitraum, Firma und Jobbezeichnung. Eine verschobene Zeile behaelt
     damit ihr Haekchen, auch wenn sie eine andere Nummer hat.
     """
+    values = {**row, "bis": station_end(row.get("bis"))}
     return "|".join(
-        " ".join(str(row.get(key) or "").split())
+        " ".join(str(values.get(key) or "").split())
         for key in ("von", "bis", "firma", "job")
     )
+
+
+def current_station_key(key: Any) -> str:
+    """Gespeicherten Schluessel in die heutige Schreibweise bringen.
+
+    Aeltere Fassungen speicherten «07/2019|heute|…», und nach dem naechsten
+    Laden stand der ganze Zeitraum in der Jobbezeichnung.
+    """
+    parts = str(key).split("|")
+    if len(parts) != 4:
+        return str(key)
+    von, bis, firma, job = parts
+    if not von and not bis and _OPEN_STATION.match(job):
+        row = werdegang_rows(job)[0]
+        von, job = row["von"], row["job"]
+    return station_key({"von": von, "bis": bis, "firma": firma, "job": job})
 
 
 def ausbildung_text(rows: list[dict[str, Any]]) -> str:
@@ -1285,7 +1332,7 @@ def experience_years(werdegang: str, today: date | None = None) -> int | None:
     """
     now = today or date.today()
     spans: list[tuple[int, int]] = []
-    for line in str(werdegang or "").splitlines():
+    for line in open_stations(werdegang).splitlines():
         if not line.strip():
             continue
         span = _station_span(line)
@@ -1377,7 +1424,7 @@ def career_lines(werdegang: Any, today: date | None = None) -> list[str]:
     """
     lines = [
         " ".join(line.split())
-        for line in str(werdegang or "").splitlines()
+        for line in open_stations(werdegang).splitlines()
         if line.strip()
     ]
     now = today or date.today()

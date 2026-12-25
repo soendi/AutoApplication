@@ -66,6 +66,7 @@ from ..core.ostjob import OstjobClient, PlaceOption
 from ..core.readiness import CAPABILITIES
 from ..core.text import (
     ausbildung_text,
+    current_station_key,
     parse_date,
     station_key,
     werdegang_rows,
@@ -510,8 +511,8 @@ class SettingsPage(QWidget):
         station_examples = QLabel(
             "Beispiel: Von 03/2023, Bis 06/2023, Firma Restaurant Leckerei, "
             "Jobbezeichnung Küchenchef, Kernaufgaben Küche, Menüplanung, "
-            "Einkauf. Datum als MM/YYYY oder JJJJ; ohne «Bis» gilt die Station "
-            "als aktuelle Stelle.\n"
+            "Einkauf. Datum als MM/YYYY oder JJJJ; ohne «Bis» oder mit "
+            "«heute» gilt die Station als aktuelle Stelle.\n"
             "Die zwei letzten Spalten sind Kästchen: «Ausbildung» markiert "
             "eine Lehr- oder Studienstation, «Abgeschlossen» sagt, ob sie "
             "fertig ist. Die Jobbezeichnung der markierten Stationen ist Ihre "
@@ -1344,11 +1345,11 @@ class SettingsPage(QWidget):
         """Tabelle mit den gespeicherten Stationen fuellen."""
         settings = self.window.settings
         marked = {
-            str(key)
+            current_station_key(key)
             for key in settings.get("profile.werdegang_ausbildung", []) or []
         }
         done = {
-            str(key)
+            current_station_key(key)
             for key in settings.get("profile.werdegang_abgeschlossen", []) or []
         }
         self.werdegang.setRowCount(0)

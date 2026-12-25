@@ -1,3 +1,13 @@
+## AutoApplication 1.2.73
+
+### Behoben
+
+- **«heute» im Werdegang.** Steht unter **Bis** «heute», «jetzt», «aktuell» oder
+  «laufend», gilt die Station als aktuelle Stelle. Bisher stand der Zeitraum im
+  Brief mitten in der Jobbezeichnung, und eine ältere Stelle galt als die
+  heutige. Bereits gespeicherte Einträge werden ohne Zutun richtig gelesen;
+  auch die Häkchen «Ausbildung» und «Abgeschlossen» bleiben erhalten.
+
 ## AutoApplication 1.2.72
 
 ### Geändert

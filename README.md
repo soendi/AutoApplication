@@ -1,4 +1,4 @@
-# AutoApplication 1.2.72
+# AutoApplication 1.2.73
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -435,7 +435,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.72-Setup.exe` von der
+`AutoApplication-1.2.73-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -549,7 +549,8 @@ gespeichert wird mit **Speichern**.
 
 Der **Werdegang** ist eine Tabelle mit einer Zeile je Station: **Von**, **Bis**,
 **Firma**, **Jobbezeichnung** und **Kernaufgaben**. Die Daten stehen als `MM/YYYY`
-oder `JJJJ`; bleibt **Bis** leer, gilt die Station als aktuelle Stelle. Die KI erhält den Werdegang für das
+oder `JJJJ`; bleibt **Bis** leer oder steht dort «heute», gilt die
+Station als aktuelle Stelle. Die KI erhält den Werdegang für das
 Anschreiben und den Mailtext und darf Firmen, Jahre und Aufgaben nur von dort
 übernehmen; im Anschreiben nennt sie nur die drei jüngsten Stationen. Die
 Vorlagen nennen keine Firmen mehr: sie setzen die aktuelle Stelle
