@@ -520,9 +520,7 @@ def test_requirement_sentence_makes_a_flowing_sentence() -> None:
         "Zum vielseitigen Aufgabenbereich gehören Führung und Koordination "
         "des Teams, kompetente und freundliche Beratung der Kundschaft, "
         "Erledigung administrativer Tätigkeiten sowie die Sicherstellung "
-        "eines ansprechenden Ladenbildes. Diese Anforderungen gehörten dort "
-        "zum Alltag. So kann ich die Erwartungen der Stelle von Anfang an "
-        "erfüllen."
+        "eines ansprechenden Ladenbildes."
     )
 
 
@@ -534,9 +532,7 @@ def test_requirement_sentence_keeps_following_sentences() -> None:
     assert requirement_sentence(excerpt, "aufgaben") == (
         "Zum vielseitigen Aufgabenbereich gehören Führung des Teams sowie "
         "Beratung der Kundschaft. Ebenfalls umfasst die Tätigkeit die "
-        "Zubereitung der Produkte. Diese Anforderungen gehörten dort zum "
-        "Alltag. So kann ich die Erwartungen der Stelle von Anfang an "
-        "erfüllen."
+        "Zubereitung der Produkte."
     )
 
 
@@ -544,11 +540,8 @@ def test_requirement_sentence_has_no_list_with_a_task_pronoun() -> None:
     excerpt = "Sie beraten die Kundschaft, Sie führen das Team"
     sentence = requirement_sentence(excerpt, "aufgaben")
 
-    assert sentence == (
-        "Die Anzeige nennt Aufgaben, die ich aus meinen bisherigen Stellen "
-        "kenne. Diese Anforderungen gehörten dort zum Alltag. So kann ich "
-        "die Erwartungen der Stelle von Anfang an erfüllen."
-    )
+    # Ob die Aufgaben schon bekannt sind, weiss das Programm nicht.
+    assert sentence == "Die beschriebenen Aufgaben sprechen mich an."
     # Kein Doppelpunkt und keine Aufzählung der Anzeige mehr.
     assert ":" not in sentence
     assert requirement_sentence("") == ""
@@ -564,9 +557,7 @@ def test_requirement_sentence_turns_a_wish_into_a_plain_sentence() -> None:
     assert sentence == (
         "Die Anzeige wünscht sich eine aufgeweckte Persönlichkeit, mit hoher "
         "sozialer Kompetenz, Verhandlungsgeschick und Durchsetzungsvermögen. "
-        "Meine Stärken in SAP, Stapler und Kommunikation habe ich dort "
-        "täglich gebraucht. So kann ich die Erwartungen der Stelle von "
-        "Anfang an erfüllen."
+        "Meine Stärken liegen in SAP, Stapler und Kommunikation."
     )
     # Keine Aufzählung mit Doppelpunkt mehr.
     assert "Gefragt sind unter anderem" not in sentence
@@ -577,8 +568,7 @@ def test_requirement_sentence_turns_a_profile_list_into_a_sentence() -> None:
     excerpt = "Sie bringen mit: Teamfähigkeit, Flexibilität und gute Deutschkenntnisse"
     assert requirement_sentence(excerpt, "profil") == (
         "Die Anzeige erwartet Teamfähigkeit, Flexibilität und gute "
-        "Deutschkenntnisse. Diese Anforderungen gehörten dort zum Alltag. "
-        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen."
+        "Deutschkenntnisse."
     )
 
 
@@ -586,8 +576,7 @@ def test_requirement_sentence_names_the_job_for_a_profile_list() -> None:
     excerpt = "Erfahrung in der Logistik, gute Deutschkenntnisse"
     expected = (
         "Für die Stelle wichtig sind Erfahrung in der Logistik und gute "
-        "Deutschkenntnisse. Diese Anforderungen gehörten dort zum Alltag. "
-        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen."
+        "Deutschkenntnisse."
     )
     assert requirement_sentence(excerpt, "profil") == expected
     assert requirement_sentence(excerpt) == expected

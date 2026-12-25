@@ -1,3 +1,25 @@
+## AutoApplication 1.2.70
+
+### Geändert
+
+- **Briefvorlagen nutzen nur noch den eigenen Werdegang.** Alle 30 Vorlagen für
+  Bewerbungen sind neu formuliert und behaupten keine Erfahrung mehr von sich
+  aus. Was jemand gemacht hat, kommt aus den **Kernaufgaben** im Werdegang; zur
+  Anzeige passende Stationen und Aufgaben gehen vor.
+- **Bearbeitete Vorlagen bleiben.** Nur unveränderte Standardtexte werden
+  ersetzt. Die neue Fassung einer bearbeiteten Vorlage holt **Standard
+  wiederherstellen**; dabei gehen alle eigenen Änderungen verloren.
+- **Neue Platzhalter** `{aufgaben}` und `{berufserfahrung}`.
+
+### Behoben
+
+- Der Brief sagt nicht mehr, die Anforderungen der Anzeige hätten «dort zum
+  Alltag» gehört. Das konnte das Programm nicht wissen.
+- Ist die jüngste Station beendet, steht «Zuletzt arbeitete ich als …» statt
+  «Heute arbeite ich als …».
+- Die Stationen stehen im Brief in der richtigen Reihenfolge, auch wenn die
+  älteste in der Tabelle oben steht.
+
 ## AutoApplication 1.2.69
 
 ### Sicherheit
