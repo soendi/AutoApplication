@@ -33,6 +33,7 @@ from . import (
     pdf,
     phonebook,
     register,
+    routing,
 )
 from .brokers import looks_like_broker
 from .appointments import extract_next_steps
@@ -1049,6 +1050,10 @@ class Pipeline:
         self._addresses: addresses.AddressLookup | None = None
         # Optionale OSM-Gegenprobe: nur auf Klick, mit Abstand und Cache.
         self._osm_client: osm.OSMClient | None = None
+        # Fahrstrecken aus OpenStreetMap, hoechstens eine Anfrage je Sekunde.
+        self._routing = routing.RoutingClient()
+        # Im Leerlauf schon versuchte Fahrstrecken, je Programmstart einmal.
+        self._routes_tried: set[str] = set()
         # Geoportal und Telefonbuch; im Test durch eine Attrappe ersetzbar.
         self._address_fetcher = address_fetcher
         # Text der PDF-Beilaen je Anzeige (viele Portale haengen eine an).
@@ -2855,12 +2860,21 @@ class Pipeline:
                 "notes": [],
             }
         if official_status != "confirmed":
+            reason = "Amtliche Hausadresse im Geoportal nicht gefunden."
+            nearest = getattr(lookup, "nearest_numbers", None)
+            numbers = nearest(street, zip_code, city) if callable(nearest) else []
+            if numbers:
+                name, number = address_text.split_street(street)
+                reason = (
+                    f"Hausnummer {number} ist an der Strasse «{name}» amtlich "
+                    f"nicht erfasst. Nächste erfasste Nummern: {', '.join(numbers)}."
+                )
             return {
                 **base,
                 "status": addresses.ADDRESS_WRONG,
-                "reason": "Amtliche Hausadresse im Geoportal nicht gefunden.",
+                "reason": reason,
                 "sources": [],
-                "notes": [],
+                "notes": self._phonebook_note(job, street, zip_code, city, lookup),
             }
         sources = ["Geoportal: Hausadresse bestätigt"]
         notes: list[str] = []
@@ -2949,6 +2963,57 @@ class Pipeline:
             "sources": sources,
             "notes": notes,
         }
+
+    @staticmethod
+    def _point_of(target: Any) -> tuple[float, float] | None:
+        """Koordinaten eines Treffers als Zahlenpaar."""
+        try:
+            return float(target.latitude), float(target.longitude)
+        except (AttributeError, TypeError, ValueError):
+            return None
+
+    def _way_to(
+        self, home: tuple[float, float], point: tuple[float, float]
+    ) -> dict[str, Any]:
+        """Fahrstrecke zum Ziel; ohne Routendienst vorlaeufig die Luftlinie."""
+        try:
+            route = self._routing.drive(home, point)
+        except routing.RoutingError as exc:
+            log.info("Fahrstrecke nicht abrufbar: %s", exc)
+            route = None
+        if route is not None:
+            return {"mode": "road", "km": route.km, "minutes": route.minutes}
+        return {
+            "mode": "air",
+            "km": round(haversine_km(home[0], home[1], point[0], point[1]), 1),
+        }
+
+    @staticmethod
+    def _phonebook_note(
+        job: Job, street: str, zip_code: str, city: str, lookup: Any
+    ) -> list[str]:
+        """Welche Adresse das Telefonbuch statt der falschen nennt."""
+        notes: list[str] = []
+        try:
+            entry = lookup.phone_entry(job.company, city, zip_code)
+        except Exception:  # noqa: BLE001 - nur ein Hinweis
+            entry = None
+        if (
+            entry is not None
+            and getattr(entry, "street", "")
+            and getattr(entry, "zip", "")
+            and not address_text.same_street(entry.street, street)
+        ):
+            notes.append(f"Telefonbuch nennt: {entry.street}, {entry.zip} {entry.city}")
+        return notes
+
+    @staticmethod
+    def _official_street(lookup: Any, street: str, zip_code: str, city: str) -> str:
+        """Amtliche Schreibweise der Strasse, soweit der Abgleich sie kennt."""
+        spelling = getattr(lookup, "official_spelling", None)
+        if not callable(spelling):
+            return street
+        return str(spelling(street, zip_code, city) or street)
 
     def _load_osm_cache(self) -> dict[str, Any]:
         raw = self.store.meta_get("osm_cache", "")
@@ -3125,6 +3190,32 @@ class Pipeline:
                 best_id = str(job.id or "")
         return best_id
 
+    def _route_next(self) -> str:
+        """Im Leerlauf eine Luftlinie durch die Fahrstrecke ersetzen."""
+        for row in self.store.list_jobs(limit=100_000):
+            job_id = str(row.get("id") or "")
+            if (
+                not job_id
+                or job_id in self._routes_tried
+                or str(row.get("status") or "") in {"archiviert", "ignoriert"}
+                or row.get("distance_km") is None
+                or routing.is_driven(row.get("raw"), row.get("distance_km"))
+            ):
+                continue
+            self._routes_tried.add(job_id)
+            try:
+                self._complete_address(Job.from_row(row))
+            except Exception as exc:  # noqa: BLE001 - Hintergrundlauf bleibt still
+                log.info("Fahrstrecke im Leerlauf nicht moeglich (%s): %s", job_id, exc)
+                return ""
+            stored = self.store.get_job(job_id)
+            if stored is not None and routing.is_driven(
+                stored.get("raw"), stored.get("distance_km")
+            ):
+                return job_id
+            return ""
+        return ""
+
     def osm_check_next(self) -> str:
         """Im Leerlauf eine faellige Adresse per OSM pruefen und markieren.
 
@@ -3133,6 +3224,9 @@ class Pipeline:
         nach den strengen Regeln geprueft, damit die Tabelle sie einfaerben
         kann. Fehlende OSM-Eintraege bleiben Hinweise, keine Fehler.
         """
+        routed = self._route_next()
+        if routed:
+            return routed
         job_id = self._next_osm_job_id()
         if not job_id:
             return ""
@@ -3362,6 +3456,10 @@ class Pipeline:
             "contact_city": "Ort Kontakt",
         }
         updates: dict[str, Any] = {}
+        if not work_manual and done.street and done.zip:
+            spelled = self._official_street(lookup, done.street, done.zip, done.city)
+            if spelled != done.street:
+                done = replace(done, street=spelled)
         if not work_manual:
             for key, value in (
                 ("street", done.street),
@@ -3428,6 +3526,12 @@ class Pipeline:
                 )
             except (geocode.GeocodeError, phonebook.PhonebookError):
                 contact_done = None
+            if contact_done is not None and contact_done.street and contact_done.zip:
+                spelled = self._official_street(
+                    lookup, contact_done.street, contact_done.zip, contact_done.city
+                )
+                if spelled != contact_done.street:
+                    contact_done = replace(contact_done, street=spelled)
             if contact_done is not None:
                 for attr, value in (
                     ("contact_street", contact_done.street),
@@ -3479,39 +3583,81 @@ class Pipeline:
         address_changed = any(
             key in updates for key in ("street", "zip", "city")
         )
-        if (job.distance_km is None or address_changed) and (done.zip or done.city):
-            home = self._home_point()
-            if home is not None and done.ready:
+        # Portale liefern nur den Mittelpunkt der Ortschaft. Sobald die
+        # Hausadresse bekannt ist, zaehlt der Weg bis zu ihr; der Vermerk in
+        # ``raw`` sagt, fuer welche Adresse der gespeicherte Weg gilt.
+        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
+        home = self._home_point()
+        way_key = (
+            f"{addresses.address_key(done.street, done.zip, done.city)}"
+            f"|{home[0]:.4f},{home[1]:.4f}"
+            if home is not None
+            else ""
+        )
+        # Gerechnet wird immer zum Arbeitsort, nie zur Kontaktadresse. Nennt
+        # die Anzeige keinen, zaehlt hoechstens die Karte des Portals; beim
+        # Jobvermittler gehoert die Strasse zu seinem Buero.
+        unknown_place = not work_manual and routing.workplace_missing(raw)
+        broker = not work_manual and (
+            self._broker_company(job) or looks_like_broker(job.company)
+        )
+        if way_key and unknown_place:
+            way_key += "|portal"
+        elif way_key and broker:
+            way_key += "|vermittler"
+        known_way = routing.way_of(raw, job.distance_km)
+        exact_way = (
+            known_way.get("key") == way_key and known_way.get("mode") == "road"
+        )
+        missing_way = job.distance_km is None or address_changed
+        way: dict[str, Any] | None = None
+        if home is not None and not exact_way and unknown_place:
+            point = routing.portal_point(raw)
+            if point is not None:
+                way = self._way_to(home, point)
+                way.update({"key": way_key, "kind": "Portal"})
+            else:
+                way = {"mode": "none", "km": None, "key": way_key}
+            if way["km"] != job.distance_km:
+                updates["distance_km"] = way["km"]
+        elif home is not None and not exact_way and (done.zip or done.city):
+            coordinates = None
+            kind = "Ort"
+            # Ohne Antwort des Geoportals ist die Ortsmitte nur vorlaeufig.
+            settled = True
+            if broker:
+                kind = "Vermittler"
+            elif done.ready:
                 coordinates = lookup.address_coordinates(
                     done.street, done.zip, done.city
                 )
+                kind = "Haus"
                 if coordinates is None:
-                    # Strasse nicht auffindbar: Ortszentrum genuegt.
-                    coordinates = lookup.town_centre(done.zip, done.city)
-                    centre = coordinates is not None
-            elif home is not None:
-                # Ohne Strasse gilt der Mittelpunkt der Ortschaft.
+                    by_street = getattr(lookup, "street_centre", None)
+                    if callable(by_street):
+                        coordinates = by_street(done.street, done.zip, done.city)
+                        kind = "Strasse"
+                if coordinates is None:
+                    kind = "Ort"
+                    check = getattr(lookup, "address_check", None)
+                    if callable(check) and done.street and done.zip:
+                        state = check(done.street, done.zip, done.city)
+                        settled = state.get("status") != "unavailable"
+            if coordinates is None:
+                # Ohne auffindbare Strasse gilt der Mittelpunkt der Ortschaft.
                 coordinates = lookup.town_centre(done.zip, done.city)
-                centre = coordinates is not None
-            else:
-                coordinates = None
-            if home is not None and coordinates is not None:
-                try:
-                    distance = round(
-                        haversine_km(
-                            home[0],
-                            home[1],
-                            float(coordinates.latitude),
-                            float(coordinates.longitude),
-                        ),
-                        1,
-                    )
-                except (TypeError, ValueError):
-                    distance = None
-                if distance is not None:
-                    updates["distance_km"] = distance
+            point = self._point_of(coordinates)
+            if point is not None:
+                way = self._way_to(home, point)
+            if way is not None and way["mode"] != "road" and not missing_way:
+                # Ohne Routendienst bleibt der alte Wert als Luftlinie stehen.
+                way = None
+            if way is not None:
+                centre = kind in {"Ort", "Vermittler"}
+                if way["km"] != job.distance_km:
+                    updates["distance_km"] = way["km"]
+                way.update({"key": way_key if settled else "", "kind": kind})
         address_updated = bool(updates)
-        raw = dict(job.raw) if isinstance(job.raw, dict) else {}
         # Ampeln der Adressen: Arbeitsstelle und Kontaktadresse werden getrennt
         # geprueft. Sind sie gleich, gilt derselbe Befund fuer beide. Eine
         # manuell gepflegte Adresse bleibt ungeprueft durch das Netz gruen.
@@ -3560,6 +3706,9 @@ class Pipeline:
                 osm_key="contact_osm_check",
             )
         raw_changed = False
+        if way is not None and raw.get("way") != way:
+            raw["way"] = way
+            raw_changed = True
         if work_record is not None and raw.get("address_check") != work_record:
             raw["address_check"] = work_record
             raw_changed = True
@@ -3662,7 +3811,9 @@ class Pipeline:
         job = Job.from_row(row)
         if Pipeline._missing_contact_fields(job):
             return False
-        if not job.city or job.distance_km is None:
+        if not job.city:
+            return False
+        if job.distance_km is None and not routing.no_workplace(job.raw):
             return False
         return True
 

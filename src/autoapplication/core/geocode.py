@@ -20,6 +20,8 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from . import address_text as address_text_module
+
 GEOCODE_URL = "https://api3.geo.admin.ch/rest/services/api/SearchServer"
 HEADERS = {
     "Accept": "application/json",
@@ -387,6 +389,61 @@ def geocode_address(
             longitude=longitude,
         )
     return None
+
+
+@dataclass
+class House:
+    """Eine amtlich erfasste Hausadresse."""
+
+    street: str
+    number: str
+    latitude: float
+    longitude: float
+
+
+def street_houses(
+    street_name: str,
+    plz: str,
+    place: str,
+    fetch: Callable[[str, float], bytes] | None = None,
+    timeout: float = 10.0,
+) -> list[House]:
+    """Erfasste Haeuser einer Strasse in dieser PLZ (hoechstens 50).
+
+    ``street_name`` steht ohne Hausnummer. Aehnliche Strassen und andere
+    Postleitzahlen zaehlen nicht.
+    """
+    code = re.sub(r"\D", "", str(plz or ""))[:4]
+    wanted = address_text_module.street_key(street_name)
+    if not wanted or not code:
+        return []
+    params = urllib.parse.urlencode(
+        {
+            "searchText": f"{street_name} {code} {place}".strip(),
+            "type": "locations",
+            "origins": "address",
+            "limit": 50,
+        }
+    )
+    houses: list[House] = []
+    for entry in _load_results(f"{GEOCODE_URL}?{params}", fetch, timeout):
+        attrs = entry.get("attrs") if isinstance(entry, dict) else None
+        if not isinstance(attrs, dict):
+            continue
+        label = _plain_label(attrs.get("label"))
+        match = re.match(r"^(.*?)\s+(\d+[a-zA-Z]?(?:\.\d+)?)\s+(\d{4})\s", label)
+        if match is None or match.group(3) != code:
+            continue
+        if address_text_module.street_key(match.group(1)) != wanted:
+            continue
+        latitude = _coordinate(attrs.get("lat"))
+        longitude = _coordinate(attrs.get("lon"))
+        if not latitude or not longitude:
+            continue
+        houses.append(
+            House(match.group(1), match.group(2), float(latitude), float(longitude))
+        )
+    return houses
 
 
 def town_coordinates(

@@ -46,7 +46,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from ..core import addresses
+from ..core import addresses, routing
 from ..core.dev_prompts import address_prompt, salary_prompt
 from ..core.matching import (
     fit_status as fit_status_for,
@@ -107,12 +107,17 @@ def _address_text(street: Any, zip_code: Any, city: Any) -> str:
 
 
 def route_url(profile: dict[str, Any], job: dict[str, Any]) -> str:
-    """Google-Maps-Route von der eigenen Adresse zur Adresse der Stelle.
+    """Google-Maps-Route von der eigenen Adresse zum Arbeitsort.
 
     Ist die Adresse der Stelle leer, bleibt der Text leer: Dann laesst sich
     keine Route berechnen.
     """
-    destination = _address_text(job.get("street"), job.get("zip"), job.get("city"))
+    if routing.no_workplace(job.get("raw")):
+        # Nur eine Kontaktadresse bekannt: Dorthin fuehrt kein Arbeitsweg.
+        return ""
+    way = routing.way_of(job.get("raw"), job.get("distance_km"))
+    street = "" if way.get("kind") == "Vermittler" else job.get("street")
+    destination = _address_text(street, job.get("zip"), job.get("city"))
     if not destination:
         return ""
     params = {"destination": destination, "travelmode": MAPS_TRAVEL}
@@ -2081,11 +2086,7 @@ class JobsPage(QWidget):
                 "PLZ": job.get("zip") or "–",
                 "Ort": job.get("city") or "",
                 "Kanton": _canton_of(job),
-                "Weg": (
-                    f"{job.get('distance_km'):.0f} km"
-                    if job.get("distance_km") is not None
-                    else ""
-                ),
+                "Weg": routing.way_label(job.get("raw"), job.get("distance_km")),
                 "Lohn": (
                     f"CHF {format_chf(salary_amount)}" if salary_amount else "–"
                 ),
@@ -2129,6 +2130,10 @@ class JobsPage(QWidget):
                         "Stelle; Zahlen aus dem Inserat zählen nicht."
                         if salary_amount
                         else "Für diese Stelle ist kein Betrag errechenbar."
+                    )
+                elif header == "Weg":
+                    item.setToolTip(
+                        routing.way_hint(job.get("raw"), job.get("distance_km"))
                     )
                 elif header == "Ansprechperson":
                     item.setToolTip(

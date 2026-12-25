@@ -1,4 +1,4 @@
-# AutoApplication 1.2.74
+# AutoApplication 1.2.75
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -430,8 +430,19 @@ Mauszeiger der Spalte **Register**. Findet sich nichts, bleibt die Zeile leer
 Brief nie eine erfundene Adresse steht. Je Firma wird nur einmal gesucht, und
 vorhandene Adressen werden bei späteren Läufen nachgetragen.
 - **Arbeitsweg.** Sind Strasse, PLZ und Ort beisammen, berechnet
-AutoApplication den Weg ab der eigenen Adresse für alle Stellen, die noch
-keinen zeigen. Fehlt die Strasse, gilt der Mittelpunkt der Ortschaft (der
+AutoApplication die **Fahrstrecke mit dem Auto** ab der eigenen Adresse bis zum
+Haus. Grundlage ist OpenStreetMap (Routendienst der FOSSGIS); gesendet werden
+nur die beiden Koordinaten, höchstens eine Anfrage je Sekunde. Ziel ist
+immer der **Arbeitsort**, nie die Kontaktadresse: Nennt das Inserat keinen
+Arbeitsort, bleibt der Weg leer (oder folgt der Karte des Portals); bei
+Jobvermittlern zählt die Ortsmitte statt ihres Büros. Sind mehrere
+Strecken fast gleich schnell (bis 3 Minuten), zählt die kürzeste. «~5 km»
+heisst: noch Luftlinie, die Fahrstrecke folgt im Leerlauf oder über «Alle
+Adressen prüfen». Kartendaten: ©
+[OpenStreetMap-Mitwirkende](https://www.openstreetmap.org/copyright); Fehler in
+der Karte lassen sich [dort melden](https://www.openstreetmap.org/fixthemap). Kennt das
+Geoportal die Hausnummer nicht, gilt die Mitte der Strasse, und der Mauszeiger
+der roten Adresse nennt die nächsten erfassten Nummern. Fehlt die Strasse, gilt der Mittelpunkt der Ortschaft (der
 PLZ-Mittelpunkt aus dem Geoportal) – so bekommen auch Stellen ohne Adresse
 einen Weg, ohne dass eine Strasse erfunden wird. Liegt er über dem Arbeitsweg aus den Einstellungen, wird die
 Stelle auf «Ignoriert» gesetzt; «Beworben», «Zusage» und «Archiviert» bleiben
@@ -439,7 +450,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.74-Setup.exe` von der
+`AutoApplication-1.2.75-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -465,7 +476,7 @@ Installation **aus**.
 | Ort / placeCode / placeValue | Ortsangabe aus ostjob.ch, z. B. `Balgach 9436 (SG)` / `balgach-sg-9436` |
 | Breiten-/Längengrad | Für Umkreis und Arbeitsweg; wird aus der privaten Adresse geholt, z. B. `47.4055` / `9.6087` |
 | Umkreis der Suche | Umkreis, den das Portal durchsucht |
-| Arbeitsweg höchstens | Luftlinie, die eine Anzeige höchstens entfernt sein darf |
+| Arbeitsweg höchstens | Fahrstrecke mit dem Auto, die eine Stelle höchstens entfernt sein darf; bis sie berechnet ist, zählt die Luftlinie |
 | Pensum von/bis | 60–100 lässt 80-%-Stellen zu, 100-%-Stellen fallen bei „bis 90“ heraus |
 | Kantone | Leer = alle; sonst z. B. `St. Gallen, Thurgau`. Kürzel und andere Schreibweisen werden beim Verlassen ergänzt, z. B. `SG` → `St. Gallen`, `Tessin` → `Ticino` |
 | Nicht anzeigen | Ausschluss-Stichworte, mit Komma getrennt |

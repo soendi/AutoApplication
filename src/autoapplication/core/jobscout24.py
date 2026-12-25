@@ -34,6 +34,7 @@ from typing import Any, Callable
 from . import geocode
 from .config import Settings
 from .models import Job
+from .routing import workplace_missing
 from .ostjob import (
     bracket_street,
     clean_place,
@@ -324,6 +325,7 @@ def parse_detail(
     street = _real_street(street)
     city, canton = split_city(raw_city)
     work_parts = (street, clean_zip(address.get("postalCode")), city)
+    no_workplace = not any(work_parts)
 
     org_address = organization.get("address")
     org_address = org_address if isinstance(org_address, dict) else {}
@@ -407,6 +409,7 @@ def parse_detail(
                 "valid_through": posting.get("validThrough") or "",
                 "industry": posting.get("industry") or "",
                 "category": posting.get("occupationalCategory") or "",
+                "no_workplace": no_workplace,
                 "latitude": geo.get("latitude"),
                 "longitude": geo.get("longitude"),
             },
@@ -589,6 +592,7 @@ def parse_detail_text(
     contact_street, contact_zip, contact_city = _contact_address_from_description(
         description
     )
+    no_workplace = not any((street, zip_code, city))
     if any((contact_street, contact_zip, contact_city)):
         work_parts, contact_parts = reconcile_addresses(
             (street, zip_code, city),
@@ -637,7 +641,10 @@ def parse_detail_text(
             "urlApplication": url,
             # Dieser Datensatz stammt aus dem sichtbaren Text, nicht aus
             # einem JobPosting; der Neuabruf kennt keine Koordinaten.
-            "jobscout24": {"detail_fallback": True},
+            "jobscout24": {
+                "detail_fallback": True,
+                "no_workplace": no_workplace,
+            },
         },
     )
 
@@ -958,6 +965,9 @@ def search_jobs(
         if job.distance_km is not None:
             return job.distance_km
         if lookup is None or home is None:
+            return None
+        if workplace_missing(job.raw):
+            # Nur die Kontaktadresse ist bekannt; sie ist kein Arbeitsort.
             return None
         coordinates = lookup.coordinates(job.zip, job.city)
         if coordinates is None:

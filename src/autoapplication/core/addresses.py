@@ -297,6 +297,7 @@ class AddressLookup:
         self._spellings: dict[str, str] = {}
         self._codes: dict[str, list[str]] = {}
         self._street_codes: dict[tuple[str, str], list[str]] = {}
+        self._houses: dict[tuple[str, str], list[geocode.House]] = {}
         self._phones: dict[tuple[str, str], phonebook.PhoneEntry | None] = {}
         self._address_coordinates: dict[
             tuple[str, str, str], geocode.GeocodeResult | None
@@ -414,6 +415,86 @@ class AddressLookup:
         if result.get("result") is not None:
             self._address_coordinates[key] = result["result"]
         return result
+
+    def street_houses(self, street: str, code: str, city: str) -> list[geocode.House]:
+        """Amtlich erfasste Haeuser der Strasse, ohne Ruecksicht auf die Nummer."""
+        name = address_text.split_street(address_text.official_street(street))[0]
+        key = (address_text.street_key(name), clean_zip(code))
+        if not key[0] or not key[1]:
+            return []
+        if key not in self._houses:
+            try:
+                self._houses[key] = geocode.street_houses(
+                    name,
+                    key[1],
+                    clean_place(city),
+                    fetch=self.fetch,
+                    timeout=self.timeout,
+                )
+            except (geocode.GeocodeError, OSError):
+                # Kein Netz ist kein Befund; beim naechsten Mal neu fragen.
+                return []
+        return self._houses[key]
+
+    def street_centre(
+        self, street: str, code: str, city: str
+    ) -> geocode.GeocodeResult | None:
+        """Mitte der Strasse, wenn das Register die Hausnummer nicht kennt."""
+        houses = self.street_houses(street, code, city)
+        if not houses:
+            return None
+        count = len(houses)
+        return geocode.GeocodeResult(
+            label=f"{houses[0].street}, {clean_zip(code)} {clean_place(city)}",
+            latitude=str(sum(house.latitude for house in houses) / count),
+            longitude=str(sum(house.longitude for house in houses) / count),
+        )
+
+    def nearest_numbers(
+        self, street: str, code: str, city: str, limit: int = 3
+    ) -> list[str]:
+        """Die naechsten erfassten Hausnummern zu einer unbekannten Nummer."""
+        number = re.match(r"\d+", address_text.split_street(street)[1])
+        houses = [
+            house.number
+            for house in self.street_houses(street, code, city)
+            if "." not in house.number
+        ]
+        if number is None or not houses:
+            return []
+        wanted = int(number.group(0))
+
+        def value(item: str) -> int:
+            return int(re.match(r"\d+", item).group(0))
+
+        near = sorted(set(houses), key=lambda item: (abs(value(item) - wanted), item))
+        return sorted(near[:limit], key=value)
+
+    def official_spelling(self, street: str, code: str, city: str) -> str:
+        """Strasse in amtlicher Schreibweise; die Hausnummer bleibt.
+
+        «Heinrich-Wild Strasse 220» wird zu «Heinrich-Wild-Strasse 220». Ohne
+        Treffer bleibt die Angabe, wie sie ist.
+        """
+        text = " ".join(str(street or "").split())
+        name, number = address_text.split_street(text)
+        if not number:
+            return text
+        official = ""
+        check = self.address_check(text, code, city)
+        if check.get("status") == "confirmed":
+            before = re.split(r"\s\d{4}\s", str(check.get("label") or ""), maxsplit=1)[0]
+            official = address_text.split_street(before)[0]
+        elif check.get("status") == "not_found":
+            houses = self.street_houses(text, code, city)
+            official = houses[0].street if houses else ""
+        if (
+            not official
+            or official == name
+            or address_text.street_key(official) != address_text.street_key(name)
+        ):
+            return text
+        return f"{official} {text[len(name):].strip()}"
 
     def address_coordinates(
         self, street: str, code: str, city: str

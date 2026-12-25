@@ -15,3 +15,17 @@ for path in (ROOT / "src", ROOT):
 def _isolated_home(tmp_path, monkeypatch):
     """Keine Dateien im echten Benutzerordner anlegen (Anschreiben, Tokens)."""
     monkeypatch.setenv("AUTOAPPLICATION_HOME", str(tmp_path / "zuhause"))
+
+
+@pytest.fixture(autouse=True)
+def _no_routing(monkeypatch):
+    """Kein Test fragt den echten Routendienst."""
+    from urllib.error import URLError
+
+    from autoapplication.core import routing
+
+    def offline(url, timeout):
+        raise URLError("im Test ohne Netz")
+
+    monkeypatch.setattr(routing, "_fetch_bytes", offline)
+    monkeypatch.setattr(routing, "MIN_INTERVAL", 0.0)

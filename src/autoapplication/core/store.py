@@ -13,6 +13,7 @@ from datetime import date, datetime, timedelta
 from pathlib import Path
 from typing import Any, Iterator
 
+from .address_text import same_street
 from .models import Job
 from .salary import ad_text, canton_code, salary_requested
 from .text import application_email, clean_email, normalize, now_iso, parse_date
@@ -464,6 +465,19 @@ class Store:
                         row["contact_zip"],
                         row["contact_city"],
                     ) = self._merged_contact(old, row, source_contact)
+                # Dieselbe Strasse in anderer Schreibweise: Die gepruefte
+                # Fassung bleibt, und mit ihr der Weg bis zum Haus. Das Portal
+                # kennt nur den Mittelpunkt der Ortschaft.
+                old_street = str(old.get("street") or "")
+                if (
+                    row["zip"] in ("", old.get("zip"))
+                    and row["city"] in ("", old.get("city"))
+                    and (not row["street"] or same_street(row["street"], old_street))
+                ):
+                    row["street"] = old_street
+                    way = old_raw.get("way")
+                    if isinstance(way, dict) and way.get("km") == old.get("distance_km"):
+                        row["distance_km"] = old.get("distance_km")
                 # Bekannte Stelle: nur der letzte Sichtkontakt wird nachgefuehrt.
                 # Adresse nachtragen: das Portal liefert sie erst spaeter oder
                 # eine neue Fassung der Anzeige bringt sie mit.

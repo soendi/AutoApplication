@@ -1,3 +1,33 @@
+## AutoApplication 1.2.75
+
+### Geändert
+
+- **Fahrstrecke statt Luftlinie.** Die Spalte **Weg** zeigt die Strecke mit dem
+  Auto aus OpenStreetMap, bis zur Hausadresse statt bis zur Ortsmitte. Sind
+  mehrere Strecken fast gleich schnell, zählt die kürzeste. Der Mauszeiger
+  nennt Kilometer, Fahrzeit und Ziel. «~5 km» heisst: noch Luftlinie, die
+  Fahrstrecke folgt.
+- **Immer zum Arbeitsort.** Die Kontaktadresse zählt nie. Nennt das Inserat
+  keinen Arbeitsort, gilt der Kartenpunkt des Portals, sonst bleibt der Weg
+  leer. Bei Jobvermittlern zählt die Ortsmitte statt ihres Büros. «Route
+  anzeigen» folgt derselben Regel.
+- **«Arbeitsweg höchstens» meint Fahrkilometer.** Bitte den Wert in den
+  Einstellungen prüfen: Fahrstrecken sind länger als die Luftlinie.
+- **Amtliche Schreibweise.** «Heinrich-Wild Strasse» wird zu
+  «Heinrich-Wild-Strasse».
+
+### Behoben
+
+- **Unbekannte Hausnummer.** Kennt das Geoportal die Nummer nicht, nennt der
+  Mauszeiger der roten Adresse die nächsten erfassten Nummern.
+- **Weg bleibt genau.** Ein neuer Suchlauf überschreibt die berechnete Strecke
+  nicht mehr mit der Ortsmitte des Portals.
+
+Bestehende Stellen werden im Leerlauf umgerechnet; sofort über Rechtsklick auf
+den Suchknopf, dann **Alle Adressen prüfen**. Für die Strecke gehen nur die
+Koordinaten der eigenen Adresse und der Stelle an den Routendienst der FOSSGIS
+(routing.openstreetmap.de). Kartendaten: © OpenStreetMap-Mitwirkende.
+
 ## AutoApplication 1.2.74
 
 ### Geändert

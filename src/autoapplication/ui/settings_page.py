@@ -648,6 +648,10 @@ class SettingsPage(QWidget):
         self.commute = QSpinBox()
         self.commute.setRange(0, 300)
         self.commute.setSuffix(" km")
+        self.commute.setToolTip(
+            "Fahrstrecke mit dem Auto ab Ihrer Adresse (OpenStreetMap). Solange "
+            "sie noch nicht berechnet ist, zählt die Luftlinie."
+        )
         self.workload_min = QSpinBox()
         self.workload_min.setRange(0, 100)
         self.workload_min.setSingleStep(10)
