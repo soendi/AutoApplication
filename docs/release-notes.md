@@ -1,4 +1,4 @@
-## AutoApplication 1.2.70
+## AutoApplication 1.2.71
 
 ### Geändert
 
