@@ -3848,7 +3848,12 @@ class Pipeline:
             profile,
             job,
             day=day,
-            extra={"anrede": anrede, "anforderungen": ""},
+            extra={
+                "anrede": anrede,
+                "anforderungen": "",
+                "aufgaben": "",
+                "berufserfahrung": "",
+            },
         )
         mail_style = f"Betreff: {template_subject}\n{_ss(mail_style_body)}"
         subject = ""

@@ -333,17 +333,14 @@ def _skill_names(skills: str | None) -> str:
 
 
 def _with_skills(sentences: list[str], skills: str | None) -> str:
-    """Zwei Sätze, die die Fähigkeiten aus dem Profil auf die Anforderungen beziehen."""
+    """Fähigkeiten aus dem Profil anhängen - nur, was dort eingetragen ist.
+
+    Dass die Anforderungen schon früher zum Alltag gehörten, weiss das
+    Programm nicht; belegt wird es mit den Kernaufgaben aus dem Werdegang.
+    """
     names = _skill_names(skills)
     if names:
-        sentences.append(
-            f"Meine Stärken in {names} habe ich dort täglich gebraucht."
-        )
-    else:
-        sentences.append("Diese Anforderungen gehörten dort zum Alltag.")
-    sentences.append(
-        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen."
-    )
+        sentences.append(f"Meine Stärken liegen in {names}.")
     return " ".join(sentences)
 
 
@@ -358,8 +355,7 @@ def requirement_sentence(
     Sätze im Auszug folgen nach diesem Satz.
 
     Jeder Auszug wird zu normalem Fliesstext: kein Doppelpunkt, keine
-    Aufzählung. Danach folgen zwei Sätze, die die Fähigkeiten aus dem Profil
-    auf diese Anforderungen beziehen. «skills» ist die Liste aus dem Profil.
+    Aufzählung. Danach folgt ein Satz mit den Fähigkeiten aus dem Profil. «skills» ist die Liste aus dem Profil.
     """
     text = re.sub(r"\s+", " ", str(requirements or "")).strip(" ,;:.")
     # «Persönlichkeit, mit …» und «A, und B» lesen sich ohne Komma besser.
@@ -390,12 +386,11 @@ def requirement_sentence(
     if _PRONOUN.search(first):
         # «Sie beraten die Kundschaft» ist eine Aussage über die Person, die
         # sich bewirbt. Als Satz über die Stelle wäre sie falsch; darum nennt
-        # der Brief nur, dass die Aufgaben zu den bisherigen passen - ohne
+        # der Brief nur das Interesse an den Aufgaben - ohne
         # Doppelpunkt und ohne Aufzählung.
         return _with_skills(
             [
-                "Die Anzeige nennt Aufgaben, die ich aus meinen bisherigen "
-                "Stellen kenne."
+                "Die beschriebenen Aufgaben sprechen mich an."
             ],
             skills,
         )
@@ -1374,6 +1369,133 @@ def _station_phrase(line: str, position: int) -> str:
     return _station_clause(line)
 
 
+def career_lines(werdegang: Any, today: date | None = None) -> list[str]:
+    """Stationen aus dem Werdegang, die juengste zuerst.
+
+    Jeder pflegt die Tabelle selbst, auch mit der aeltesten Stelle oben.
+    Sortiert wird nur, wenn jede Zeile einen lesbaren Zeitraum hat.
+    """
+    lines = [
+        " ".join(line.split())
+        for line in str(werdegang or "").splitlines()
+        if line.strip()
+    ]
+    now = today or date.today()
+    spans = [_span_months(_station_span(line), now) for line in lines]
+    if any(span is None for span in spans):
+        return lines
+    order = sorted(
+        range(len(lines)),
+        key=lambda index: (spans[index][1], spans[index][0]),
+        reverse=True,
+    )
+    return [lines[index] for index in order]
+
+
+def station_ended(line: str, today: date | None = None) -> bool:
+    """Ist diese Station abgeschlossen? Ohne Zeitraum gilt sie als laufend."""
+    now = today or date.today()
+    span = _station_span(line)
+    months = _span_months(span, now)
+    if months is None or _split_station_span(span)[1] == "":
+        return False
+    return months[1] < now.year * 12 + now.month - 1
+
+
+_TASK_SPLIT = re.compile(r"[,;](?![^()]*\))\s*")
+_EDUCATION_ROLE = re.compile(
+    r"^(?:ausbildung|lehre|berufslehre|studium|schule|praktikum)\b", re.IGNORECASE
+)
+
+
+def _joined(items: list[str]) -> str:
+    """«A», «A und B», «A, B und C» - ohne doppeltes «und» am Schluss."""
+    if len(items) < 2:
+        return "".join(items)
+    word = " sowie " if re.search(r"\b(?:und|sowie)\b", items[-1]) else " und "
+    return ", ".join(items[:-1]) + word + items[-1]
+
+
+def career_tasks(
+    werdegang: Any, wanted: str = "", today: date | None = None
+) -> str:
+    """Kernaufgaben aus dem eigenen Werdegang als Saetze fuer den Brief.
+
+    Es zaehlen nur die drei juengsten Stationen, die der Brief auch nennt.
+    ``wanted`` ist der Text der Anzeige: Stationen und Aufgaben, die dazu
+    passen, gehen vor. Ohne eingetragene Kernaufgaben bleibt der Text leer -
+    erfunden wird nichts.
+    """
+    haystack = normalize(wanted)
+
+    def hits(task: str) -> int:
+        return sum(
+            1 for word in words(task) if len(word) >= 5 and has_term(haystack, word)
+        )
+
+    found: list[tuple[int, int, str, list[str], bool]] = []
+    for position, line in enumerate(career_lines(werdegang, today)[:3]):
+        row = werdegang_rows(line)[0]
+        role = row["job"]
+        if _EDUCATION_ROLE.match(role):
+            continue
+        tasks = [
+            item.strip(" .") for item in _TASK_SPLIT.split(row["aufgaben"])
+        ]
+        tasks = [item for item in tasks if item]
+        if not tasks:
+            continue
+        # Hoechstens fuenf Aufgaben, die passenden zuerst gewaehlt; genannt
+        # werden sie in der eigenen Reihenfolge.
+        best = sorted(range(len(tasks)), key=lambda i: -hits(tasks[i]))[:5]
+        chosen = [tasks[i] for i in sorted(best)]
+        score = sum(hits(task) for task in tasks)
+        found.append((score, position, role, chosen, station_ended(line, today)))
+    if not found:
+        return ""
+    picked = sorted(found, key=lambda entry: (-entry[0], entry[1]))[:2]
+    sentences: list[str] = []
+    for _score, _position, role, tasks, ended in sorted(
+        picked, key=lambda entry: entry[1]
+    ):
+        listed = _joined(tasks)
+        if re.match(r"(?:ich|wir)\b", listed, re.IGNORECASE):
+            # Ganze Saetze stehen so im Brief, wie sie eingetragen sind.
+            sentences.append(listed[0].upper() + listed[1:] + ".")
+            continue
+        several = len(tasks) > 1 or bool(
+            re.search(r"\b(?:und|sowie)\b|en$", listed)
+        )
+        if sentences and role and several:
+            verb = "zählten" if ended else "zählen"
+            sentences.append(
+                f"In meiner Zeit als {role} {verb} {listed} zu meinen Aufgaben."
+                if ended
+                else f"Daneben {verb} als {role} {listed} zu meinen Aufgaben."
+            )
+            continue
+        if ended:
+            verb = "gehörten" if several else "gehörte"
+        else:
+            verb = "gehören" if several else "gehört"
+        place = f" als {role}" if role else ""
+        sentences.append(f"Zu meinen Aufgaben{place} {verb} {listed}.")
+    return " ".join(sentences)
+
+
+def experience_sentence(value: Any) -> str:
+    """«Ich bringe zwölf Jahre Berufserfahrung mit.» - leer ohne Angabe.
+
+    Weniger als zwei Jahre nennt der Brief nicht eigens.
+    """
+    text = " ".join(str(value or "").split())
+    if not text or text in {"0", "1"}:
+        return ""
+    if text.isdigit():
+        text = _NUMBER_WORDS.get(int(text), text)
+    return f"Ich bringe {text} Jahre Berufserfahrung mit."
+
+
 def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     """Platzhalter aus dem Werdegang.
 
@@ -1388,11 +1510,7 @@ def werdegang_values(profile: dict[str, Any]) -> dict[str, str]:
     einmal; er hält nur den Zeitraum fest („seit 07/2026 – davor keine weitere
     Station“).
     """
-    lines = [
-        " ".join(line.split())
-        for line in str(profile.get("werdegang") or "").splitlines()
-        if line.strip()
-    ]
+    lines = career_lines(profile.get("werdegang"))
     if lines[1:]:
         clauses = [
             _station_phrase(line, position)

@@ -176,7 +176,7 @@ def test_first_load_seeds_file(tmp_path) -> None:
     assert path.exists()
     assert loaded
     payload = json.loads(path.read_text(encoding="utf-8"))
-    assert payload["version"] == 14
+    assert payload["version"] == 15
 
 
 def test_broken_file_uses_defaults(tmp_path) -> None:
@@ -194,7 +194,7 @@ def test_defaults_take_the_stations_from_the_profile() -> None:
     assert "Keller & Dürr" not in bodies
     assert "Escatec" not in bodies
     assert "Schenker" not in bodies
-    assert "{erfahrung}" in bodies
+    assert "{berufserfahrung}" in bodies
     assert sum("{stationen}" in item.body for item in templates) >= 25
     # Die aktuelle Stelle steht getrennt vom Rest des Werdegangs.
     assert sum("{letzte_stelle}" in item.body for item in templates) >= 25
@@ -398,7 +398,7 @@ def test_templates_have_no_spedition_years_placeholder() -> None:
     assert all("{erfahrung_spedition}" not in item.body for item in templates)
     template = next(item for item in templates if item.id == "spedition")
     _subject, body = render_mail(template, {"erfahrung_jahre": "zwölf"}, _job())
-    assert "Seit zwölf Jahren" in body
+    assert "Ich bringe zwölf Jahre Berufserfahrung mit." in body
 
 
 def test_stations_come_from_the_werdegang() -> None:
@@ -474,7 +474,7 @@ def test_old_spedition_template_gets_the_new_stations(tmp_path) -> None:
     assert "{stationen}" in loaded.body
     assert "{letzte_stelle}" in loaded.body
     assert "{erfahrung_spedition}" not in loaded.body
-    assert loaded.revision == 15
+    assert loaded.revision == 16
 
 
 def test_templates_never_use_sharp_s() -> None:
@@ -571,7 +571,7 @@ def test_old_ausbildung_template_is_upgraded_to_the_schema(tmp_path) -> None:
     }
     path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     loaded = next(item for item in load_templates(path) if item.id == "ausbildung")
-    assert loaded.revision == 15
+    assert loaded.revision == 16
     assert (
         "Heute arbeite ich als {letzte_stelle}. "
         "Meine bisherigen Stationen: {stationen}."
@@ -722,9 +722,7 @@ def test_anforderungen_placeholder_renders_the_ad_excerpt() -> None:
         "Die Anforderungen Ihrer Ausschreibung kenne ich aus meinen früheren "
         "Stellen, soweit sie zu meinen damaligen Aufgaben gehörten."
         " Für die Stelle wichtig sind Erfahrung in der Logistik und gute "
-        "Deutschkenntnisse. Diese Anforderungen gehörten dort zum Alltag. "
-        "So kann ich die Erwartungen der Stelle von Anfang an erfüllen. "
-        "Ich habe Sendungen"
+        "Deutschkenntnisse. Ich koordiniere gerne"
         in body
     )
     assert body.index("Heute arbeite ich als Techniker") < body.index(

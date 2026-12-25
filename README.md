@@ -1,4 +1,4 @@
-# AutoApplication 1.2.71
+# AutoApplication 1.2.72
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -435,7 +435,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.71-Setup.exe` von der
+`AutoApplication-1.2.72-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
@@ -752,6 +752,11 @@ eine Nachfrage-Vorlage:
 Die Texte nennen keine Firmen und keine Jahre aus dem Lebenslauf mehr: an
 dieser Stelle setzen sie `{stationen}` ein, also die Stationen aus dem Feld
 **Werdegang**. So bleibt jeder Brief richtig, wenn sich der Werdegang ändert.
+Auch Fähigkeiten behaupten die Vorlagen nicht mehr von sich aus: Was jemand
+gemacht hat, steht nur mit `{aufgaben}` im Brief, also aus den **Kernaufgaben**
+des eigenen Werdegangs. Ist die jüngste Station beendet, schreibt der Brief
+«Zuletzt arbeitete ich als …». Die Reihenfolge in der Tabelle spielt keine
+Rolle, solange jede Station einen Zeitraum hat.
 Alle Vorlagen folgen demselben Aufbau: Einleitung mit Plattform des Inserats,
 bisherige Stationen, Fähigkeiten aus früheren Stellen mit dem
 Anforderungs-Auszug der Anzeige, zum Schluss Verfügbarkeit, Team und Einladung
@@ -763,8 +768,8 @@ beschreibt dort nur, dass sie Stellen vermittelt, und das gehört nicht in die
 Bewerbung.
 Wo eine Branche neu ist, sagt die Vorlage offen, was vorhanden ist, und bietet
 an, eine geforderte Ausbildung zu machen. Beim ersten Start nach einem Update
-werden mitgelieferte Vorlagen nachgezogen und neue ergänzt; eigene Vorlagen
-bleiben unverändert.
+werden mitgelieferte Vorlagen nachgezogen und neue ergänzt; eigene und
+selbst bearbeitete Vorlagen bleiben unverändert.
 
 Platzhalter in Betreff und Text:
 
@@ -784,6 +789,8 @@ Platzhalter in Betreff und Text:
 | `{stationen}` | die zwei jüngsten Stationen davor, in einem Satz; mit `{letzte_stelle}` sind es die drei jüngsten |
 | `{werdegang}` | alle Werdegang-Stationen untereinander, eine pro Zeile |
 | `{letzte_stelle}` | aktuelle Stelle aus dem Werdegang (Funktion und Firma, ohne Zeitraum) |
+| `{aufgaben}` | Sätze aus den **Kernaufgaben** von höchstens zwei der drei jüngsten Stationen, passend zur Anzeige; leer ohne Angaben |
+| `{berufserfahrung}` | ganzer Satz mit den Jahren Berufserfahrung; leer unter zwei Jahren |
 | `{verfuegbar}` | Verfügbarkeit aus dem Profil |
 | `{interessen}`, `{faehigkeiten}` | Stichworte aus dem Profil |
 | `{sprachen}` | Sprachen mit Niveau als Liste, aber nur die von der Stelle geforderten |

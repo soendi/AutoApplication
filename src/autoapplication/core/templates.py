@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import re
@@ -15,6 +16,9 @@ from .matching import required_languages
 from .models import Job
 from .text import (
     ausbildung_sentence,
+    career_lines,
+    career_tasks,
+    experience_sentence,
     format_date,
     has_term,
     job_requirements_section,
@@ -24,6 +28,7 @@ from .text import (
     short_job_title,
     source_label,
     split_terms,
+    station_ended,
     werdegang_values,
 )
 
@@ -32,7 +37,9 @@ log = logging.getLogger(__name__)
 FOLLOW_UP_ID = "nachfassen"
 # Fassung der Standardvorlagen. Steht in der Datei eine aeltere Fassung,
 # werden die mitgelieferten Vorlagen nachgezogen (Revision je Vorlage).
-TEMPLATES_VERSION = 14
+TEMPLATES_VERSION = 15
+# Ab dieser Revision laesst sich erkennen, ob ein Text bearbeitet wurde.
+PREVIOUS_REVISION = 14
 
 
 def _ss(value: str) -> str:
@@ -182,20 +189,42 @@ def load_templates(path: Path) -> list[Template]:
     return templates
 
 
+def _fingerprint(body: str) -> str:
+    return hashlib.sha256(body.strip().encode("utf-8")).hexdigest()[:16]
+
+
+def _previous_bodies() -> dict[str, str]:
+    """Pruefsummen der Texte aus der vorigen Fassung, je Vorlage."""
+    try:
+        payload = json.loads(default_templates_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):  # pragma: no cover - Paketfehler
+        return {}
+    return dict(payload.get("previous_bodies") or {})
+
+
 def _refresh_defaults(templates: list[Template]) -> bool:
     """Veraltete Standardvorlagen ersetzen und neue dazunehmen.
 
-    Eigene Vorlagen bleiben unangetastet; bearbeitete Standardvorlagen tragen
-    die Revision mit und werden deshalb nicht ueberschrieben.
+    Eigene Vorlagen bleiben unangetastet. Eine Standardvorlage der vorigen
+    Fassung wird nur ersetzt, wenn ihr Text unveraendert ist; Stichworte, Name
+    und Betreff bleiben dabei, wie sie eingestellt sind.
     """
     defaults = load_defaults()
+    previous = _previous_bodies()
     by_id = {template.id: template for template in defaults}
     changed = False
     for index, template in enumerate(templates):
         shipped = by_id.get(template.id)
         if shipped is not None and template.revision < shipped.revision:
-            templates[index] = shipped
             changed = True
+            if template.revision < PREVIOUS_REVISION:
+                templates[index] = shipped
+                continue
+            if previous.get(template.id) == _fingerprint(template.body):
+                template.body = shipped.body
+            else:
+                log.info("Vorlage %s ist bearbeitet und bleibt.", template.id)
+            template.revision = shipped.revision
     known = {template.id for template in templates}
     for shipped in defaults:
         if shipped.id not in known:
@@ -497,6 +526,11 @@ def language_sentence(entries: list[dict[str, str]]) -> str:
     return "Ich spreche " + _join_language_names(phrases) + "."
 
 
+def _spaced(sentence: str) -> str:
+    """Satz zum Anhaengen an den vorigen; leer bleibt leer."""
+    return f" {sentence}" if sentence else ""
+
+
 def context_for(
     profile: dict[str, Any],
     job: Job | None = None,
@@ -529,6 +563,19 @@ def context_for(
         "erfahrung": profile.get("erfahrung_jahre", ""),
         # Stationen aus dem Werdegang: {stationen}, {werdegang}, {letzte_stelle}.
         **werdegang_values(profile),
+        # Ganzer Satz mit fuehrendem Leerzeichen, leer ohne Angabe.
+        "berufserfahrung": _spaced(
+            experience_sentence(profile.get("erfahrung_jahre", ""))
+        ),
+        # Kernaufgaben der juengsten Stationen, passend zur Anzeige.
+        "aufgaben": _spaced(
+            career_tasks(
+                profile.get("werdegang"),
+                f"{job.title} {job.description} {job.keyword_text()}"
+                if job is not None
+                else "",
+            )
+        ),
         # Ausbildung aus den Haekchen im Werdegang: {ausbildung}.
         "ausbildung": ausbildung_sentence(profile, job),
         "verfuegbar": profile.get("verfuegbar", ""),
@@ -584,11 +631,21 @@ def context_for(
     return values
 
 
-def without_empty_career(text: str, values: dict[str, Any]) -> str:
-    """Saetze ueber Stationen und Erfahrung weglassen, wenn die Angabe fehlt.
+# Der Satz setzt fruehere Stellen voraus; ohne Werdegang faellt er weg.
+_KNOWN_FROM_JOBS = (
+    "Die Anforderungen Ihrer Ausschreibung kenne ich aus meinen früheren "
+    "Stellen, soweit sie zu meinen damaligen Aufgaben gehörten."
+)
 
-    Ohne Werdegang im Profil stuende sonst «Heute arbeite ich als . Meine
-    bisherigen Stationen: .» im Anschreiben.
+
+def fit_to_career(
+    text: str, values: dict[str, Any], profile: dict[str, Any]
+) -> str:
+    """Vorlage an den Werdegang des Benutzers anpassen.
+
+    Ohne Werdegang fallen die Saetze ueber Stationen weg; sonst stuende
+    «Heute arbeite ich als . Meine bisherigen Stationen: .» im Anschreiben.
+    Ist die juengste Station beendet, heisst es «Zuletzt arbeitete ich».
     """
     for key in ("letzte_stelle", "stationen", "werdegang"):
         if not str(values.get(key) or "").strip():
@@ -598,9 +655,19 @@ def without_empty_career(text: str, values: dict[str, Any]) -> str:
                 text,
                 flags=re.MULTILINE,
             )
+    lines = career_lines(profile.get("werdegang"))
+    if not lines:
+        text = text.replace(_KNOWN_FROM_JOBS, "")
+        text = text.replace("Diese Erfahrung möchte ich", "Ich möchte mich")
+        text = text.replace("um meine Erfahrung in", "um mich in")
+    elif station_ended(lines[0]):
+        text = text.replace(
+            "Heute arbeite ich als {letzte_stelle}",
+            "Zuletzt arbeitete ich als {letzte_stelle}",
+        )
     if not str(values.get("erfahrung") or "").strip():
         text = text.replace("{erfahrung} Jahre Erfahrung", "Erfahrung")
-    return re.sub(r"\n[ \t]*\n(?:[ \t]*\n)+", "\n\n", text)
+    return text
 
 
 def render_mail(
@@ -615,7 +682,7 @@ def render_mail(
     subject = re.sub(r"\s+", " ", render(template.subject, values)).strip()
     # Ohne Namen im Profil bleibt sonst ein Strich am Ende des Betreffs stehen.
     subject = re.sub(r"[\s\u2013-]+$", "", subject).strip()
-    body = render(without_empty_career(template.body, values), values).strip()
+    body = render(fit_to_career(template.body, values, profile), values).strip()
     # Leere Platzhalter duerfen keinen Einzug am Absatzanfang hinterlassen;
     # am Absatzende bleibt sonst ein Leerzeichen vor der Leerzeile stehen.
     body = re.sub(r"(?m)^[ \t]+", "", body)
@@ -624,6 +691,9 @@ def render_mail(
     # stehen - etwa «Ich bin  verfügbar», wenn keine Verfuegbarkeit im Profil
     # steht. Die Woerter selbst bleiben unveraendert.
     body = re.sub(r"[ \t]{2,}", " ", body)
+    if not str(values.get("werdegang") or "").strip():
+        # Weggefallene Absaetze hinterlassen keine Luecke.
+        body = re.sub(r"\n{3,}", "\n\n", body)
     return subject, body
 
 
