@@ -24,7 +24,7 @@ import re
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from . import geocode, osm, phonebook
+from . import address_text, geocode, osm, phonebook
 from .ostjob import (
     bracket_canton,
     bracket_street,
@@ -95,9 +95,7 @@ def same_address(
     one: tuple[str, str, str], two: tuple[str, str, str]
 ) -> bool:
     """Sind Strasse, PLZ und Ort dieselbe Adresse?"""
-    street_a = " ".join(str(one[0] or "").split()).casefold()
-    street_b = " ".join(str(two[0] or "").split()).casefold()
-    if street_a != street_b:
+    if not address_text.same_street(one[0], two[0]):
         return False
     if clean_zip(one[1]) != clean_zip(two[1]):
         return False
@@ -246,11 +244,13 @@ def _label_confirms(
     label: str, street: str, zip_code: str, city: str
 ) -> bool:
     """Nennt das Geoportal genau diese Hausadresse?"""
-    folded = geocode._fold_text(label)
-    if geocode._fold_text(street) not in folded:
-        return False
     match = re.search(r"(?<!\d)(\d{4})\s+(.+)$", label)
     if match is None or match.group(1) != zip_code:
+        return False
+    # Ganze Hausnummer vergleichen: «Weg 1» ist nicht «Weg 11».
+    if not address_text.same_street(
+        label[: match.start()], address_text.official_street(street)
+    ):
         return False
     found_place = match.group(2).strip()
     return bool(
@@ -360,7 +360,9 @@ class AddressLookup:
         if key not in self._street_codes:
             try:
                 found = geocode.postal_codes_for_street(
-                    key[0], key[1], fetch=self.fetch, timeout=self.timeout
+                    address_text.official_street(key[0]),
+                    key[1],
+                    fetch=self.fetch, timeout=self.timeout
                 )
             except (geocode.GeocodeError, OSError):
                 found = []
@@ -387,7 +389,10 @@ class AddressLookup:
             return cached
         try:
             found = geocode.geocode_address(
-                key[0], key[1], key[2], fetch=self.fetch, timeout=self.timeout
+                address_text.official_street(key[0]),
+                key[1],
+                key[2],
+                fetch=self.fetch, timeout=self.timeout
             )
         except (geocode.GeocodeError, OSError) as exc:
             result: dict[str, Any] = {

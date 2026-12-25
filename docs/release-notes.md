@@ -1,3 +1,29 @@
+## AutoApplication 1.2.74
+
+### Geändert
+
+- **Adressen werden besser erkannt.** Inserat, Kontaktblock und Firmenwebsite
+  nutzen jetzt denselben Leser. Neu erkannt werden zum Beispiel «Zürcher
+  Strasse 204b», «Heinrich-Wild-Strasse 201», «Unterdorf 7» und «Rue de
+  Lausanne 12» auf Websites, Hausnummern wie «12-14» und «1a/b», Zeilen mit
+  «|» oder «·» sowie die PLZ vor der Strasse.
+- **Maschinenlesbare Adressen.** Nennt die Firmenwebsite ihre Adresse im
+  Seitencode (schema.org), gilt diese zuerst.
+
+### Behoben
+
+- **Keine Zahlen mehr als PLZ.** «Seit 1985 Ihr Partner» oder «CHF 5000 Lohn»
+  gelten nicht mehr als PLZ mit Ort.
+- **Postfach ist keine Strasse,** und Telefon oder E-Mail landen nicht mehr im
+  Ort.
+- **Gleiche Strasse, andere Schreibweise.** «Bahnhofstr. 12» und
+  «Bahnhofstrasse 12» gelten als dieselbe Adresse, auch bei der Adressampel.
+- **Keine gemischten Adressen.** Widersprechen sich Portal und Website bei PLZ
+  oder Strasse, bleibt nur die Angabe des Portals stehen.
+
+Für gespeicherte Stellen: Rechtsklick auf den Suchknopf, dann **Alle Adressen
+prüfen**. Von Hand gepflegte Adressen bleiben unverändert.
+
 ## AutoApplication 1.2.73
 
 ### Behoben

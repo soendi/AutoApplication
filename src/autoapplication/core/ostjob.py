@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, timezone
 from typing import Any, Callable
 
-from . import geocode
+from . import address_text, geocode
 from .config import Settings
 from .models import Job
 from .names import gender_of, is_first_name, is_last_name, last_name
@@ -206,103 +206,25 @@ def _street_with_number(street: Any, number: Any) -> str:
     return name
 
 
-def _contact_street_line(value: str) -> str:
-    """Strasse mit Hausnummer aus einer Zeile des Kontaktblocks.
-
-    Telefon-, Fax- und E-Mail-Zeilen sind keine Strasse.
-    """
-    text = _clean_street(value)
-    if not looks_like_street(text) or _HOUSE_NUMBER.match(text) is None:
-        return ""
-    if re.search(r"@|https?://|www\.", text, re.IGNORECASE):
-        return ""
-    if re.match(
-        r"^(?:tel|telefon|telephone|phone|fax|mobil|mobile|e-?mail)\b",
-        text,
-        re.IGNORECASE,
-    ):
-        return ""
-    return text
-
-
-_CONTACT_ZIP_LINE = re.compile(
-    r"(?<![\d])(?:CH-)?([1-9]\d{3})\s+([A-Za-zÄÖÜäöüß].*)$"
-)
-_CONTACT_PLACE_ABBREVIATION = re.compile(
-    r"\b(St|str|Str|Nr|b|c|v|z|Dr|Prof|Dipl|Ing|AG|SA|GmbH|Co)\.(?=\s|$)"
-)
-_CONTACT_AFTER_PLACE = re.compile(
-    r"\s+(?:Tel|Telefon|Phone|Fax|Mobil|E-?Mail|Web|Internet|www)\b\.?\s*:?",
-    re.IGNORECASE,
-)
-
-
-def _last_contact_street(value: str) -> str:
-    """Strasse mit Hausnummer aus dem Text vor der PLZ holen.
-
-    Im Fliesstext steht vor der Strasse oft «Frau Meier, Firma AG,».
-    Dann gilt das letzte Stueck, das wie eine Strasse aussieht.
-    """
-    text = _clean_street(value).strip(" ,;:-–—")
-    for part in reversed(re.split(r"[,;]", text)):
-        candidate = _contact_street_line(part.strip(" ,;:-–—"))
-        if candidate:
-            return candidate
-    return ""
-
-
-def _contact_place(value: str) -> str:
-    """Ort aus dem Rest der Zeile lesen, ohne Satz oder Telefon danach."""
-    text = " ".join(str(value or "").replace("\u00a0", " ").split())
-    if not text:
-        return ""
-    protected = _CONTACT_PLACE_ABBREVIATION.sub(
-        lambda match: match.group(0)[:-1] + "\u0000", text
-    )
-    protected = re.split(r"[,;]", protected, maxsplit=1)[0]
-    protected = _CONTACT_AFTER_PLACE.split(protected, maxsplit=1)[0]
-    protected = re.split(r"(?<=[.!?])\s+", protected, maxsplit=1)[0]
-    return clean_place(
-        protected.replace("\u0000", ".").strip(" .,;:-–—!?")
-    )
-
-
 def contact_address_from_text(value: str | None) -> tuple[str, str, str]:
     """Anschrift fuer die Bewerbung aus einem Text lesen.
 
-    Gesucht wird eine PLZ mit Ort und - direkt davor - eine Strasse mit
-    Hausnummer. Das funktioniert in einem Kontaktblock und in einem Satz wie
-    «Bitte senden Sie Ihre Bewerbung an Frau Meier, Firma AG, Weg 1, 9000
-    St. Gallen.» Fehlt die Strasse, bleibt sie leer; geraten wird nichts.
+    Gesucht wird eine PLZ mit Ort und daneben eine Strasse mit Hausnummer. Das
+    funktioniert in einem Kontaktblock und in einem Satz wie «Bitte senden Sie
+    Ihre Bewerbung an Frau Meier, Firma AG, Weg 1, 9000 St. Gallen.» Eine
+    vollstaendige Anschrift geht vor. Fehlt die Strasse, bleibt sie leer;
+    geraten wird nichts.
     """
-    plain = strip_html(value)
-    if not plain:
-        return "", "", ""
-    lines = [
-        " ".join(line.replace("\u00a0", " ").split()).strip(" ,;-")
-        for line in plain.splitlines()
-    ]
-    lines = [line for line in lines if line]
-    for index, line in enumerate(lines):
-        match = _CONTACT_ZIP_LINE.search(line)
-        if match is None:
-            continue
-        zip_code = match.group(1)
-        place = _contact_place(match.group(2))
+    partial = ("", "", "")
+    for street, zip_code, city in address_text.find_addresses(value):
+        place = clean_place(city)
         if not place:
             continue
-        prefix = line[: match.start()].strip()
-        street = _last_contact_street(prefix)
-        if not street:
-            for back in range(index - 1, max(-1, index - 4), -1):
-                street = _last_contact_street(lines[back])
-                if street:
-                    break
         if street:
             return street, zip_code, place
-        if re.match(r"^\s*(?:CH-)?\d{4}\b", line):
-            return "", zip_code, place
-    return "", "", ""
+        if not partial[1]:
+            partial = ("", zip_code, place)
+    return partial
 
 
 def _company_address(company: dict[str, Any]) -> tuple[str, str, str]:
@@ -320,7 +242,7 @@ def _company_address(company: dict[str, Any]) -> tuple[str, str, str]:
 
 
 def _same_street(left: str, right: str) -> bool:
-    return normalize(left) == normalize(right)
+    return address_text.same_street(left, right)
 
 
 def addresses_compatible(

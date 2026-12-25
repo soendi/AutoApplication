@@ -22,7 +22,18 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any, Callable
 
-from . import addresses, embed, geocode, jobscout24, ocr, osm, pdf, phonebook, register
+from . import (
+    address_text,
+    addresses,
+    embed,
+    geocode,
+    jobscout24,
+    ocr,
+    osm,
+    pdf,
+    phonebook,
+    register,
+)
 from .brokers import looks_like_broker
 from .appointments import extract_next_steps
 from .ai import (
@@ -205,12 +216,6 @@ def is_expired_page(page: str) -> bool:
 
 
 # Technische Kennungen wie Sentry-IDs sehen wie Adressen aus.
-# Firmenadresse: Schweizer Postleitzahl mit Ort und Strasse mit Hausnummer.
-_ZIP_CITY_RE = re.compile(r"\b([1-9]\d{3})\s+([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40})")
-_STREET_RE = re.compile(
-    r"\b([A-ZÄÖÜ][A-Za-zÄÖÜäöüß.\- ]{1,40}?"
-    r"(?:strasse|str\.|weg|platz|gasse|allee|ring|hof|rain)\s*\d+\s*[a-zA-Z]?)\b"
-)
 # Weibliche Form zuerst: «Verkäuferin/Verkäufer», auch «Köchin / Koch».
 _TITLE_FEMALE_PAIR = re.compile(
     r"\b([A-ZÄÖÜ][\wäöüß-]*?in)\s*/\s*([A-ZÄÖÜ][\wäöüß-]+)\b"
@@ -2030,33 +2035,26 @@ class Pipeline:
 
     @staticmethod
     def _address_from_text(text: str, city: str = "") -> tuple[str, str, str]:
-        """Strasse, Postleitzahl und Ort aus einem Seitentext lesen.
+        """Strasse, Postleitzahl und Ort aus einer Seite lesen.
 
-        Strasse und PLZ müssen im selben Block stehen: sonst mischt der Text
-        die Strasse der einen Firma mit der PLZ einer anderen. Ein Ort, der
-        kein Ortsname ist («PD Dr.»), zählt nicht.
+        Strasse und PLZ muessen zur selben Anschrift gehoeren: sonst mischt
+        der Text die Strasse der einen Firma mit der PLZ einer anderen. Mit
+        ``city`` zaehlt nur eine Anschrift in dieser Ortschaft. Eine
+        vollstaendige Anschrift geht vor. Ein Ort, der kein Ortsname ist
+        («PD Dr.»), zaehlt nicht.
         """
-        plain = re.sub(r"[ \t]+", " ", strip_html(text or ""))
-        if not plain.strip():
-            return "", "", ""
-        for match in _ZIP_CITY_RE.finditer(plain):
-            zip_code = match.group(1)
-            place = clean_place(" ".join(match.group(2).split()[:2]))
+        partial = ("", "", "")
+        for street, zip_code, found in address_text.page_addresses(text):
+            place = clean_place(found)
             if not place:
                 continue
-            if city and not normalize(place).startswith(normalize(city)):
+            if city and not address_text.place_fits(city, place):
                 continue
-            # Nur eine Strasse aus demselben Block, höchstens 120 Zeichen
-            # vor der PLZ.
-            window = plain[max(0, match.start() - 120) : match.start()]
-            streets = list(_STREET_RE.finditer(window))
-            street = (
-                re.sub(r"\s+", " ", streets[-1].group(1)).strip()
-                if streets
-                else ""
-            )
-            return street, zip_code, place
-        return "", "", ""
+            if street:
+                return street, zip_code, place
+            if not partial[1]:
+                partial = ("", zip_code, place)
+        return partial
 
     def _page_text_for(self, url: str) -> str:
         """Seite einmal holen - gleicher Zwischenspeicher wie die Kontaktsuche."""
@@ -2099,13 +2097,8 @@ class Pipeline:
         cache_key = f"{domain}|{normalize(job.city)}"
         cached = self._address_cache.get(cache_key)
         if cached:
-            found_street, found_zip, found_city = cached
-            return (
-                street or found_street,
-                zip_code or found_zip,
-                found_city,
-            )
-        place = ""
+            return self._with_found_address(street, zip_code, cached)
+        best = ("", "", "")
         base = homepage.rstrip("/")
         for url in (homepage, f"{base}/impressum", f"{base}/kontakt"):
             page = self._page_text_for(url)
@@ -2114,14 +2107,31 @@ class Pipeline:
             found_street, found_zip, found_city = self._address_from_text(
                 page, job.city
             )
-            street = street or found_street
-            zip_code = zip_code or found_zip
-            place = place or found_city
-            if street and zip_code and place:
+            if found_street:
+                # Strasse, PLZ und Ort stammen immer von derselben Seite.
+                best = (found_street, found_zip, found_city)
                 break
-        if street or zip_code or place:
-            self._address_cache[cache_key] = (street, zip_code, place)
-        return street, zip_code, place
+            if found_zip and not best[1]:
+                best = (found_street, found_zip, found_city)
+        if any(best):
+            self._address_cache[cache_key] = best
+        return self._with_found_address(street, zip_code, best)
+
+    @staticmethod
+    def _with_found_address(
+        street: str, zip_code: str, found: tuple[str, str, str]
+    ) -> tuple[str, str, str]:
+        """Portalangaben mit der gefundenen Anschrift ergaenzen, nie mischen."""
+        found_street, found_zip, found_city = found
+        if zip_code and found_zip and clean_zip(zip_code) != found_zip:
+            return street, zip_code, ""
+        if (
+            street
+            and found_street
+            and not address_text.same_street(street, found_street)
+        ):
+            return street, zip_code, ""
+        return street or found_street, zip_code or found_zip, found_city
 
     @staticmethod
     def _fitting_address(
@@ -2159,7 +2169,7 @@ class Pipeline:
         c_city = clean_place(contact[2])
         w_city = clean_place(work[2])
         if c_street and w_street:
-            return c_street == w_street
+            return address_text.same_street(c_street, w_street)
         if c_zip and w_zip and c_zip != w_zip:
             return False
         if c_city and w_city and not addresses.same_place(c_city, w_city):
@@ -2731,7 +2741,7 @@ class Pipeline:
             one_street
             and one_zip
             and one_city
-            and normalize(str(one_street)) == normalize(street)
+            and address_text.same_street(str(one_street), street)
             and clean_zip(str(one_zip)) == clean_zip(zip_code)
             and addresses.same_place(str(one_city), city)
         )
@@ -2763,15 +2773,18 @@ class Pipeline:
                 page = ""
             if not page:
                 continue
-            found_street, found_zip, found_city = self._address_from_text(page, city)
-            if not (found_street and found_zip and found_city):
-                continue
-            if self._same_address_parts(
-                found_street, found_zip, found_city, street, zip_code, city
+            # Eine Seite nennt oft mehrere Standorte; einer davon genuegt.
+            for found_street, found_zip, found_city in address_text.page_addresses(
+                page
             ):
-                return True, ""
-            if not other:
-                other = f"{found_street}, {found_zip} {found_city}"
+                if not found_street or not address_text.place_fits(city, found_city):
+                    continue
+                if self._same_address_parts(
+                    found_street, found_zip, found_city, street, zip_code, city
+                ):
+                    return True, ""
+                if not other:
+                    other = f"{found_street}, {found_zip} {found_city}"
         return False, other
 
     def _verify_address(

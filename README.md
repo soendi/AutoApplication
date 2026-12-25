@@ -1,4 +1,4 @@
-# AutoApplication 1.2.73
+# AutoApplication 1.2.74
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -411,7 +411,11 @@ Name stehen, wie er ist.
 Hausnummer, Postleitzahl der Firma). Fehlen sie dort, liest AutoApplication
 Homepage, Impressum und Kontaktseite der Firma und sucht Strasse, PLZ und Ort
 im geholten Text; ist keine Website angegeben, gilt die Domain der
-Bewerbungsadresse (ausser bei Portalen und privaten Mailanbietern). Danach
+Bewerbungsadresse (ausser bei Portalen und privaten Mailanbietern).
+Maschinenlesbare Adressangaben der Website (schema.org) gehen vor. Strasse,
+PLZ und Ort stammen immer aus derselben Anschrift; widerspricht sie dem
+Portal, gilt nur die Angabe des Portals. «Bahnhofstr. 12» und
+«Bahnhofstrasse 12» gelten als dieselbe Adresse. Danach
 prüft der Suchlauf die Angaben gegeneinander: Ein Schreibfehler im Ort wird
 nach der amtlichen Schreibweise korrigiert («8645 Rapperswi-Jona» wird zu
 «8645 Rapperswil-Jona»), eine fehlende PLZ wird zum Ort ergänzt (bei mehreren
@@ -435,7 +439,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.73-Setup.exe` von der
+`AutoApplication-1.2.74-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.
