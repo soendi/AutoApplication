@@ -36,6 +36,12 @@ datas = [
     ),
 ]
 
+# Haken und Pfeile des dunklen Farbschemas.
+datas += [
+    (str(icon), "autoapplication/data")
+    for icon in sorted((SRC / "autoapplication" / "data").glob("ui-*.png"))
+]
+
 OCR_MODULES = (
     "{}.windows.media.ocr",
     "{}.windows.graphics.imaging",

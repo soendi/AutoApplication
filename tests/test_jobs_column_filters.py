@@ -15,6 +15,7 @@ try:  # Qt braucht je nach Rechner zusätzliche Systembibliotheken
         FILTER_COLUMNS,
         JobsPage,
     )
+    from autoapplication.ui.theme import tone
 except ImportError as exc:  # pragma: no cover - nur ohne Qt-Laufzeit
     pytest.skip(f"Qt nicht lauffähig: {exc}", allow_module_level=True)
 
@@ -652,9 +653,9 @@ def test_address_column_uses_green_red_orange_verdict(app, tmp_path) -> None:
     page = _page(tmp_path, jobs)
 
     expected = {
-        "gruen": "#1e8449",
-        "rot": "#c0392b",
-        "orange": "#b9770e",
+        "gruen": tone("good"),
+        "rot": tone("bad"),
+        "orange": tone("warn"),
     }
     for name, colour in expected.items():
         row = next(i for i, item in enumerate(page._rows) if item["id"] == name)
@@ -776,22 +777,19 @@ def test_contact_address_columns_use_own_verdict_color(app, tmp_path) -> None:
         ),
     )
     page = _page(tmp_path, [job])
-    assert page.table.item(0, COLUMNS.index("Adresse")).foreground().color().name() == "#1e8449"
+    assert page.table.item(0, COLUMNS.index("Adresse")).foreground().color().name() == tone("good")
     cell = page.table.item(0, COLUMNS.index("Adresse Kontakt"))
     assert cell is not None
-    assert cell.foreground().color().name() == "#c0392b"
+    assert cell.foreground().color().name() == tone("bad")
     assert "Kontakt rot" in cell.toolTip()
     assert (
         page.table.item(0, COLUMNS.index("Ort Kontakt")).foreground().color().name()
-        == "#c0392b"
+        == tone("bad")
     )
 
 
 def test_address_columns_have_soft_backgrounds(app, tmp_path) -> None:
-    from autoapplication.ui.jobs import (
-        CONTACT_ADDRESS_BACKGROUND,
-        WORK_ADDRESS_BACKGROUND,
-    )
+    from autoapplication.ui.theme import address_backgrounds
 
     page = _page(
         tmp_path,
@@ -810,11 +808,11 @@ def test_address_columns_have_soft_backgrounds(app, tmp_path) -> None:
     for header in ("Adresse", "PLZ", "Ort"):
         cell = page.table.item(0, COLUMNS.index(header))
         assert cell is not None
-        assert cell.background().color().name() == WORK_ADDRESS_BACKGROUND
+        assert cell.background().color().name() == address_backgrounds()["work"]
     for header in ("Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"):
         cell = page.table.item(0, COLUMNS.index(header))
         assert cell is not None
-        assert cell.background().color().name() == CONTACT_ADDRESS_BACKGROUND
+        assert cell.background().color().name() == address_backgrounds()["contact"]
     # Andere Spalten behalten den normalen Hintergrund.
     cell = page.table.item(0, COLUMNS.index("Titel"))
     assert cell is not None

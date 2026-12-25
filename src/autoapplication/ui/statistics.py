@@ -14,6 +14,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QBrush, QColor
 from PySide6.QtWidgets import (
     QAbstractItemView,
+    QFrame,
     QGridLayout,
     QHBoxLayout,
     QHeaderView,
@@ -77,7 +78,8 @@ class StatisticsPage(QWidget):
                 ("unanswered", "Ohne Rückmeldung"),
             )
         ):
-            box = QWidget()
+            # Der Rahmen «Card» gilt im Stylesheet nur fuer QFrame.
+            box = QFrame()
             box.setObjectName("Card")
             inner = QVBoxLayout(box)
             inner.setContentsMargins(14, 10, 14, 10)

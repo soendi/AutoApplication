@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtGui import QColor, QFont, QPalette
 from PySide6.QtWidgets import QApplication
 
@@ -68,6 +70,8 @@ APPLICATION_COLOR_NAMES = {
     "absage": "Absage (rot)",
     "archiviert": "Archiviert (grau)",
 }
+# Im dunklen Schema ist die Flaeche eines Entwurfs nicht weiss.
+_DRAFT_NAME_DARK = "Entwurf (dunkelgrau)"
 
 
 def active_theme() -> str:
@@ -83,6 +87,77 @@ def fit_colors() -> dict[str, str]:
 def application_colors() -> dict[str, str]:
     """Statusfarben der Bewerbungen im gewaehlten Farbschema."""
     return APPLICATION_COLORS if _ACTIVE == "dark" else APPLICATION_COLORS_LIGHT
+
+
+def application_color_names() -> dict[str, str]:
+    """Status mit dem Namen der Farbe, die im aktiven Schema zu sehen ist."""
+    if _ACTIVE == "dark":
+        return {**APPLICATION_COLOR_NAMES, "entwurf": _DRAFT_NAME_DARK}
+    return APPLICATION_COLOR_NAMES
+
+
+def application_legend() -> str:
+    """Farblegende der Bewerbungen im aktiven Schema."""
+    draft = "Dunkelgrau" if _ACTIVE == "dark" else "Weiss"
+    return (
+        "Farbe der Zeile nach Status:\n"
+        f"{draft}: Entwurf\n"
+        "Grün: Gesendet, Einladung, Zusage\n"
+        "Orange: Nachgefragt, Antwort\n"
+        "Rot: Absage\n"
+        "Grau: Archiviert"
+    )
+
+
+# Kacheln der Uebersicht, sobald etwas zu tun ist: Flaeche, Rand, Zahl und
+# Beschriftung. Hell: Pastell mit dunkler Schrift. Dunkel: Flaeche nur leicht
+# getoent, Rand und Zahl tragen die Farbe.
+CARD_FILLS = {
+    "neu": ("#c8e9d2", "#8dcfa4", "#10261a", "#10261a"),
+    "passend": ("#cfdffb", "#93b9ec", "#0e2140", "#0e2140"),
+    "nachfrage": ("#f7dfec", "#d9a6c8", "#3d122c", "#3d122c"),
+    "entwurf": ("#e6e6e6", "#bfbfbf", "#1f1f1f", "#1f1f1f"),
+    "wartet": ("#fbeec2", "#e8cf7d", "#3d3200", "#3d3200"),
+    "einladung": ("#c6ecec", "#83d3d3", "#0d3030", "#0d3030"),
+    "zusage": ("#e2dcf8", "#b2a3e8", "#231a45", "#231a45"),
+    "antwort": ("#fadcdc", "#e9a8a8", "#4a1616", "#4a1616"),
+}
+CARD_FILLS_DARK = {
+    "neu": ("#17241f", "#2f6b4b", "#7ddba3", "#c3cad6"),
+    "passend": ("#172133", "#33588f", "#8ab4ff", "#c3cad6"),
+    "nachfrage": ("#261a25", "#7a4369", "#eea3d2", "#c3cad6"),
+    "entwurf": ("#1f2229", "#4b5361", "#d5dae2", "#c3cad6"),
+    "wartet": ("#242117", "#6e5c26", "#ecca67", "#c3cad6"),
+    "einladung": ("#152527", "#2d686b", "#72d4d6", "#c3cad6"),
+    "zusage": ("#1f1c30", "#594b96", "#b9a8f5", "#c3cad6"),
+    "antwort": ("#3a1b1f", "#b84d54", "#ff9fa4", "#f0d5d7"),
+}
+# Ungelesene Antworten atmen zwischen dem ruhigen und einem kraeftigeren Ton.
+PULSE_FILLS = {"antwort": ("#f3bcbc", "#dd8a8a")}
+PULSE_FILLS_DARK = {"antwort": ("#542329", "#e8686f")}
+
+
+def card_fills() -> dict[str, tuple[str, str, str, str]]:
+    """Kachelfarben des gewaehlten Farbschemas."""
+    return CARD_FILLS_DARK if _ACTIVE == "dark" else CARD_FILLS
+
+
+def pulse_fills() -> dict[str, tuple[str, str]]:
+    """Pulsfarben (Flaeche, Rand) des gewaehlten Farbschemas."""
+    return PULSE_FILLS_DARK if _ACTIVE == "dark" else PULSE_FILLS
+
+
+# Feine Hintergruende der Adressspalten: Arbeitsstelle gelblich, Kontakt
+# blaeulich. Dunkel nur ein Hauch ueber der Tabellenflaeche.
+_ADDRESS_BACKGROUNDS = {
+    "dark": {"work": "#1f1e18", "contact": "#151f2c"},
+    "light": {"work": "#fffbea", "contact": "#eef7ff"},
+}
+
+
+def address_backgrounds() -> dict[str, str]:
+    """Hintergrund der Adressspalten («work», «contact») im aktiven Schema."""
+    return _ADDRESS_BACKGROUNDS[_ACTIVE]
 
 
 def fit_level(score: int, min_score: int) -> str:
@@ -148,6 +223,11 @@ QPushButton#Mini {
     border-radius: 6px; padding: 1px 9px; font-size: 11px;
 }
 QPushButton#Mini:hover { background: #1d2027; color: #e6e8ec; border-color: #3a4150; }
+QPushButton#FilterChip {
+    border: 1px solid #3d5c8f; border-radius: 10px; padding: 3px 10px;
+    background: #1b2a42; color: #b9d0fb;
+}
+QPushButton#FilterChip:hover { background: #243757; color: #e6eefc; }
 /* Eingabefelder liegen heller als Fenster (#14161b) und Karten (#191c23)
    und haben einen eigenen Rahmen, damit sie ohne Fokus sichtbar sind. */
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit,
@@ -174,6 +254,63 @@ QComboBox QAbstractItemView {
     background: #1b1e25; border: 1px solid #2b313c; selection-background-color: #4d8dff;
 }
 QCheckBox { spacing: 8px; }
+/* Haken und Pfeile mit eigenem Rahmen: Die Standardzeichnung verschwindet auf
+   den dunklen Flaechen. */
+QCheckBox::indicator, QTableWidget::indicator, QListWidget::indicator {
+    width: 14px; height: 14px; background: #1d222b;
+    border: 1px solid #7a879c; border-radius: 4px;
+}
+QCheckBox::indicator:hover { border-color: #a7b3c6; }
+QCheckBox:focus::indicator { border-color: #6aa1ff; }
+QCheckBox::indicator:checked, QTableWidget::indicator:checked,
+QListWidget::indicator:checked {
+    background: #3f78e0; border-color: #6aa1ff;
+    image: url("@ICONS@/ui-check.png");
+}
+QCheckBox::indicator:disabled { background: #1a1d24; border-color: #3f4856; }
+QCheckBox::indicator:checked:disabled { background: #2c3f63; border-color: #3f5580; }
+QRadioButton::indicator {
+    width: 12px; height: 12px; background: #1d222b;
+    border: 1px solid #7a879c; border-radius: 7px;
+}
+QRadioButton::indicator:hover { border-color: #a7b3c6; }
+QRadioButton::indicator:checked {
+    width: 6px; height: 6px; background: #ffffff;
+    border: 4px solid #3f78e0;
+}
+QSpinBox, QDoubleSpinBox { padding-right: 24px; }
+QSpinBox::up-button, QDoubleSpinBox::up-button {
+    subcontrol-origin: border; subcontrol-position: top right;
+    width: 22px; border: none; border-left: 1px solid #4f5a6b;
+    border-top-right-radius: 6px; background: transparent; margin: 1px 1px 0 0;
+}
+QSpinBox::down-button, QDoubleSpinBox::down-button {
+    subcontrol-origin: border; subcontrol-position: bottom right;
+    width: 22px; border: none; border-left: 1px solid #4f5a6b;
+    border-bottom-right-radius: 6px; background: transparent; margin: 0 1px 1px 0;
+}
+QSpinBox::up-button:hover, QDoubleSpinBox::up-button:hover,
+QSpinBox::down-button:hover, QDoubleSpinBox::down-button:hover { background: #3a4456; }
+QSpinBox::up-arrow, QDoubleSpinBox::up-arrow {
+    image: url("@ICONS@/ui-arrow-up.png"); width: 10px; height: 8px;
+}
+QSpinBox::down-arrow, QDoubleSpinBox::down-arrow, QComboBox::down-arrow,
+QDateTimeEdit::down-arrow {
+    image: url("@ICONS@/ui-arrow-down.png"); width: 10px; height: 8px;
+}
+QSpinBox::up-arrow:disabled, QSpinBox::up-arrow:off,
+QDoubleSpinBox::up-arrow:disabled, QDoubleSpinBox::up-arrow:off {
+    image: url("@ICONS@/ui-arrow-up-off.png");
+}
+QSpinBox::down-arrow:disabled, QSpinBox::down-arrow:off,
+QDoubleSpinBox::down-arrow:disabled, QDoubleSpinBox::down-arrow:off,
+QComboBox::down-arrow:disabled {
+    image: url("@ICONS@/ui-arrow-down-off.png");
+}
+QComboBox::drop-down, QDateTimeEdit::drop-down {
+    subcontrol-origin: border; subcontrol-position: center right;
+    width: 24px; border: none; background: transparent;
+}
 QGroupBox {
     border: 1px solid #262b34; border-radius: 9px; margin-top: 14px;
     padding: 12px 10px 10px 10px; font-weight: 600;
@@ -288,6 +425,11 @@ QPushButton#Mini {
     border-radius: 6px; padding: 1px 9px; font-size: 11px;
 }
 QPushButton#Mini:hover { background: #eef0f4; color: #1c2128; border-color: #bfc8d4; }
+QPushButton#FilterChip {
+    border: 1px solid #b9c2cf; border-radius: 10px; padding: 3px 10px;
+    background: #eef2f8; color: #1f2937;
+}
+QPushButton#FilterChip:hover { background: #e2e9f4; color: #111827; }
 /* Eingabefelder sind weiss, damit sie sich von den grauen Flaechen abheben. */
 QLineEdit, QPlainTextEdit, QComboBox, QSpinBox, QDoubleSpinBox, QDateEdit,
 QTimeEdit {
@@ -419,17 +561,32 @@ _PALETTES = {
 
 
 # Farbtoene fuer Hinweise, die in beiden Schemata lesbar bleiben: gut,
-# schlecht und blass. Im hellen Schema sind sie dunkel, sonst waeren sie auf
+# schlecht, unsicher und blass. Im hellen Schema sind sie dunkel, sonst waeren sie auf
 # Weiss kaum zu sehen.
 _TONES = {
-    "dark": {"good": "#7dd48a", "bad": "#e0837a", "hint": "#8a919c"},
-    "light": {"good": "#1e8449", "bad": "#c0392b", "hint": "#6b7280"},
+    "dark": {
+        "good": "#7dd48a",
+        "bad": "#e0837a",
+        "warn": "#e5b457",
+        "hint": "#8a919c",
+    },
+    "light": {
+        "good": "#1e8449",
+        "bad": "#c0392b",
+        "warn": "#b9770e",
+        "hint": "#6b7280",
+    },
 }
 
 
 def tone(name: str) -> str:
-    """Farbwert fuer «good», «bad» oder «hint» im aktiven Schema."""
+    """Farbwert fuer «good», «bad», «warn» oder «hint» im aktiven Schema."""
     return _TONES.get(_ACTIVE, _TONES[DEFAULT_THEME]).get(name, "")
+
+
+def _icon_dir() -> str:
+    """Ordner der Symbole, so geschrieben, wie Stylesheets ihn erwarten."""
+    return (Path(__file__).resolve().parent.parent / "data").as_posix()
 
 
 def normalised_theme(name: str) -> str:
@@ -464,4 +621,4 @@ def apply_theme(app: QApplication, theme: str = DEFAULT_THEME) -> None:
     font = QFont()
     font.setPointSizeF(9.8)
     app.setFont(font)
-    app.setStyleSheet(_STYLESHEETS[_ACTIVE])
+    app.setStyleSheet(_STYLESHEETS[_ACTIVE].replace("@ICONS@", _icon_dir()))

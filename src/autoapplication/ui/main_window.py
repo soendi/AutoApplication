@@ -599,6 +599,20 @@ class MainWindow(QMainWindow):
             self._stale_pages.update(id(page) for page in pages)
         self._refresh_page(self.tabs.currentWidget())
 
+    def theme_changed(self) -> None:
+        """Seiten mit Farben im Inhalt beim naechsten Anzeigen neu fuellen.
+
+        Die Einstellungen bleiben aussen vor: dort stehen vielleicht noch
+        ungespeicherte Eingaben.
+        """
+        stale = getattr(self, "_stale_pages", None)
+        if stale is None:
+            return
+        stale.update(
+            id(page)
+            for page in (self.overview, self.jobs, self.applications, self.statistics)
+        )
+
     def _refresh_page(self, page: Any) -> None:
         """Eine Seite aktualisieren, wenn sie veraltet ist."""
         if page is None or not hasattr(page, "refresh"):

@@ -6,11 +6,11 @@ import pytest
 from PySide6.QtWidgets import QApplication
 
 from autoapplication.ui.overview import (
-    CARD_FILLS,
     CARD_MIN_WIDTH,
     CARD_SPACING,
     OverviewPage,
 )
+from autoapplication.ui.theme import card_fills
 
 
 class _Settings:
@@ -124,13 +124,13 @@ def test_counts_tint_drafts_waiting_and_unread(app) -> None:
     )
     page.refresh()
 
-    assert CARD_FILLS["entwurf"][0] in page.frames["entwurf"].styleSheet()
-    assert CARD_FILLS["wartet"][0] in page.frames["wartet"].styleSheet()
-    assert CARD_FILLS["antwort"][0] in page.frames["antwort"].styleSheet()
+    assert card_fills()["entwurf"][0] in page.frames["entwurf"].styleSheet()
+    assert card_fills()["wartet"][0] in page.frames["wartet"].styleSheet()
+    assert card_fills()["antwort"][0] in page.frames["antwort"].styleSheet()
     # Nur die ungelesenen Antworten pulsieren.
     assert page._pulsing
     assert page.pulse.state().name == "Running"
-    assert "#fadcdc" not in page.frames["entwurf"].styleSheet()
+    assert card_fills()["antwort"][0] not in page.frames["entwurf"].styleSheet()
 
 
 def test_invitations_and_confirmations_have_their_own_cards(app) -> None:
@@ -152,10 +152,10 @@ def test_invitations_and_confirmations_have_their_own_cards(app) -> None:
     assert page.values["einladung"].text() == "1"
     assert page.values["zusage"].text() == "2"
     assert page.values["wartet"].text() == "3"
-    assert CARD_FILLS["einladung"][0] in page.frames["einladung"].styleSheet()
-    assert CARD_FILLS["zusage"][0] in page.frames["zusage"].styleSheet()
+    assert card_fills()["einladung"][0] in page.frames["einladung"].styleSheet()
+    assert card_fills()["zusage"][0] in page.frames["zusage"].styleSheet()
     # Die beiden Farben sind neu und unterscheiden sich von allen anderen.
-    colors = {key: fill[0] for key, fill in CARD_FILLS.items()}
+    colors = {key: fill[0] for key, fill in card_fills().items()}
     assert len(set(colors.values())) == len(colors)
 
 
@@ -171,7 +171,7 @@ def test_the_new_card_fills_while_the_search_runs(app) -> None:
     window.store.newest = 3
     page._tick_live()
     assert page.values["neu"].text() == "3"
-    assert CARD_FILLS["neu"][0] in page.frames["neu"].styleSheet()
+    assert card_fills()["neu"][0] in page.frames["neu"].styleSheet()
 
     # Nach dem Lauf hält der Takt an; «Fertig» füllt die Seite einmal ganz.
     window._search_running = False
@@ -238,7 +238,7 @@ def test_follow_up_card_counts_due_applications(app) -> None:
     page.refresh()
 
     assert page.values["nachfrage"].text() == "2"
-    assert CARD_FILLS["nachfrage"][0] in page.frames["nachfrage"].styleSheet()
+    assert card_fills()["nachfrage"][0] in page.frames["nachfrage"].styleSheet()
 
     window.store._due = []
     page.refresh()

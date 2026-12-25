@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ..core.pipeline import next_hour_at, next_run_at
 from ..core.text import format_date, format_datetime
 from .jobs import passende_jobs
+from .theme import card_fills, pulse_fills
 
 # Ab dieser Breite bleibt eine Kachel lesbar; darunter bricht die Reihe um.
 CARD_MIN_WIDTH = 150
@@ -42,26 +43,6 @@ CARDS = (
     ("zusage", "Zusagen", "applications"),
     ("antwort", "Ungelesene Antworten", "applications"),
 )
-
-# Eingefärbte Kacheln, sobald etwas zu tun ist: Neues hellgrün, Passendes
-# hellblau, Entwürfe hellgrau, Wartendes hellgelb, Einladungen helltürkis,
-# Zusagen hellviolett, ungelesene Antworten hellrot. Der Text wird dunkel,
-# damit er auf der hellen Fläche lesbar bleibt.
-CARD_FILLS = {
-    "neu": ("#c8e9d2", "#8dcfa4", "#10261a"),
-    "passend": ("#cfdffb", "#93b9ec", "#0e2140"),
-    "nachfrage": ("#f7dfec", "#d9a6c8", "#3d122c"),
-    "entwurf": ("#e6e6e6", "#bfbfbf", "#1f1f1f"),
-    "wartet": ("#fbeec2", "#e8cf7d", "#3d3200"),
-    "einladung": ("#c6ecec", "#83d3d3", "#0d3030"),
-    "zusage": ("#e2dcf8", "#b2a3e8", "#231a45"),
-    "antwort": ("#fadcdc", "#e9a8a8", "#4a1616"),
-}
-
-# Ungelesene Antworten atmen zwischen dem hellen Rot und einem kräftigeren Ton.
-PULSE_FILLS = {
-    "antwort": ("#f3bcbc", "#dd8a8a"),
-}
 
 
 def run_report_parts(report: dict[str, Any]) -> list[str]:
@@ -120,7 +101,7 @@ class ClickableCard(QFrame):
         self.setObjectName("Card")
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip(f"Zur Ansicht „{title}“ wechseln")
-        self._fill: tuple[str, str, str] | None = None
+        self._fill: tuple[str, str, str, str] | None = None
         self._pulse_fill: tuple[str, str] | None = None
         self._pulse = 0.0
 
@@ -131,7 +112,7 @@ class ClickableCard(QFrame):
 
     def set_fill(
         self,
-        fill: tuple[str, str, str] | None,
+        fill: tuple[str, str, str, str] | None,
         pulse_fill: tuple[str, str] | None = None,
     ) -> None:
         """Kachel einfärben; pulse_fill lässt sie zwischen zwei Tönen atmen."""
@@ -154,7 +135,7 @@ class ClickableCard(QFrame):
         if self._fill is None:
             self.setStyleSheet("")
             return
-        background, border, text = self._fill
+        background, border, number, caption = self._fill
         if self._pulse_fill is not None and self._pulse > 0.0:
             warm_background, warm_border = self._pulse_fill
             background = _blend(background, warm_background, self._pulse)
@@ -163,7 +144,8 @@ class ClickableCard(QFrame):
             "QFrame#Card { background: %s; border: 1px solid %s;"
             " border-radius: 10px; }"
             " QLabel { background: transparent; color: %s; }"
-            % (background, border, text)
+            " QLabel#CardNumber { color: %s; }"
+            % (background, border, caption, number)
         )
 
 
@@ -329,7 +311,7 @@ class OverviewPage(QWidget):
             self.card_grid.add_card(frame)
         layout.addWidget(self.card_grid)
 
-        # Solange ungelesene Antworten da sind, atmet die Kachel hellrot.
+        # Solange ungelesene Antworten da sind, atmet die Kachel rot.
         self.pulse = QPropertyAnimation(self.frames["antwort"], b"pulse", self)
         self.pulse.setDuration(1600)
         self.pulse.setLoopCount(-1)
@@ -373,13 +355,13 @@ class OverviewPage(QWidget):
     def _fill_card(self, key: str, count: int) -> None:
         """Kachel hervorheben, solange es etwas anzuzeigen gibt."""
         frame = self.frames.get(key)
-        fill = CARD_FILLS.get(key)
+        fill = card_fills().get(key)
         if frame is None:
             return
         if count <= 0 or fill is None:
             frame.set_fill(None)
             return
-        frame.set_fill(fill, PULSE_FILLS.get(key))
+        frame.set_fill(fill, pulse_fills().get(key))
 
     # ------------------------------------------------------------------
     def watch_run(self) -> None:

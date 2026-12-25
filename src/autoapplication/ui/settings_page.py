@@ -2363,6 +2363,10 @@ class SettingsPage(QWidget):
         app = QApplication.instance()
         if app is not None:
             apply_theme(app, theme)
+        # Tabellen und Kacheln tragen feste Farben des alten Schemas.
+        notify = getattr(self.window, "theme_changed", None)
+        if callable(notify):
+            notify()
         self.window.settings.set("ansicht.theme", theme)
         try:
             self.window.settings.save()

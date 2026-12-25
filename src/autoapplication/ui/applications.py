@@ -22,6 +22,9 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPlainTextEdit,
     QPushButton,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QVBoxLayout,
@@ -40,7 +43,13 @@ from ..core.pipeline import due_label, follow_up_due, reply_summary
 from ..core.text import format_date, format_datetime, now_iso
 from .dialogs import NextStepsDialog
 from .flow_layout import FlowLayout
-from .theme import APPLICATION_COLOR_NAMES, application_colors
+from .theme import (
+    ACCENT,
+    active_theme,
+    application_color_names,
+    application_colors,
+    application_legend,
+)
 
 log = logging.getLogger(__name__)
 
@@ -188,6 +197,36 @@ class MailBadge(QLabel):
         self._animation.stop()
 
 
+class StatusRowDelegate(QStyledItemDelegate):
+    """Markierte Zeile im dunklen Schema: Statusfarbe bleibt, nur heller.
+
+    Das Stylesheet wuerde die Statusfarbe mit dem Grau der Auswahl
+    ueberdecken. Eine Linie oben und unten zeigt die Auswahl zusaetzlich.
+    """
+
+    def _marked(self, option: QStyleOptionViewItem, index: Any) -> bool:
+        return (
+            active_theme() == "dark"
+            and bool(option.state & QStyle.StateFlag.State_Selected)
+            and index.data(Qt.ItemDataRole.BackgroundRole) is not None
+        )
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index: Any) -> None:
+        if not self._marked(option, index):
+            super().paint(painter, option, index)
+            return
+        plain = QStyleOptionViewItem(option)
+        plain.state &= ~QStyle.StateFlag.State_Selected
+        super().paint(painter, plain, index)
+        painter.save()
+        rect = option.rect
+        painter.fillRect(rect, QColor(255, 255, 255, 30))
+        painter.setPen(QPen(QColor(ACCENT)))
+        painter.drawLine(rect.topLeft(), rect.topRight())
+        painter.drawLine(rect.bottomLeft(), rect.bottomRight())
+        painter.restore()
+
+
 class ApplicationSection(QWidget):
     """Eine Tabelle mit eigenen Status-Häkchen darüber."""
 
@@ -227,6 +266,7 @@ class ApplicationSection(QWidget):
 
         self.table = QTableWidget(0, len(COLUMNS))
         self.table.setHorizontalHeaderLabels(list(COLUMNS))
+        self.table.setItemDelegate(StatusRowDelegate(self.table))
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
@@ -301,6 +341,7 @@ class ApplicationSection(QWidget):
                 due,
             )
             colours = application_colors()
+            names = application_color_names()
             tint = QColor(colours[status]) if status in colours else None
             for column, value in enumerate(values, start=MAIL_COLUMN + 1):
                 item = QTableWidgetItem(str(value))
@@ -308,8 +349,8 @@ class ApplicationSection(QWidget):
                     item.setBackground(tint)
                 if column == 5:
                     item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
-                    if status in APPLICATION_COLOR_NAMES:
-                        item.setToolTip(f"Status: {APPLICATION_COLOR_NAMES[status]}")
+                    if status in names:
+                        item.setToolTip(f"Status: {names[status]}")
                 self.table.setItem(row, column, item)
             application_id = int(application["id"])
             unseen_count = unseen.get(application_id, 0)
@@ -327,9 +368,9 @@ class ApplicationSection(QWidget):
                     blink=unclassified.get(application_id, 0) > 0,
                 )
                 if tint is not None:
-                    badge.setStyleSheet(
-                        f"background: {tint.name()}; border-radius: 4px;"
-                    )
+                    # Die Zelle darunter traegt die Farbe, auch wenn die Zeile
+                    # markiert ist.
+                    badge.setStyleSheet("background: transparent;")
                 self.table.setCellWidget(row, MAIL_COLUMN, badge)
                 self._badges.append(badge)
             self.table.setRowHeight(row, 28)
@@ -354,14 +395,7 @@ class ApplicationsPage(QWidget):
 
         self.hint = QLabel("")
         self.hint.setObjectName("Hint")
-        self.hint.setToolTip(
-            "Farbe der Zeile nach Status:\n"
-            "Weiss: Entwurf\n"
-            "Grün: Gesendet, Einladung, Zusage\n"
-            "Orange: Nachgefragt, Antwort\n"
-            "Rot: Absage\n"
-            "Grau: Archiviert"
-        )
+        self.hint.setToolTip(application_legend())
         layout.addWidget(self.hint)
 
         # Zeigt die aktive Kachel-Auswahl an. Der Klick hebt sie auf; die
@@ -370,13 +404,7 @@ class ApplicationsPage(QWidget):
         chip_row.setSpacing(6)
         self.chip = QPushButton("")
         self.chip.setCursor(Qt.CursorShape.PointingHandCursor)
-        # Helle Fläche, darum dunkle Schrift: die Farbe des dunklen Themes
-        # waere hier weiss auf weiss.
-        self.chip.setStyleSheet(
-            "QPushButton { border: 1px solid #b9c2cf; border-radius: 10px;"
-            " padding: 3px 10px; background: #eef2f8; color: #1f2937; }"
-            "QPushButton:hover { background: #e2e9f4; color: #111827; }"
-        )
+        self.chip.setObjectName("FilterChip")
         self.chip.setToolTip(
             "Kachel-Auswahl aufheben; danach gelten wieder die Häkchen."
         )
@@ -484,6 +512,7 @@ class ApplicationsPage(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        self.hint.setToolTip(application_legend())
         applications = self.window.store.list_applications()
         days = int(self.window.settings.number("automation.follow_up_days", 14) or 14)
         try:

@@ -1,3 +1,25 @@
+## AutoApplication 1.2.70
+
+### Geändert
+
+- **Dunkles Farbschema überarbeitet.** Die Kacheln der Übersicht sind dunkel,
+  Rand und Zahl tragen die Farbe; ungelesene Antworten fallen am stärksten
+  auf. Die Adressspalten unter **Stellen** sind nur noch leicht getönt statt
+  fast weiss, und die Ampelfarben von Adresse und Reife sind besser lesbar.
+- **Häkchen und Pfeile sichtbar.** Leere Häkchenfelder haben im dunklen
+  Farbschema einen klaren Rahmen, Zahlenfelder und Auswahllisten deutliche
+  Pfeile.
+
+### Behoben
+
+- **Markierte Bewerbung behält ihre Statusfarbe.** Im dunklen Farbschema wurde
+  die Zeile beim Anklicken grau und sah aus wie ein Entwurf.
+- **Farbwechsel wirkt überall.** Nach dem Wechsel zwischen Dunkel und Hell
+  übernehmen Kacheln und Tabellen die neuen Farben beim nächsten Öffnen.
+- **Farblegende stimmt.** Im dunklen Farbschema heisst der Entwurf nicht mehr
+  «weiss», sondern «dunkelgrau».
+- **Statistik:** Die vier Kennzahlen stehen wieder in Karten.
+
 ## AutoApplication 1.2.69
 
 ### Sicherheit

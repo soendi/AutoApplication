@@ -1,4 +1,4 @@
-# AutoApplication 1.2.69
+# AutoApplication 1.2.70
 
 Stellen von ostjob.ch und JobScout24 suchen, Bewerbungen als Entwurf in Outlook oder Gmail
 vorbereiten und Antworten bis zur Zusage verfolgen – als Windows-Programm mit
@@ -87,7 +87,8 @@ stillen Updates.
    Im Tab **Bewerbungen** stehen drei Tabellen: **Entwurf/Gesendet/Nachgefragt**,
    **Antworten** (Antwort, Einladung, Zusage) und **Absagen und Archiv**. Jede
    Tabelle hat eigene Häkchen für ihre Status; ohne Häkchen ist die Gruppe
-   ausgeblendet. Zeilenfarbe: Entwurf weiss, Gesendet grün, Nachgefragt orange,
+   ausgeblendet. Zeilenfarbe: Entwurf weiss (im dunklen
+   Farbschema dunkelgrau), Gesendet grün, Nachgefragt orange,
    Antwort orange, Einladung und Zusage grün, Absage rot, Archiviert grau.
    Doppelklick zeigt je Tabelle die eigene Mail, alle Antworten der Firma in
    einem Fenster oder die Absage. Ein Umschlag in der ersten Spalte markiert
@@ -434,7 +435,7 @@ unberührt.
 
 ## Installation
 
-`AutoApplication-1.2.69-Setup.exe` von der
+`AutoApplication-1.2.70-Setup.exe` von der
 [Release-Seite](https://github.com/soendi/AutoApplication/releases/latest)
 herunterladen und ausführen. Windows 10 und 11, kein Administrator- und kein
 Python-Zubehör nötig.

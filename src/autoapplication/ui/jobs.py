@@ -86,7 +86,7 @@ from ..core.templates import (
 )
 from ..core.text import format_date, normalize
 from .dialogs import AddressDialog, AutoApplyDialog, BrokerCandidatesDialog, SalaryDialog
-from .theme import active_theme
+from .theme import active_theme, address_backgrounds, tone
 
 # Google Maps mit der Route von der eigenen Adresse zur Stelle.
 MAPS_ROUTE = "https://www.google.com/maps/dir/?api=1"
@@ -379,32 +379,29 @@ def hit_color(percent: int, lowest: int, highest: int) -> QColor:
     return QColor.fromHsvF(0.38 * ratio, 0.55, 0.95)
 
 
-ADDRESS_COLORS = {
-    addresses.ADDRESS_VERIFIED: "#1e8449",
-    addresses.ADDRESS_WRONG: "#c0392b",
-    addresses.ADDRESS_UNSURE: "#b9770e",
+# Ampel der Adresse; den Farbwert liefert das aktive Farbschema.
+ADDRESS_TONES = {
+    addresses.ADDRESS_VERIFIED: "good",
+    addresses.ADDRESS_WRONG: "bad",
+    addresses.ADDRESS_UNSURE: "warn",
 }
 
-# Ganz feine Hintergrundfarben: Arbeitsstelle hellgelb, Kontakt hellblau.
+# Ganz feine Hintergrundfarben: Arbeitsstelle gelblich, Kontakt blaeulich.
 WORK_ADDRESS_COLUMNS = {"Adresse", "PLZ", "Ort"}
 CONTACT_ADDRESS_COLUMNS = {"Adresse Kontakt", "PLZ Kontakt", "Ort Kontakt"}
-WORK_ADDRESS_BACKGROUND = "#fffbea"
-CONTACT_ADDRESS_BACKGROUND = "#eef7ff"
 
 
 def address_color(status: str) -> QColor:
     """Ampelfarbe der Adresse: gruen verifiziert, rot falsch, sonst orange."""
-    return QColor(
-        ADDRESS_COLORS.get(status, ADDRESS_COLORS[addresses.ADDRESS_UNSURE])
-    )
+    return QColor(tone(ADDRESS_TONES.get(status, "warn")))
 
 
 def address_background(header: str) -> QColor | None:
     """Hintergrundfarbe der Adressspalten; andere Spalten bleiben normal."""
     if header in WORK_ADDRESS_COLUMNS:
-        return QColor(WORK_ADDRESS_BACKGROUND)
+        return QColor(address_backgrounds()["work"])
     if header in CONTACT_ADDRESS_COLUMNS:
-        return QColor(CONTACT_ADDRESS_BACKGROUND)
+        return QColor(address_backgrounds()["contact"])
     return None
 
 # Startbreiten; ab dem ersten Ziehen gilt, was der Benutzer eingestellt hat.
@@ -2248,11 +2245,11 @@ class JobsPage(QWidget):
                     item.setTextAlignment(Qt.AlignCenter)
                     item.setToolTip(badge_tip)
                     if readiness_state.level == "offen":
-                        item.setForeground(QBrush(QColor("#c0392b")))
+                        item.setForeground(QBrush(QColor(tone("bad"))))
                     elif readiness_state.level == "pruefen":
-                        item.setForeground(QBrush(QColor("#b9770e")))
+                        item.setForeground(QBrush(QColor(tone("warn"))))
                     else:
-                        item.setForeground(QBrush(QColor("#1e8449")))
+                        item.setForeground(QBrush(QColor(tone("good"))))
                 elif header == "Quelle":
                     item.setToolTip(
                         f"Stelle von {value}" if value else "Quelle unbekannt"
